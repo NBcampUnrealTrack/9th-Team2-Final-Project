@@ -5,6 +5,10 @@
 #include "LCOCaretaker.generated.h"
 
 class ATargetPoint;
+class ALCOOpenableBase;
+class UAnimInstance;
+class UAnimSequenceBase;
+class USkeletalMeshComponent;
 
 // 관리인 (추격자). AI 로직은 AIController/BehaviorTree에서 담당한다.
 UCLASS()
@@ -18,7 +22,19 @@ public:
 	// 다음 순찰 지점의 위치를 OutLocation에 담고 인덱스를 넘긴다. 지점이 없으면 false
 	bool GetNextPatrolLocation(FVector& OutLocation);
 
-	// 문 통과 구간(LCODoorBendZone)에 들어갈 때/나올 때 호출한다. 구간이 겹쳐도 안전하도록 들어간 횟수를 센다.
+	// 문 앞에서 멈춰 발로 차서 문을 연다. (문 구간 LCODoorBendZone에 들어갈 때 호출한다)
+	// 이미 열려 있는 문이거나 이미 차는 중이면 무시한다. 차는 모션이 없으면 차지 않고 바로 연다.
+	UFUNCTION(BlueprintCallable, Category = "Caretaker|Door")
+	void KickOpenDoor(ALCOOpenableBase* Door);
+
+	UFUNCTION(BlueprintPure, Category = "Caretaker|Door")
+	bool IsKickingDoor() const { return bKickingDoor; }
+
+	// 문을 차는 모션에서 발이 문에 닿는 순간 애님 노티파이가 호출한다. 문을 연다. (차는 중이 아니면 무시)
+	void NotifyKickImpact();
+
+	// (사용 중단) 예전의 허리를 숙이고 문을 지나가던 방식. 문 구간이 더 이상 호출하지 않는다.
+	// 블루프린트에서 호출하는 곳이 남아 있을 수 있어 함수는 남겨 둔다.
 	UFUNCTION(BlueprintCallable, Category = "Caretaker|Door")
 	void EnterDoorBendZone();
 
@@ -59,7 +75,52 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Patrol")
 	TArray<TObjectPtr<ATargetPoint>> PatrolPoints;
 
+	// 문을 찰 때 재생할 모션. 관리인 스켈레톤으로 리타게팅한 것을 지정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick")
+	TObjectPtr<UAnimSequenceBase> KickAnim;
+
+	// 모션을 재생할 애님 블루프린트 슬롯 이름
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick")
+	FName KickSlotName = TEXT("DefaultSlot");
+
+	// 모션에서 재생을 시작할 시간(초). 앞부분에 준비 동작이 길면 건너뛴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick", meta = (ClampMin = "0.0", Units = "s"))
+	float KickStartTime = 0.f;
+
+	// 재생을 시작한 뒤 문이 열릴 때까지의 시간(초). 발이 문에 닿는 순간에 맞춘다.
+	// 0보다 작으면(-1) 모션이 끝난 뒤에 연다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick", meta = (ClampMin = "-1.0", Units = "s"))
+	float KickImpactDelay = -1.f;
+
+	// 차는 동작을 재생하는 길이(초). 0이면 모션 끝까지 재생한다. 이 시간이 지나야 다시 움직인다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick", meta = (ClampMin = "0.0", Units = "s"))
+	float KickDuration = 0.f;
+
+	// 잠긴 문도 차서 연다. (끄면 잠긴 문은 열지 못한다)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick")
+	bool bKickOpensLockedDoor = true;
+
 private:
+	// 문 차는 모션(KickAnim)의 스켈레톤과 맞는 메시 컴포넌트를 찾는다.
+	// 관리인은 기본 메시(GetMesh)가 아니라 별도의 Body 컴포넌트가 실제 몸이므로 모든 메시 컴포넌트를 살펴본다.
+	USkeletalMeshComponent* FindKickMeshComponent() const;
+
+	// 차는 동안 Body의 루트 모션을 캡슐에 반영한다. (캐릭터 무브먼트는 GetMesh의 루트 모션만 가져가기 때문)
+	void ApplyKickRootMotion();
+
+	// 발이 문에 닿는 순간 문을 연다.
+	void ApplyKickImpact();
+
+	// 차는 동작을 끝내고 다시 움직이게 한다.
+	void FinishKick();
+
 	int32 PatrolIndex = 0;
 	int32 DoorBendZoneCount = 0;
+
+	bool bKickingDoor = false;
+	TWeakObjectPtr<ALCOOpenableBase> KickedDoor;
+	TWeakObjectPtr<UAnimInstance> KickAnimInstance;
+	TWeakObjectPtr<USkeletalMeshComponent> KickMeshComponent;
+	FTimerHandle KickImpactTimer;
+	FTimerHandle KickEndTimer;
 };

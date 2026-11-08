@@ -6,6 +6,8 @@
 #include "Save/LCOSaveableActor.h"
 #include "LCOElevator.generated.h"
 
+class UPrimitiveComponent;
+
 // 엘리베이터 층 정보
 USTRUCT(BlueprintType)
 struct FLCOElevatorFloor
@@ -28,10 +30,17 @@ struct FLCOElevatorFloor
 UENUM(BlueprintType)
 enum class ELCOElevatorState : uint8
 {
-	Idle          UMETA(DisplayName = "대기 (문 열림)"),
+	Idle          UMETA(DisplayName = "대기"),
 	DoorsClosing  UMETA(DisplayName = "문 닫는 중"),
 	Moving        UMETA(DisplayName = "이동 중"),
 	DoorsOpening  UMETA(DisplayName = "문 여는 중")
+};
+
+UENUM(BlueprintType)
+enum class ELCOElevatorDoorSide : uint8
+{
+	Front UMETA(DisplayName = "정면"),
+	Back  UMETA(DisplayName = "후면")
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnElevatorArrived, ALCOElevator*, Elevator, int32, FloorIndex);
@@ -41,7 +50,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnElevatorFloorEvent, ALCOElevator
 // - 이 액터: 통로 + Car(움직이는 칸, 안쪽 문, 안쪽 층 버튼)
 // - 층별 바깥 문 + 호출 버튼: ALCOElevatorLanding을 층마다 따로 배치 (층이 늘어도 이 BP는 그대로)
 // - 안쪽 층 버튼 = Car 아래의 LCOInteract 컴포넌트, InputID = 목표 층의 FloorID
-// - 흐름: 대기(문 열림) → 문 닫힘 → (DepartureDelay) → Car 이동(가속 → 최고 속도 → 감속) → 도착 → (ArrivalDelay) → 문 열림
+// - 흐름: 닫힌 상태로 대기 → 호출/이동 → 문 열림 → 자동 닫힘. 열린 상태에서 이동 요청 시 먼저 문 닫힘
 // - Car(이동하는 칸) 아래에 바닥 / 벽 / 안쪽 버튼 메시를 붙이면 같이 움직임. 플레이어는 CharacterMovement가 바닥을 따라 같이 이동시킴
 // - 안쪽 문 애니메이션과 소리는 BP 자식에서 구현. 바깥 문은 승강장(ALCOElevatorLanding)이 델리게이트를 받아 처리
 // - 현재 층은 저장하지 않음: 맵에 들어오거나 불러오면 항상 StartFloorIndex 층에서 대기 (다른 층에서는 호출 버튼으로 부름)
@@ -87,6 +96,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Elevator")
 	ELCOElevatorState GetElevatorState() const { return State; }
 
+	// Idle은 열린 상태와 닫힌 상태 모두 가능. 문 열기 애니메이션 완료 후 true.
+	UFUNCTION(BlueprintPure, Category = "Elevator|Doors")
+	bool AreDoorsOpen() const { return bDoorsOpen; }
+
+	// 닫기 이벤트에서는 현재 열린 방향, 도착/열기 이벤트에서는 이번에 열 방향.
+	UFUNCTION(BlueprintPure, Category = "Elevator|Doors")
+	ELCOElevatorDoorSide GetCurrentDoorSide() const { return CurrentDoorSide; }
+
+	UFUNCTION(BlueprintPure, Category = "Elevator|Doors")
+	bool IsDoubleSided() const { return bHasRearDoors; }
+
 	UFUNCTION(BlueprintPure, Category = "Elevator")
 	int32 GetCurrentFloorIndex() const { return CurrentFloorIndex; }
 
@@ -110,7 +130,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Elevator")
 	FOnElevatorArrived OnArrivedDelegate;
 
-	// 시작 층에서 대기 상태로 초기화됐을 때 (BeginPlay). 해당 층 바깥 문을 연출 없이 열린 모습으로
+	// 시작 층에서 닫힌 대기 상태로 초기화됐을 때 (BeginPlay).
 	UPROPERTY(BlueprintAssignable, Category = "Elevator")
 	FOnElevatorFloorEvent OnInitializedDelegate;
 
@@ -127,7 +147,7 @@ protected:
 
 	// ---------- BP 연출 이벤트 ----------
 
-	// 연출 없이 시작 층에 문이 열린 모습으로 맞춤 (BeginPlay). 다른 층의 바깥 문은 닫힌 모습으로 맞출 것
+	// 연출 없이 정면/후면 문을 모두 닫힌 모습으로 맞춤 (BeginPlay).
 	UFUNCTION(BlueprintImplementableEvent, Category = "Elevator")
 	void OnElevatorInitialized(int32 FloorIndex);
 
@@ -185,6 +205,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator", meta = (ClampMin = "0.0", Units = "s"))
 	float DoorDuration = 1.f;
 
+	// 문이 완전히 열린 뒤 자동으로 닫히기까지 기다리는 시간.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator", meta = (ClampMin = "0.0", Units = "s"))
+	float AutoCloseDelay = 5.f;
+
 	// 문이 다 닫힌 뒤 출발하기까지 기다리는 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator", meta = (ClampMin = "0.0", Units = "s"))
 	float DepartureDelay = 0.5f;
@@ -220,13 +244,40 @@ private:
 	void StartOpeningDoors();
 	void FinishOpeningDoors();
 
+	ELCOElevatorDoorSide GetDefaultDoorSide() const;
+	void UpdateArrivalDoorSide();
+
 	// 대기 시간이 0 이하면 바로, 아니면 타이머로 호출
 	void CallAfterDelay(void (ALCOElevator::*Function)(), float Delay);
 
 	// Car를 해당 층 높이로 바로 이동 (X / Y는 유지)
 	void SnapCarToFloor(int32 FloorIndex);
 
+	void UpdateWireSystem();
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> CachedCarWireAttach;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPrimitiveComponent> CachedCounterweight;
+
+	// Car wires first, then counterweight wires. All four are children of Root.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> Wires;
+
+	bool bHasWireSystem = false;
+	float InitialCarRelativeZ = 0.f;
+	FVector InitialCounterweightLocation = FVector::ZeroVector;
+	float InitialCounterweightTopZ = 0.f;
+	FVector InitialWireScales[4];
+
+	bool bHasRearDoors = false;
+	ELCOElevatorDoorSide CurrentDoorSide = ELCOElevatorDoorSide::Front;
+	// Runtime arrival history only; never serialized or advanced by initialization.
+	int32 SecretSequenceProgress = 0;
+
 	ELCOElevatorState State = ELCOElevatorState::Idle;
+	bool bDoorsOpen = false;
 
 	int32 CurrentFloorIndex = 0;
 	int32 TargetFloorIndex = 0;

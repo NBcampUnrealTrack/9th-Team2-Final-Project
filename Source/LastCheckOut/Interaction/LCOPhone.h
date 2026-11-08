@@ -110,7 +110,7 @@ public:
 	// bCompletedNormally가 true면 진행 결과를 적용 (bSaveOnCallFinished면 저장까지). false(ESC 등으로 중단)면 아무것도 적용하지 않음
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	void FinishCall(bool bCompletedNormally = true);
-
+	
 	// 현재 진행도에서 재생될 통화 인덱스 (없으면 INDEX_NONE). 디버그 / UI용
 	UFUNCTION(BlueprintPure, Category = "Phone")
 	int32 FindAvailableCallIndex() const;

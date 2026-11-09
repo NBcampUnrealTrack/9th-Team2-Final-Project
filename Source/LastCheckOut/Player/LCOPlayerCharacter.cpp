@@ -27,6 +27,7 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCODoor.h"
 #include "Animation/AnimInstance.h"
+#include "NPC/LCONPCBase.h"
 
 ALCOPlayerCharacter::ALCOPlayerCharacter()
 {
@@ -158,6 +159,7 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	
 	UpdateSprint();
 	UpdateBuffEffects(DeltaSeconds);
+	UpdateConversationTarget();
 	UpdateConversationFocus(DeltaSeconds);
 	UpdateCameraFOV(DeltaSeconds);
 	UpdateHeadBob(DeltaSeconds);
@@ -1078,6 +1080,42 @@ void ALCOPlayerCharacter::BeginConversationFocus(AActor* Target)
 void ALCOPlayerCharacter::EndConversationFocus()
 {
 	ConversationTarget.Reset();
+}
+void ALCOPlayerCharacter::UpdateConversationTarget()
+{
+	// 이미 대화 대상이 있으면: 그 NPC가 대화를 끝냈을 때만 해제
+	if (AActor* CurrentTarget = ConversationTarget.Get())
+	{
+		const ALCONPCBase* CurrentNPC = Cast<ALCONPCBase>(CurrentTarget);
+		if (CurrentNPC && !CurrentNPC->IsInConversation())
+		{
+			EndConversationFocus();
+		}
+		return;
+	}
+
+	// 대화를 시작한 NPC 중 가장 가까운 NPC를 찾음 (F로 말 걸기 / 관리인에게 잡힘 / 청년 조우 모두 포함)
+	ALCONPCBase* ClosestNPC = nullptr;
+	float ClosestDistanceSquared = FMath::Square(ConversationFocusMaxDistance);
+	for (TActorIterator<ALCONPCBase> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsInConversation())
+		{
+			continue;
+		}
+
+		const float DistanceSquared = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+		if (DistanceSquared < ClosestDistanceSquared)
+		{
+			ClosestDistanceSquared = DistanceSquared;
+			ClosestNPC = *It;
+		}
+	}
+
+	if (ClosestNPC)
+	{
+		BeginConversationFocus(ClosestNPC);
+	}
 }
 
 void ALCOPlayerCharacter::UpdateConversationFocus(float DeltaSeconds)

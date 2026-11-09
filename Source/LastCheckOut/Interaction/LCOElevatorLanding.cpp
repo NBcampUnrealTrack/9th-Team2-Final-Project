@@ -33,8 +33,8 @@ void ALCOElevatorLanding::BeginPlay()
 	// (아직이면 엘리베이터 BeginPlay의 OnInitializedDelegate로 맞춰짐)
 	if (Elevator->HasActorBegunPlay())
 	{
-		const bool bDoorsOpen = Elevator->GetCurrentFloorIndex() == MyFloorIndex
-			&& Elevator->GetElevatorState() == ELCOElevatorState::Idle;
+		const bool bDoorsOpen = MatchesFloorAndDoorSide(Elevator->GetCurrentFloorIndex())
+			&& Elevator->AreDoorsOpen();
 		OnLandingInitialized(bDoorsOpen);
 	}
 	else
@@ -81,14 +81,21 @@ TArray<FName> ALCOElevatorLanding::GetFloorIDOptions() const
 	return Options;
 }
 
+bool ALCOElevatorLanding::MatchesFloorAndDoorSide(int32 FloorIndex) const
+{
+	return IsValid(Elevator) && MyFloorIndex != INDEX_NONE
+		&& FloorIndex == MyFloorIndex
+		&& LandingDoorSide == Elevator->GetCurrentDoorSide();
+}
+
 void ALCOElevatorLanding::HandleElevatorInitialized(ALCOElevator* InElevator, int32 FloorIndex)
 {
-	OnLandingInitialized(FloorIndex == MyFloorIndex);
+	OnLandingInitialized(MatchesFloorAndDoorSide(FloorIndex) && Elevator->AreDoorsOpen());
 }
 
 void ALCOElevatorLanding::HandleDoorsOpening(ALCOElevator* InElevator, int32 FloorIndex)
 {
-	if (FloorIndex == MyFloorIndex)
+	if (MatchesFloorAndDoorSide(FloorIndex))
 	{
 		OnLandingDoorsOpening();
 	}
@@ -96,7 +103,7 @@ void ALCOElevatorLanding::HandleDoorsOpening(ALCOElevator* InElevator, int32 Flo
 
 void ALCOElevatorLanding::HandleDoorsClosing(ALCOElevator* InElevator, int32 FloorIndex)
 {
-	if (FloorIndex == MyFloorIndex)
+	if (MatchesFloorAndDoorSide(FloorIndex))
 	{
 		OnLandingDoorsClosing();
 	}

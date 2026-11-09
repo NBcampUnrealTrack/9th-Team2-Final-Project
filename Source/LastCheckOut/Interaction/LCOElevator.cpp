@@ -1,4 +1,6 @@
 #include "Interaction/LCOElevator.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Inventory/InventoryComponent.h"
 #include "TimerManager.h"
@@ -30,8 +32,68 @@ void ALCOElevator::BeginPlay()
 	CurrentFloorIndex = FMath::Clamp(StartFloorIndex, 0, Floors.Num() - 1);
 	TargetFloorIndex = CurrentFloorIndex;
 	State = ELCOElevatorState::Idle;
+	bDoorsOpen = false;
 
 	SnapCarToFloor(CurrentFloorIndex);
+	InitialCarRelativeZ = Car->GetRelativeLocation().Z;
+
+	const FName WireNames[] = { TEXT("Wire1"), TEXT("Wire2"), TEXT("CounterweightWire1"), TEXT("CounterweightWire2") };
+	Wires.SetNum(UE_ARRAY_COUNT(WireNames));
+	TArray<USceneComponent*> Components;
+	GetComponents<USceneComponent>(Components);
+	bool bHasBackLeftDoor = false;
+	bool bHasBackRightDoor = false;
+	for (USceneComponent* Component : Components)
+	{
+		const FName ComponentName = Component->GetFName();
+		// Ignore only FName's instance number and the exact BP template suffix.
+		// Do not use prefix matching: BackLeftDoorDecoration is not a rear door.
+		const FName RearDoorBaseName(*ComponentName.GetPlainNameString());
+		if (RearDoorBaseName == TEXT("BackLeftDoor") || RearDoorBaseName == TEXT("BackLeftDoor_GEN_VARIABLE"))
+		{
+			bHasBackLeftDoor |= IsValid(Component);
+		}
+		else if (RearDoorBaseName == TEXT("BackRightDoor") || RearDoorBaseName == TEXT("BackRightDoor_GEN_VARIABLE"))
+		{
+			bHasBackRightDoor |= IsValid(Component);
+		}
+
+		if (ComponentName == TEXT("CarWireAttach"))
+		{
+			CachedCarWireAttach = Component;
+		}
+		else if (ComponentName == TEXT("Counterweight"))
+		{
+			CachedCounterweight = Cast<UPrimitiveComponent>(Component);
+		}
+
+		for (int32 WireIndex = 0; WireIndex < Wires.Num(); ++WireIndex)
+		{
+			if (ComponentName == WireNames[WireIndex])
+			{
+				Wires[WireIndex] = Component;
+			}
+		}
+	}
+
+	bHasWireSystem = IsValid(CachedCarWireAttach.Get()) && IsValid(CachedCounterweight.Get())
+		&& !Wires.ContainsByPredicate([](const TObjectPtr<USceneComponent>& Wire) { return !IsValid(Wire.Get()); });
+	if (bHasWireSystem)
+	{
+		InitialCounterweightLocation = CachedCounterweight->GetRelativeLocation();
+		// Evaluate the mesh bounds in Root space, including its rotation and scale.
+		const FBoxSphereBounds Bounds = CachedCounterweight->CalcBounds(CachedCounterweight->GetRelativeTransform());
+		InitialCounterweightTopZ = Bounds.Origin.Z + Bounds.BoxExtent.Z;
+		for (int32 WireIndex = 0; WireIndex < Wires.Num(); ++WireIndex)
+		{
+			InitialWireScales[WireIndex] = Wires[WireIndex]->GetRelativeScale3D();
+		}
+		UpdateWireSystem();
+	}
+
+	bHasRearDoors = bHasBackLeftDoor && bHasBackRightDoor;
+	SecretSequenceProgress = 0;
+	CurrentDoorSide = GetDefaultDoorSide();
 	OnElevatorInitialized(CurrentFloorIndex);
 	OnInitializedDelegate.Broadcast(this, CurrentFloorIndex);
 }
@@ -67,6 +129,7 @@ void ALCOElevator::Tick(float DeltaTime)
 
 	const float NewZ = FMath::FInterpConstantTo(Location.Z, TargetZ, DeltaTime, CurrentSpeed);
 	Car->SetRelativeLocation(FVector(Location.X, Location.Y, NewZ));
+	UpdateWireSystem();
 
 	if (FMath::IsNearlyEqual(NewZ, TargetZ, KINDA_SMALL_NUMBER))
 	{
@@ -125,6 +188,8 @@ void ALCOElevator::LoadActorState_Implementation(const FLCOActorSaveState& SaveS
 {
 	// 전원만 복원. 층은 BeginPlay에서 이미 시작 층으로 맞춰져 있음
 	bIsPowered = SaveState.bIsEnabled;
+	// Discard partial secret input on load without changing the current doors or floor.
+	SecretSequenceProgress = 0;
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOElevator] %s LoadActorState (Powered: %d)"), *GetName(), bIsPowered);
 }
@@ -144,9 +209,18 @@ bool ALCOElevator::RequestFloor(FName FloorID, AActor* Requester)
 		return false;
 	}
 
-	// 이미 그 층에 있으면 문이 열려 있으므로 할 일 없음
+	GetWorldTimerManager().ClearTimer(DoorTimerHandle);
+	// 같은 층 호출은 이동/비밀 순서 판정 없이, 마지막 도착에서 정한 방향으로 연다.
 	if (FloorIndex == CurrentFloorIndex)
 	{
+		if (bDoorsOpen)
+		{
+			CallAfterDelay(&ALCOElevator::StartClosingDoors, AutoCloseDelay);
+		}
+		else
+		{
+			StartOpeningDoors();
+		}
 		return true;
 	}
 
@@ -210,7 +284,15 @@ bool ALCOElevator::HasRequiredItem(const FLCOElevatorFloor& Floor, const AActor*
 
 void ALCOElevator::StartClosingDoors()
 {
+	GetWorldTimerManager().ClearTimer(DoorTimerHandle);
 	State = ELCOElevatorState::DoorsClosing;
+	if (!bDoorsOpen)
+	{
+		// Already closed: retain the departure delay without replaying the animation.
+		HandleDoorsClosed();
+		return;
+	}
+
 	OnDoorsClosing(CurrentFloorIndex);
 	OnDoorsClosingDelegate.Broadcast(this, CurrentFloorIndex);
 
@@ -219,6 +301,14 @@ void ALCOElevator::StartClosingDoors()
 
 void ALCOElevator::HandleDoorsClosed()
 {
+	bDoorsOpen = false;
+	if (TargetFloorIndex == CurrentFloorIndex)
+	{
+		// Automatic closing completes at this floor; it must not trigger a new arrival.
+		State = ELCOElevatorState::Idle;
+		return;
+	}
+
 	// 문이 다 닫힌 뒤 잠시 멈췄다가 출발 (State는 DoorsClosing 유지 → 상호작용 잠김)
 	CallAfterDelay(&ALCOElevator::StartMoving, DepartureDelay);
 }
@@ -238,6 +328,7 @@ void ALCOElevator::Arrive()
 	CurrentSpeed = 0.f;
 
 	CurrentFloorIndex = TargetFloorIndex;
+	UpdateArrivalDoorSide();
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOElevator] %s Arrived: %s"), *GetName(), *GetCurrentFloorID().ToString());
 
@@ -248,8 +339,42 @@ void ALCOElevator::Arrive()
 	CallAfterDelay(&ALCOElevator::StartOpeningDoors, ArrivalDelay);
 }
 
+ELCOElevatorDoorSide ALCOElevator::GetDefaultDoorSide() const
+{
+	return bHasRearDoors && GetCurrentFloorID() == TEXT("B1")
+		? ELCOElevatorDoorSide::Back : ELCOElevatorDoorSide::Front;
+}
+
+void ALCOElevator::UpdateArrivalDoorSide()
+{
+	CurrentDoorSide = GetDefaultDoorSide();
+	if (!bHasRearDoors)
+	{
+		return;
+	}
+
+	static const FName SecretSequence[] = { TEXT("4F"), TEXT("2F"), TEXT("3F"), TEXT("1F"), TEXT("B1") };
+	const FName ArrivedFloorID = GetCurrentFloorID();
+	if (ArrivedFloorID == SecretSequence[SecretSequenceProgress])
+	{
+		++SecretSequenceProgress;
+	}
+	else
+	{
+		// A mismatching 4F arrival can immediately start a fresh sequence.
+		SecretSequenceProgress = ArrivedFloorID == SecretSequence[0] ? 1 : 0;
+	}
+
+	if (SecretSequenceProgress == UE_ARRAY_COUNT(SecretSequence))
+	{
+		CurrentDoorSide = ELCOElevatorDoorSide::Front;
+		SecretSequenceProgress = 0;
+	}
+}
+
 void ALCOElevator::StartOpeningDoors()
 {
+	GetWorldTimerManager().ClearTimer(DoorTimerHandle);
 	State = ELCOElevatorState::DoorsOpening;
 	OnDoorsOpening(CurrentFloorIndex);
 	OnDoorsOpeningDelegate.Broadcast(this, CurrentFloorIndex);
@@ -270,7 +395,37 @@ void ALCOElevator::CallAfterDelay(void (ALCOElevator::*Function)(), float Delay)
 
 void ALCOElevator::FinishOpeningDoors()
 {
+	bDoorsOpen = true;
 	State = ELCOElevatorState::Idle;
+	CallAfterDelay(&ALCOElevator::StartClosingDoors, AutoCloseDelay);
+}
+
+void ALCOElevator::UpdateWireSystem()
+{
+	if (!bHasWireSystem)
+	{
+		return;
+	}
+
+	// Car and Counterweight both use Root-relative positions, independent of floor numbers.
+	const float CarDeltaZ = Car->GetRelativeLocation().Z - InitialCarRelativeZ;
+	CachedCounterweight->SetRelativeLocation(InitialCounterweightLocation - FVector(0.f, 0.f, CarDeltaZ));
+
+	const float CarAttachZ = RootComponent->GetComponentTransform().InverseTransformPosition(CachedCarWireAttach->GetComponentLocation()).Z;
+	const float CounterweightTopZ = InitialCounterweightTopZ - CarDeltaZ;
+	constexpr float WireMeshLength = 100.f;
+	for (int32 WireIndex = 0; WireIndex < Wires.Num(); ++WireIndex)
+	{
+		USceneComponent* Wire = Wires[WireIndex].Get();
+		const float TargetZ = WireIndex < 2 ? CarAttachZ : CounterweightTopZ;
+		const float Length = FMath::Max(Wire->GetRelativeLocation().Z - TargetZ, 0.f);
+		// Account for the BP rotation while keeping the top origin and X/Y scale fixed.
+		const float VerticalAxis = FMath::Abs(Wire->GetRelativeRotation().RotateVector(FVector::UpVector).Z);
+		FVector Scale = InitialWireScales[WireIndex];
+		const float ScaleSign = Scale.Z < 0.f ? -1.f : 1.f;
+		Scale.Z = VerticalAxis > KINDA_SMALL_NUMBER ? ScaleSign * Length / (WireMeshLength * VerticalAxis) : 0.f;
+		Wire->SetRelativeScale3D(Scale);
+	}
 }
 
 void ALCOElevator::SnapCarToFloor(int32 FloorIndex)

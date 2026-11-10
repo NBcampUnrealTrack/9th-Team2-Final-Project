@@ -22,6 +22,7 @@ class ALCOSenseVolume;
 class UStaticMeshComponent;
 class UAnimMontage;
 class ALCOHidingSpot;
+class ALCOContainer;
 class ULCOFootstepComponent;
 class USpotLightComponent;
 class USoundBase;
@@ -355,6 +356,11 @@ protected:
 	void PlayCameraShootMontage();
 	// 닫힌 문을 열었을 때 문 여는 몽타주 재생
 	void PlayDoorOpenMontage();
+	// 아이템을 주웠을 때 줍는 동작 재생 (앉아 있으면 앉아서 줍는 동작)
+	void PlayPickupMontage();
+	// 수납장 UI에서 아이템을 꺼냈을 때 줍는 동작 재생
+	UFUNCTION()
+	void HandleContainerItemTaken(ALCOContainer* Container, AActor* Interactor, FName ItemID, int32 Quantity);
 	
 	// 웅크리기 입력
 	void CrouchPressed();
@@ -525,6 +531,14 @@ protected:
 	// 문을 열 때 몽타주 (상체만, UpperBody 슬롯. 비워두면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<UAnimMontage> DoorOpenMontage;
+	
+	// 서서 아이템 줍는 몽타주 (UpperBody 슬롯)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TObjectPtr<UAnimMontage> PickupMontage;
+
+	// 앉아서 아이템 줍는 몽타주 (비어 있으면 서서 줍는 몽타주 사용)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TObjectPtr<UAnimMontage> CrouchPickupMontage;
 	
 	// 마우스 감도 배율
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Look", meta = (ClampMin = "0.1", ClampMax = "5.0"))

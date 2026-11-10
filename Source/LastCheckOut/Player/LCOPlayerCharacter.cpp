@@ -25,7 +25,9 @@
 #include "Engine/CollisionProfile.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Interaction/LCOInteractComponent.h"
+#include "Interaction/LCOContainer.h"
 #include "Interaction/LCODoor.h"
+#include "Item/LCOFieldItem.h"
 #include "Animation/AnimInstance.h"
 #include "NPC/LCONPCBase.h"
 
@@ -307,14 +309,38 @@ void ALCOPlayerCharacter::Interact()
 		return;
 	}
 
-	// 상호작용 전에 바라보는 문과 열림 상태를 기억 (닫힌 문이 실제로 열렸을 때만 문 여는 동작)
+	// 상호작용 전에 바라보는 대상의 상태를 기억 (실제로 상태가 바뀌었을 때만 동작 재생)
 	const ULCOInteractComponent* Target = InteractionComponent->GetFocusedComponent();
-	const ALCODoor* Door = Target ? Cast<ALCODoor>(Target->GetOwner()) : nullptr;
+	AActor* TargetActor = Target ? Target->GetOwner() : nullptr;
+
+	const ALCODoor* Door = Cast<ALCODoor>(TargetActor);
 	const bool bDoorWasOpen = Door && Door->IsOpen();
 
-	if (InteractionComponent->TryInteract() && Door && bDoorWasOpen != Door->IsOpen())
+	const ALCOFieldItem* FieldItem = Cast<ALCOFieldItem>(TargetActor);
+	const bool bItemWasPickedUp = FieldItem && FieldItem->IsPickedUp();
+
+	ALCOContainer* Container = Cast<ALCOContainer>(TargetActor);
+
+	if (!InteractionComponent->TryInteract())
+	{
+		return;
+	}
+
+	// 수납장을 열면 아이템 꺼내기 알림을 구독 (UI에서 아이템을 꺼낼 때마다 줍는 동작)
+	if (Container)
+	{
+		Container->OnItemTakenDelegate.AddUniqueDynamic(this, &ALCOPlayerCharacter::HandleContainerItemTaken);
+	}
+
+	// 문이 열리거나 닫혔으면 문 여는 동작
+	if (Door && bDoorWasOpen != Door->IsOpen())
 	{
 		PlayDoorOpenMontage();
+	}
+	// 아이템을 실제로 주웠으면 줍는 동작 (인벤토리가 꽉 차서 실패하면 재생 안 함)
+	else if (FieldItem && !bItemWasPickedUp && FieldItem->IsPickedUp())
+	{
+		PlayPickupMontage();
 	}
 }
 
@@ -705,6 +731,31 @@ void ALCOPlayerCharacter::PlayDoorOpenMontage()
 		return;
 	}
 	PlayAnimMontage(DoorOpenMontage);
+}
+
+void ALCOPlayerCharacter::PlayPickupMontage()
+{
+	// 카메라를 들고 있을 때는 재생 안 함
+	if (bCameraEquipped)
+	{
+		return;
+	}
+
+	UAnimMontage* Montage = (bIsCrouched && CrouchPickupMontage) ? CrouchPickupMontage.Get() : PickupMontage.Get();
+	if (Montage)
+	{
+		PlayAnimMontage(Montage);
+	}
+}
+void ALCOPlayerCharacter::HandleContainerItemTaken(ALCOContainer* Container, AActor* Interactor, FName ItemID, int32 Quantity)
+{
+	// 내가 꺼낸 것만 (다른 대상이 꺼낸 알림은 무시)
+	if (Interactor != this)
+	{
+		return;
+	}
+
+	PlayPickupMontage();
 }
 
 // ---------- 웅크리기 ----------

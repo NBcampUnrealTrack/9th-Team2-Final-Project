@@ -91,6 +91,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
 	void SetOverallQuality(int32 Level);
 
+	// 수직 동기화
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	bool IsVSyncEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
+	void SetVSyncEnabled(bool bEnable);
+
+	// 프레임 제한 (0 = 무제한)
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	float GetFrameRateLimit() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
+	void SetFrameRateLimit(float Limit);
+
 	// 화면 모드 / 해상도 / 품질 변경을 실제로 적용하고 GameUserSettings.ini에 저장
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
 	void ApplyGraphicsSettings();
@@ -127,6 +141,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
 	void SetBrightness(float Value);
+
+	// 모션 블러 (즉시 적용 + 저장)
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	bool IsMotionBlurEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
+	void SetMotionBlurEnabled(bool bEnable);
 
 	// 게임플레이 (즉시 적용 + 저장)
 
@@ -175,9 +196,17 @@ public:
 
 	// 공통
 
-	// 전체 기본값으로 되돌리고 저장·적용 (감도 1.0 / 반전 끔 / 밝기 2.2 / 그래픽은 엔진 기본값)
+	// 전체 기본값으로 되돌리고 저장·적용 (감도 1.0 / 반전 끔 / 밝기 2.2 / 모션 블러 켬 / 그래픽은 기본 화면 모드·데스크톱 해상도·최고 품질)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings")
 	void ResetToDefaults();
+
+	// 게임플레이 탭 기본값 (감도 / Y축 반전)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings")
+	void ResetGameplayToDefaults();
+
+	// 그래픽 탭 기본값 (밝기 / 모션 블러는 즉시 적용, 화면 모드 / 해상도 / 품질 / 수직 동기화 / 프레임 제한은 Apply 대기)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings")
+	void ResetGraphicsToDefaults();
 
 	// 설정 값이 바뀌었을 때 (설정창이 열려 있으면 표시 갱신)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Settings")
@@ -199,6 +228,9 @@ private:
 	// 엔진 감마에 밝기 적용
 	void ApplyBrightness() const;
 
+	// 모션 블러 콘솔 변수 적용
+	void ApplyMotionBlur() const;
+
 	// 지금 조종 중인 캐릭터 (메인 메뉴 등 캐릭터가 없으면 nullptr)
 	ALCOPlayerCharacter* GetCurrentPlayer() const;
 
@@ -215,6 +247,8 @@ private:
 	EWindowMode::Type ConfirmedWindowMode = EWindowMode::Windowed;
 	FIntPoint ConfirmedResolution = FIntPoint::ZeroValue;
 	int32 ConfirmedQuality = 3;
+	bool bConfirmedVSync = false;
+	float ConfirmedFrameRateLimit = 0.f;
 
 	// 적용 후 유지 / 되돌리기 선택을 기다리는 중
 	bool bWaitingGraphicsConfirm = false;
@@ -222,7 +256,7 @@ private:
 	static const FString SettingsSlotName;
 	static constexpr int32 SettingsUserIndex = 0;
 
-	// 불러온 설정 (감도 / 반전 / 밝기)
+	// 불러온 설정 (감도 / 반전 / 밝기 / 모션 블러)
 	UPROPERTY()
 	TObjectPtr<ULCOGameSettingsSaveGame> Settings;
 };

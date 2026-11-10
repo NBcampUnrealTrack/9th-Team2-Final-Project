@@ -1,5 +1,6 @@
 #include "UI/Settings/LCOAudioSettingsPanel.h"
 
+#include "Components/Button.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
@@ -30,6 +31,7 @@ void ULCOAudioSettingsPanel::RefreshLocalizedTexts()
 	SetUIText(BGMVolumeText, TEXT("SETTINGS_BGM_VOLUME"));
 	SetUIText(SFXVolumeText, TEXT("SETTINGS_SFX_VOLUME"));
 	SetUIText(VoiceVolumeText, TEXT("SETTINGS_VOICE_VOLUME"));
+	SetUIText(ResetAudioButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 }
 
 void ULCOAudioSettingsPanel::HandleMasterVolumeChanged(float Value)
@@ -44,6 +46,7 @@ void ULCOAudioSettingsPanel::HandleMasterVolumeChanged(float Value)
 	{
 		AudioSettings->SetVolume(ELCOAudioVolumeChannel::Master, Value, false);
 		bAudioSettingsDirty = true;
+		RefreshVolumeValueTexts();
 	}
 	else
 	{
@@ -63,6 +66,7 @@ void ULCOAudioSettingsPanel::HandleBGMVolumeChanged(float Value)
 	{
 		AudioSettings->SetVolume(ELCOAudioVolumeChannel::BGM, Value, false);
 		bAudioSettingsDirty = true;
+		RefreshVolumeValueTexts();
 	}
 	else
 	{
@@ -82,6 +86,7 @@ void ULCOAudioSettingsPanel::HandleSFXVolumeChanged(float Value)
 	{
 		AudioSettings->SetVolume(ELCOAudioVolumeChannel::SFX, Value, false);
 		bAudioSettingsDirty = true;
+		RefreshVolumeValueTexts();
 	}
 	else
 	{
@@ -101,6 +106,7 @@ void ULCOAudioSettingsPanel::HandleVoiceVolumeChanged(float Value)
 	{
 		AudioSettings->SetVolume(ELCOAudioVolumeChannel::Voice, Value, false);
 		bAudioSettingsDirty = true;
+		RefreshVolumeValueTexts();
 	}
 	else
 	{
@@ -213,6 +219,12 @@ void ULCOAudioSettingsPanel::BindAudioSliders()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettingsPanel] Missing VoiceVolumeSlider binding"));
 	}
+
+	if (ResetAudioButton)
+	{
+		ResetAudioButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleResetAudioClicked);
+		ResetAudioButton->OnClicked.AddDynamic(this, &ThisClass::HandleResetAudioClicked);
+	}
 }
 
 void ULCOAudioSettingsPanel::UnbindAudioSliders()
@@ -243,6 +255,11 @@ void ULCOAudioSettingsPanel::UnbindAudioSliders()
 		VoiceVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleVoiceVolumeChanged);
 		VoiceVolumeSlider->OnMouseCaptureEnd.RemoveDynamic(this, &ThisClass::HandleAudioSliderCaptureEnd);
 		VoiceVolumeSlider->OnControllerCaptureEnd.RemoveDynamic(this, &ThisClass::HandleAudioSliderCaptureEnd);
+	}
+
+	if (ResetAudioButton)
+	{
+		ResetAudioButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleResetAudioClicked);
 	}
 }
 
@@ -304,4 +321,41 @@ void ULCOAudioSettingsPanel::InitializeAudioSliders()
 		VoiceVolumeSlider->SetValue(AudioSettings->GetVolume(ELCOAudioVolumeChannel::Voice));
 	}
 	bUpdatingAudioSliders = false;
+
+	RefreshVolumeValueTexts();
+}
+
+void ULCOAudioSettingsPanel::RefreshVolumeValueTexts()
+{
+	const ULCOAudioSettingsSubsystem* AudioSettings = GetAudioSettingsSubsystem();
+	if (!AudioSettings)
+	{
+		return;
+	}
+
+	auto SetPercentText = [AudioSettings](UTextBlock* ValueText, ELCOAudioVolumeChannel Channel)
+	{
+		if (ValueText)
+		{
+			const int32 Percent = FMath::RoundToInt(AudioSettings->GetVolume(Channel) * 100.f);
+			ValueText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), Percent)));
+		}
+	};
+
+	SetPercentText(MasterVolumeValueText, ELCOAudioVolumeChannel::Master);
+	SetPercentText(BGMVolumeValueText, ELCOAudioVolumeChannel::BGM);
+	SetPercentText(SFXVolumeValueText, ELCOAudioVolumeChannel::SFX);
+	SetPercentText(VoiceVolumeValueText, ELCOAudioVolumeChannel::Voice);
+}
+
+void ULCOAudioSettingsPanel::HandleResetAudioClicked()
+{
+	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettingsPanel] Reset audio clicked"));
+	if (ULCOAudioSettingsSubsystem* AudioSettings = GetAudioSettingsSubsystem())
+	{
+		AudioSettings->ResetToDefaults();
+		bAudioSettingsDirty = false;
+	}
+
+	InitializeAudioSliders();
 }

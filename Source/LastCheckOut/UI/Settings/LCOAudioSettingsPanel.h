@@ -4,6 +4,7 @@
 #include "UI/Settings/LCOSettingsPanelBase.h"
 #include "LCOAudioSettingsPanel.generated.h"
 
+class UButton;
 class USlider;
 class ULCOAudioSettingsSubsystem;
 
@@ -45,6 +46,25 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<USlider> VoiceVolumeSlider;
 
+	// 음량 % 표시
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> MasterVolumeValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BGMVolumeValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SFXVolumeValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> VoiceVolumeValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ResetAudioButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ResetAudioButtonText;
+
 private:
 	UFUNCTION()
 	void HandleMasterVolumeChanged(float Value);
@@ -67,6 +87,10 @@ private:
 	void SaveAudioSettings();
 	ULCOAudioSettingsSubsystem* GetAudioSettingsSubsystem() const;
 	void InitializeAudioSliders();
+	void RefreshVolumeValueTexts();
+
+	UFUNCTION()
+	void HandleResetAudioClicked();
 
 	bool bUpdatingAudioSliders = false;
 	bool bAudioSettingsDirty = false;

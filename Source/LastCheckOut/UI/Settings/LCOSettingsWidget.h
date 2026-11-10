@@ -45,6 +45,10 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> BackButton;
 
+	// 설정창이 열릴 때 키보드 / 패드 포커스를 줄 위젯 이름 (없으면 BackButton)
+	UPROPERTY(EditAnywhere, Category = "LCO|Settings")
+	FName InitialFocusWidgetName = TEXT("GameplayTabButton");
+
 private:
 	UFUNCTION()
 	void HandleLanguageSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
@@ -60,4 +64,5 @@ private:
 	void InitializeLanguageOptions();
 	void SelectCurrentLanguage();
 	void RefreshLocalizedTexts();
+	void ApplyInitialFocus();
 };

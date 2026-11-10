@@ -12,6 +12,7 @@
 #include "InputMappingContext.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "GameplayTagContainer.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -51,6 +52,7 @@ void ULCOGameSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	LoadSettings();
 	ApplyBrightness();
+	ApplyMotionBlur();
 
 	// 게임 시작 시 적용된 그래픽 값 = 확정 값 (확인 창 되돌리기 기준)
 	CaptureConfirmedGraphics();
@@ -109,6 +111,34 @@ void ULCOGameSettingsSubsystem::SetOverallQuality(int32 Level)
 	if (UGameUserSettings* EngineSettings = GetEngineSettings())
 	{
 		EngineSettings->SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
+	}
+}
+
+bool ULCOGameSettingsSubsystem::IsVSyncEnabled() const
+{
+	const UGameUserSettings* EngineSettings = GetEngineSettings();
+	return EngineSettings ? EngineSettings->IsVSyncEnabled() : false;
+}
+
+void ULCOGameSettingsSubsystem::SetVSyncEnabled(bool bEnable)
+{
+	if (UGameUserSettings* EngineSettings = GetEngineSettings())
+	{
+		EngineSettings->SetVSyncEnabled(bEnable);
+	}
+}
+
+float ULCOGameSettingsSubsystem::GetFrameRateLimit() const
+{
+	const UGameUserSettings* EngineSettings = GetEngineSettings();
+	return EngineSettings ? EngineSettings->GetFrameRateLimit() : 0.f;
+}
+
+void ULCOGameSettingsSubsystem::SetFrameRateLimit(float Limit)
+{
+	if (UGameUserSettings* EngineSettings = GetEngineSettings())
+	{
+		EngineSettings->SetFrameRateLimit(FMath::Max(Limit, 0.f));
 	}
 }
 
@@ -211,6 +241,8 @@ void ULCOGameSettingsSubsystem::RevertAppliedGraphicsSettings()
 		// -1 = 항목별 사용자 지정 품질 (전체 품질로 덮어쓰지 않음)
 		EngineSettings->SetOverallScalabilityLevel(ConfirmedQuality);
 	}
+	EngineSettings->SetVSyncEnabled(bConfirmedVSync);
+	EngineSettings->SetFrameRateLimit(ConfirmedFrameRateLimit);
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
 	bWaitingGraphicsConfirm = false;
@@ -229,6 +261,8 @@ void ULCOGameSettingsSubsystem::CaptureConfirmedGraphics()
 		ConfirmedWindowMode = EngineSettings->GetFullscreenMode();
 		ConfirmedResolution = EngineSettings->GetScreenResolution();
 		ConfirmedQuality = EngineSettings->GetOverallScalabilityLevel();
+		bConfirmedVSync = EngineSettings->IsVSyncEnabled();
+		ConfirmedFrameRateLimit = EngineSettings->GetFrameRateLimit();
 	}
 }
 
@@ -261,6 +295,39 @@ void ULCOGameSettingsSubsystem::ApplyBrightness() const
 	if (GEngine && Settings)
 	{
 		GEngine->DisplayGamma = Settings->Brightness;
+	}
+}
+
+// ---------- 모션 블러 ----------
+
+bool ULCOGameSettingsSubsystem::IsMotionBlurEnabled() const
+{
+	return Settings ? Settings->bMotionBlur : true;
+}
+
+void ULCOGameSettingsSubsystem::SetMotionBlurEnabled(bool bEnable)
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	Settings->bMotionBlur = bEnable;
+	ApplyMotionBlur();
+	SaveSettings();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] SetMotionBlur: %s"), bEnable ? TEXT("true") : TEXT("false"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ApplyMotionBlur() const
+{
+	// -1 = 포스트 프로세스 값 사용 / 0 = 끔
+	if (IConsoleVariable* MotionBlurAmount = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlur.Amount")))
+	{
+		MotionBlurAmount->Set(IsMotionBlurEnabled() ? -1.f : 0.f, ECVF_SetByGameSetting);
 	}
 }
 
@@ -339,18 +406,24 @@ void ULCOGameSettingsSubsystem::ApplyGameplaySettingsToPlayer(ALCOPlayerCharacte
 
 void ULCOGameSettingsSubsystem::ResetToDefaults()
 {
+	ResetGameplayToDefaults();
+	ResetGraphicsToDefaults();
+	ApplyGraphicsSettings();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetToDefaults"));
+}
+
+void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
+{
 	if (!Settings)
 	{
 		return;
 	}
 
-	// 감도 / 반전 / 밝기
 	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
 	Settings->LookSensitivity = Defaults->LookSensitivity;
 	Settings->bInvertLookY = Defaults->bInvertLookY;
-	Settings->Brightness = Defaults->Brightness;
-
-	ApplyBrightness();
 	SaveSettings();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
@@ -358,18 +431,39 @@ void ULCOGameSettingsSubsystem::ResetToDefaults()
 		ApplyGameplaySettingsToPlayer(Player);
 	}
 
-	// 그래픽: 엔진 기본값으로 되돌린 뒤 적용·저장
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetGameplayToDefaults"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ResetGraphicsToDefaults()
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	// 밝기 / 모션 블러: 즉시 적용 + 저장
+	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
+	Settings->Brightness = Defaults->Brightness;
+	Settings->bMotionBlur = Defaults->bMotionBlur;
+	ApplyBrightness();
+	ApplyMotionBlur();
+	SaveSettings();
+
+	// 화면 모드 / 해상도 / 품질 / 수직 동기화 / 프레임 제한: 값만 바꾸고 Apply 대기
 	if (UGameUserSettings* EngineSettings = GetEngineSettings())
 	{
-		EngineSettings->SetToDefaults();
-		EngineSettings->ApplySettings(false);
-		EngineSettings->ConfirmVideoMode();
+		EngineSettings->SetFullscreenMode(EngineSettings->GetDefaultWindowMode());
+		EngineSettings->SetScreenResolution(EngineSettings->GetDesktopResolution());
+		EngineSettings->SetOverallScalabilityLevel(3);
+		EngineSettings->SetVSyncEnabled(false);
+		EngineSettings->SetFrameRateLimit(0.f);
 	}
-	CaptureConfirmedGraphics();
-	bWaitingGraphicsConfirm = false;
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetToDefaults"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetGraphicsToDefaults"));
 
 	OnSettingsChanged.Broadcast();
 }

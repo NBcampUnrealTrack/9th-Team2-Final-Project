@@ -6,6 +6,7 @@
 #include "LCOGraphicsSettingsPanel.generated.h"
 
 class UButton;
+class UCheckBox;
 class USlider;
 class ULCOGraphicsConfirmWidget;
 
@@ -61,6 +62,30 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BrightnessValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> VSyncText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCheckBox> VSyncCheckBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FrameRateLimitText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UComboBoxString> FrameRateLimitComboBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> MotionBlurText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCheckBox> MotionBlurCheckBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ResetGraphicsButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ResetGraphicsButtonText;
 	
 	UPROPERTY(EditAnywhere, Category = "LCO|Settings")
 	TSubclassOf<ULCOGraphicsConfirmWidget> GraphicsConfirmWidgetClass;
@@ -85,6 +110,18 @@ private:
 	void HandleBrightnessChanged(float Value);
 
 	UFUNCTION()
+	void HandleVSyncChanged(bool bIsChecked);
+
+	UFUNCTION()
+	void HandleFrameRateLimitSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+
+	UFUNCTION()
+	void HandleMotionBlurChanged(bool bIsChecked);
+
+	UFUNCTION()
+	void HandleResetGraphicsClicked();
+
+	UFUNCTION()
 	void HandleGraphicsConfirmFinished(bool bKept);
 
 	UFUNCTION()
@@ -102,6 +139,7 @@ private:
 	bool bGraphicsSettingsDirty = false;
 	
 	TArray<FIntPoint> ResolutionOptions;
+	TArray<float> FrameRateOptions;
 
 	UPROPERTY()
 	TObjectPtr<ULCOGraphicsConfirmWidget> ConfirmWidget;

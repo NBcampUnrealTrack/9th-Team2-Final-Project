@@ -373,6 +373,8 @@ protected:
 	void EnterViewfinder();
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
 	void SetInViewfinder(bool bNewInViewfinder);
+	// 대화를 시작한 NPC를 찾아서 시점 고정, 대화가 끝나면 해제
+	void UpdateConversationTarget();
 	// 대화 중이면 시점을 대화 상대 얼굴 쪽으로 부드럽게 돌림
 	void UpdateConversationFocus(float DeltaSeconds);
 	// 달리기 조건(Shift, 이동 중, 지면, 스태미나)을 확인해서 상태 갱신
@@ -578,7 +580,11 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
 	float ConversationFocusHeight = 60.f;
-
+	
+	// 이 거리 안에서 대화 중인 NPC만 바라봄
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera|Conversation")
+	float ConversationFocusMaxDistance = 600.f;
+	
 	// 대화 중 살짝 줄어드는 시야각 (대화에 집중되는 느낌, 0이면 줌 없음)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
 	float ConversationZoomFOV = 10.f;

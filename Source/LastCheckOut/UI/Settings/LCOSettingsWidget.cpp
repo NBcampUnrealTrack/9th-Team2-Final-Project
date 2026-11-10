@@ -4,6 +4,8 @@
 #include "Components/ComboBoxString.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 
 namespace
@@ -63,6 +65,37 @@ void ULCOSettingsWidget::NativeConstruct()
 	}
 
 	BindLocalizationEvents();
+
+	// 여는 쪽의 입력 모드 설정이 끝난 다음 틱에 포커스
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			ApplyInitialFocus();
+		}));
+	}
+}
+
+void ULCOSettingsWidget::ApplyInitialFocus()
+{
+	if (!IsInViewport() && !GetParent())
+	{
+		return;
+	}
+
+	UWidget* FocusTarget = InitialFocusWidgetName.IsNone() ? nullptr : GetWidgetFromName(InitialFocusWidgetName);
+	if (!FocusTarget)
+	{
+		FocusTarget = BackButton;
+	}
+
+	if (FocusTarget)
+	{
+		FocusTarget->SetFocus();
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Log, TEXT("[LCOSettingsWidget] Initial focus: %s"), *GetNameSafe(FocusTarget));
 }
 
 void ULCOSettingsWidget::NativeDestruct()

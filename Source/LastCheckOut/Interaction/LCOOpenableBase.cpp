@@ -1,5 +1,6 @@
 #include "Interaction/LCOOpenableBase.h"
 #include "Inventory/InventoryComponent.h"
+#include "Components/ChildActorComponent.h"
 
 ALCOOpenableBase::ALCOOpenableBase()
 {
@@ -16,8 +17,59 @@ void ALCOOpenableBase::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 맵 상태 복원(모든 BeginPlay 이후)보다 먼저 이름을 고정해야 저장 / 복원 키가 맞음
+	ApplyStableChildActorName();
+
 	// 에디터에서 설정한 시작 상태를 BP 연출에 반영
 	OnInitialized(bIsOpen);
+}
+
+void ALCOOpenableBase::ApplyStableChildActorName()
+{
+	const UChildActorComponent* ParentComp = GetParentComponent();
+	const AActor* ParentActor = ParentComp ? ParentComp->GetOwner() : nullptr;
+	if (!ParentActor)
+	{
+		return;
+	}
+
+	// 부모 이름은 레벨에 배치된 이름이라 실행마다 같고, 컴포넌트 이름은 부모 안에서 유일 → 레벨 안에서 유일
+	const FString StableName = FString::Printf(TEXT("%s__%s"), *ParentActor->GetName(), *ParentComp->GetName());
+	if (GetName() == StableName)
+	{
+		return;
+	}
+
+	if (!Rename(*StableName, nullptr, REN_Test))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOOpenable] %s: 이름을 %s(으)로 바꿀 수 없어 맵 상태 저장이 어긋날 수 있음"), *GetName(), *StableName);
+		return;
+	}
+
+	Rename(*StableName, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+}
+
+void ALCOOpenableBase::SetInitialState(bool bOpen, bool bLocked)
+{
+	bIsOpen = bOpen;
+	bIsLocked = bLocked;
+
+	// BeginPlay 전이면 BeginPlay에서 OnInitialized로 모습을 맞추므로 여기서는 값만 바꿈
+	if (HasActorBegunPlay())
+	{
+		OnInitialized(bIsOpen);
+	}
+}
+
+void ALCOOpenableBase::SetRequiredItem(FName ItemID, bool bConsume)
+{
+	RequiredItemID = ItemID;
+	bConsumeKeyItem = bConsume;
+}
+
+void ALCOOpenableBase::SetCanClose(bool bInCanClose)
+{
+	bCanClose = bInCanClose;
 }
 
 void ALCOOpenableBase::HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor)

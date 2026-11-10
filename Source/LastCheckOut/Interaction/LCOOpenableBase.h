@@ -56,6 +56,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Openable")
 	bool IsLocked() const { return bIsLocked; }
 
+	// ---------- 설정 (객실 BP처럼 이 액터를 Child Actor로 품은 부모 BP에서 객실마다 값을 넣을 때 사용) ----------
+	// 부모 BP의 BeginPlay에서 호출 (Get Child Actor → Cast). 맵 상태 복원(LoadActorState)은 모든 BeginPlay 이후라 기록이 있으면 그 값이 우선
+
+	// 시작 상태 지정. 연출(사운드 / 애니메이션) 없이 상태와 모습만 맞춤 (Open / Close / Lock / Unlock과 달리 BP 연출 이벤트를 부르지 않음)
+	UFUNCTION(BlueprintCallable, Category = "Openable|Setup")
+	void SetInitialState(bool bOpen, bool bLocked);
+
+	// 잠금 해제에 필요한 아이템 ID와 소모 여부. ItemID를 None으로 두면 열쇠로 열 수 없음
+	UFUNCTION(BlueprintCallable, Category = "Openable|Setup")
+	void SetRequiredItem(FName ItemID, bool bConsume);
+
+	// 열린 뒤 다시 닫을 수 있는지
+	UFUNCTION(BlueprintCallable, Category = "Openable|Setup")
+	void SetCanClose(bool bInCanClose);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -138,6 +153,10 @@ protected:
 private:
 	// 상호작용한 액터의 인벤토리에서 열쇠를 확인하고, 있으면 잠금 해제
 	bool TryUnlockWithKey(AActor* Interactor);
+
+	// Child Actor로 생성된 경우 이름을 "부모 액터 이름__ChildActorComponent 이름"으로 고정
+	// LCOWorldStateSubsystem이 액터 이름(GetFName)으로 상태를 저장하는데, Child Actor는 실행할 때마다 이름이 달라질 수 있어 상태 복원이 어긋나기 때문
+	void ApplyStableChildActorName();
 
 	// 마지막으로 플레이어 상호작용을 처리한 시각 (월드 시간). 음수면 아직 없음
 	float LastInteractionTime = -1.f;

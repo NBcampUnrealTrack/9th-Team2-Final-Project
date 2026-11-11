@@ -102,6 +102,7 @@ SETTINGS_WINDOW_BORDERLESS,테두리 없는 창,Borderless Window,ボーダー�
 SETTINGS_WINDOW_WINDOWED,창 모드,Windowed,ウィンドウモード,窗口模式,視窗模式,Modo ventana,Fenêtré,Fenstermodus,Modo janela,Ikkunoitu
 SETTINGS_RESOLUTION,해상도,Resolution,解像度,分辨率,解析度,Resolución,Résolution,Auflösung,Resolução,Resoluutio
 SETTINGS_QUALITY,그래픽 품질,Graphics Quality,グラフィック品質,画质,畫質,Calidad gráfica,Qualité graphique,Grafikqualität,Qualidade gráfica,Grafiikan laatu
+SETTINGS_QUALITY_LOWEST,최저,Lowest,最低,最低,最低,Muy baja,Très faible,Sehr niedrig,Muito baixa,Erittäin matala
 SETTINGS_QUALITY_LOW,낮음,Low,低,低,低,Baja,Faible,Niedrig,Baixa,Matala
 SETTINGS_QUALITY_MEDIUM,중간,Medium,中,中,中,Media,Moyenne,Mittel,Média,Keskitaso
 SETTINGS_QUALITY_HIGH,높음,High,高,高,高,Alta,Élevée,Hoch,Alta,Korkea

@@ -167,6 +167,8 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateHeadBob(DeltaSeconds);
 	UpdateFlashlight();
 	UpdateCameraHeight(DeltaSeconds);
+	UpdateContainerCrouch();
+	UpdateFirstPersonArms();
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -320,6 +322,7 @@ void ALCOPlayerCharacter::Interact()
 	const bool bItemWasPickedUp = FieldItem && FieldItem->IsPickedUp();
 
 	ALCOContainer* Container = Cast<ALCOContainer>(TargetActor);
+	const bool bContainerWasOpen = Container && Container->IsOpen();
 
 	if (!InteractionComponent->TryInteract())
 	{
@@ -341,6 +344,11 @@ void ALCOPlayerCharacter::Interact()
 	else if (FieldItem && !bItemWasPickedUp && FieldItem->IsPickedUp())
 	{
 		PlayPickupMontage();
+	}
+	// 닫혀 있던 수납장이 열렸으면 그 수납장 종류에 맞는 여는 동작 (잠겨서 안 열리면 재생 안 함)
+	else if (Container && !bContainerWasOpen && Container->IsOpen())
+	{
+		PlayContainerOpenMontage(Container);
 	}
 }
 
@@ -758,6 +766,52 @@ void ALCOPlayerCharacter::HandleContainerItemTaken(ALCOContainer* Container, AAc
 	PlayPickupMontage();
 }
 
+void ALCOPlayerCharacter::PlayContainerOpenMontage(ALCOContainer* Container)
+{
+	if (!Container || bCameraEquipped)
+	{
+		return;
+	}
+
+	// 이 수납장 BP를 목록에서 찾음 (없으면 부모 BP 쪽으로 올라가며 찾음)
+	for (UClass* Class = Container->GetClass(); Class; Class = Class->GetSuperClass())
+	{
+		if (const TObjectPtr<UAnimMontage>* Found = ContainerOpenMontages.Find(Class))
+		{
+			// 앉아서 여는 수납장이면 실제로 웅크리기 (몽타주가 끝나도 앉은 자세 유지, 일어나려면 웅크리기 키)
+			if (CrouchOnOpenContainers.Contains(Class) && !bIsCrouched)
+			{
+				Crouch();
+				CrouchedForContainer = Container;
+			}
+
+			if (*Found)
+			{
+				PlayAnimMontage(*Found);
+			}
+			return;
+		}
+	}
+}
+void ALCOPlayerCharacter::UpdateContainerCrouch()
+{
+	ALCOContainer* Container = CrouchedForContainer.Get();
+	if (!Container)
+	{
+		CrouchedForContainer.Reset();
+		return;
+	}
+
+	// 수납장이 아직 열려 있으면 (UI 보는 중) 계속 앉아 있기
+	if (Container->IsOpen())
+	{
+		return;
+	}
+
+	// 닫혔으면 일어서기 (위가 막혀 있으면 엔진이 알아서 일어설 수 있을 때 일어섬)
+	CrouchedForContainer.Reset();
+	UnCrouch();
+}
 // ---------- 웅크리기 ----------
 
 void ALCOPlayerCharacter::CrouchPressed()
@@ -1104,12 +1158,30 @@ void ALCOPlayerCharacter::UpdateFlashlightVisuals()
 
 void ALCOPlayerCharacter::UpdateViewfinderVisuals()
 {
-	// 1인칭으로 카메라를 들고 있으면 뷰파인더 화면이라 내 팔 / 손 카메라를 내 화면에서 숨김
-	const bool bHideArms = bInViewfinder && ViewMode == ELCOViewMode::FirstPerson;
-
+	// 뷰파인더 화면이면 손에 든 카메라를 내 화면에서 숨김
 	HeldCameraMesh->SetOwnerNoSee(bInViewfinder);
 
-	if (bInViewfinder)
+	// 팔 숨김은 한 곳에서 처리
+	UpdateFirstPersonArms();
+}
+
+void ALCOPlayerCharacter::UpdateFirstPersonArms()
+{
+	const bool bFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
+	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	const bool bPlayingMontage = AnimInstance && AnimInstance->IsAnyMontagePlaying();
+
+	// 숨기는 경우: 뷰파인더 화면 / 1인칭으로 웅크리고 가만히 있을 때 (줍기·여는 동작 중에는 보임)
+	const bool bHide = bInViewfinder || (bHideArmsWhileCrouched && bFirstPerson && bIsCrouched && !bPlayingMontage);
+
+	// 상태가 바뀔 때만 처리
+	if (bHide == bFirstPersonArmsHidden)
+	{
+		return;
+	}
+	bFirstPersonArmsHidden = bHide;
+
+	if (bHide)
 	{
 		FirstPersonMesh->HideBoneByName(TEXT("clavicle_l"), EPhysBodyOp::PBO_None);
 		FirstPersonMesh->HideBoneByName(TEXT("clavicle_r"), EPhysBodyOp::PBO_None);

@@ -362,6 +362,11 @@ protected:
 	UFUNCTION()
 	void HandleContainerItemTaken(ALCOContainer* Container, AActor* Interactor, FName ItemID, int32 Quantity);
 	
+	// 수납장을 열었을 때 그 수납장 종류에 맞는 여는 동작 재생
+	void PlayContainerOpenMontage(ALCOContainer* Container);
+	// 수납장 때문에 웅크렸으면, 그 수납장이 닫힐 때 다시 일어서기
+	void UpdateContainerCrouch();
+	
 	// 웅크리기 입력
 	void CrouchPressed();
 	void CrouchReleased();
@@ -375,6 +380,8 @@ protected:
 	void UpdateFlashlightVisuals();
 	// 카메라를 들고 1인칭이면(뷰파인더) 내 화면에서 팔 / 손 카메라 숨김
 	void UpdateViewfinderVisuals();
+	// 1인칭 팔 숨김 (뷰파인더 화면 / 웅크리고 가만히 있을 때 숨김, 줍기·여는 동작 중에는 보임)
+	void UpdateFirstPersonArms();
 	// 카메라를 다 들었을 때 뷰파인더로 들어감 (타이머로 호출)
 	void EnterViewfinder();
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
@@ -540,6 +547,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
 	TObjectPtr<UAnimMontage> CrouchPickupMontage;
 	
+	// 수납장 종류별 여는 몽타주 (왼쪽: 수납장 BP, 오른쪽: 몽타주). 목록에 없는 수납장은 동작 없음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>> ContainerOpenMontages;
+	
+	// 열 때 캐릭터를 웅크리게 할 수납장 (앉아서 여는 동작용, 몽타주가 끝나도 앉은 자세 유지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TSet<TSubclassOf<ALCOContainer>> CrouchOnOpenContainers;
+	
 	// 마우스 감도 배율
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Look", meta = (ClampMin = "0.1", ClampMax = "5.0"))
 	float LookSensitivity = 1.f;
@@ -610,6 +625,10 @@ protected:
     // 1인칭 팔 크기 (작을수록 벽에 덜 파묻힘)
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0.01", ClampMax = "1.0"))
     float FirstPersonArmsScale = 0.6f;
+	
+	// 1인칭으로 웅크리고 가만히 있을 때 팔 숨김 (손이 카메라 앞에 떠 보이는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
+	bool bHideArmsWhileCrouched = true;
 	
 	// 1인칭 눈 위치를 몸 앞쪽으로 당기는 거리 (목 / 머리 안쪽 단면이 보이지 않게)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
@@ -783,6 +802,10 @@ private:
 
 	// 대화 줌 진행도 0 ~ 1
 	float ConversationAlpha = 0.f;
+	// 열 때 웅크리게 만든 수납장 (닫히면 일어서기, 원래 앉아 있었으면 비어 있음)
+	TWeakObjectPtr<ALCOContainer> CrouchedForContainer;
+	// 지금 1인칭 팔을 숨긴 상태인지 (바뀔 때만 숨김 / 보임 처리)
+	bool bFirstPersonArmsHidden = false;
 	
 	// 현재 카메라 높이 (부드럽게 바뀌는 중간값)
 	float CurrentCameraHeight = 0.f;

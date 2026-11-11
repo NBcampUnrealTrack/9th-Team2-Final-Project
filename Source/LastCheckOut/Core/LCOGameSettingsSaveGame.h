@@ -29,4 +29,8 @@ public:
 	// 모션 블러 사용
 	UPROPERTY()
 	bool bMotionBlur = true;
+
+	// 그래픽 품질 프리셋 0 최저 ~ 4 최고 (-1 = 아직 저장 안 됨 → 기존 품질에서 옮김)
+	UPROPERTY()
+	int32 GraphicsPreset = -1;
 };

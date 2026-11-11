@@ -8,6 +8,7 @@
 
 class ALCOPuzzleBase;
 class ALCOOpenableBase;
+class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSwitchChanged, ALCOSwitch*, Switch, bool, bIsOn);
 
@@ -87,6 +88,16 @@ protected:
 	// 켠 뒤 다시 끌 수 있는지 (false: 한 번만 당기는 레버)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Switch")
 	bool bCanTurnOff = true;
+
+	// ---------- 소리 (스위치 위치에서 재생. 비워두면 재생 안 함, 시작 / 복원 시에는 재생 안 함) ----------
+
+	// 켤 때. 기본: SFX_Switch_Click
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Switch|Sound")
+	TObjectPtr<USoundBase> TurnOnSound;
+
+	// 끌 때. 기본: SFX_Switch_Click
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Switch|Sound")
+	TObjectPtr<USoundBase> TurnOffSound;
 
 	// ---------- 연결 대상 ----------
 

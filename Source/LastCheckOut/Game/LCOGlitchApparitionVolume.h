@@ -9,6 +9,8 @@
 class UBoxComponent;
 class UPostProcessComponent;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UPrimitiveComponent;
 class USoundBase;
 
 // 공포 연출: 복도 끝에 서 있던 인물이 화면 글리치와 함께 사라짐
@@ -16,6 +18,8 @@ class USoundBase;
 // 2) 플레이어가 인물을 본 순간부터 VisibleTime 후 화면 전체 글리치(GlitchMaterial) + 인물 깜빡임 + 잡음 소리
 // 3) GlitchDuration 후 인물이 사라지고 글리치 끝
 // - GlitchMaterial: Material Domain = Post Process 인 머티리얼
+// - bGlitchOnlyApparition: 형체 메시에 Custom Stencil(GlitchStencilValue)을 켜서 형체 부분에만 글리치
+//   (프로젝트 설정 r.CustomDepth = 3 필요, 머티리얼 파라미터 GlitchStencil / GlitchOnlyMask 사용)
 // - 한 번만 발생. 발생 여부는 맵 이동 / 세이브 시 유지
 // - PlayerStart를 볼륨 안에 두지 말 것 (시작하자마자 발생함)
 UCLASS()
@@ -80,6 +84,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<UMaterialInterface> GlitchMaterial;
 
+	// 체크하면 형체 부분에만 글리치 (끄면 화면 전체)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
+	bool bGlitchOnlyApparition = true;
+
+	// 형체 메시에 붙일 Custom Stencil 번호 (1~255, 외곽선 등 다른 기능과 겹치지 않는 번호)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "1", ClampMax = "255", EditCondition = "bGlitchOnlyApparition"))
+	int32 GlitchStencilValue = 200;
+
 	// 글리치 길이
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.05", Units = "s"))
 	float GlitchDuration = 0.6f;
@@ -126,6 +138,22 @@ private:
 
 	// 0 = 글리치 없음, 1 = 최대
 	void SetGlitchWeight(float Weight);
+
+	// 형체 메시의 Custom Depth / Stencil 켜기 (끄면 원래 값으로 복구)
+	void SetApparitionStencil(bool bEnable);
+
+	// 글리치 머티리얼 인스턴스 (Stencil 번호 / 형체만 여부 전달)
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> GlitchMID;
+
+	// Stencil을 켠 메시와 원래 값 (복구용)
+	struct FStencilBackup
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Component;
+		bool bRenderCustomDepth = false;
+		int32 StencilValue = 0;
+	};
+	TArray<FStencilBackup> StencilBackups;
 
 	EGlitchPhase Phase = EGlitchPhase::Idle;
 

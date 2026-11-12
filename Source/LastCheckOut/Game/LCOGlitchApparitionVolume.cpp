@@ -5,6 +5,8 @@
 #include "Components/PostProcessComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/PrimitiveComponent.h"
 #include "Sound/SoundBase.h"
 
 ALCOGlitchApparitionVolume::ALCOGlitchApparitionVolume()
@@ -39,7 +41,11 @@ void ALCOGlitchApparitionVolume::BeginPlay()
 
 	if (GlitchMaterial)
 	{
-		GlitchPostProcess->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, GlitchMaterial));
+		// 형체만 / 화면 전체 여부와 Stencil 번호를 머티리얼 파라미터로 전달
+		GlitchMID = UMaterialInstanceDynamic::Create(GlitchMaterial, this);
+		GlitchMID->SetScalarParameterValue(TEXT("GlitchStencil"), static_cast<float>(GlitchStencilValue));
+		GlitchMID->SetScalarParameterValue(TEXT("GlitchOnlyMask"), bGlitchOnlyApparition ? 1.f : 0.f);
+		GlitchPostProcess->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, GlitchMID));
 	}
 
 	// 배치 실수 확인용
@@ -167,6 +173,7 @@ void ALCOGlitchApparitionVolume::StartGlitch()
 
 	GlitchPostProcess->bEnabled = GlitchMaterial != nullptr;
 	SetGlitchWeight(GlitchFadeTime > 0.f ? 0.f : 1.f);
+	SetApparitionStencil(bGlitchOnlyApparition);
 
 	if (GlitchSound)
 	{
@@ -186,6 +193,7 @@ void ALCOGlitchApparitionVolume::FinishGlitch()
 
 	SetGlitchWeight(0.f);
 	GlitchPostProcess->bEnabled = false;
+	SetApparitionStencil(false);
 	LCOScare::SetActorsVisible(ApparitionActors, false);
 
 	// Log Test
@@ -222,6 +230,50 @@ void ALCOGlitchApparitionVolume::SetGlitchWeight(float Weight)
 	GlitchPostProcess->BlendWeight = Weight;
 }
 
+void ALCOGlitchApparitionVolume::SetApparitionStencil(bool bEnable)
+{
+	if (!bEnable)
+	{
+		// 원래 값으로 복구
+		for (const FStencilBackup& Backup : StencilBackups)
+		{
+			if (UPrimitiveComponent* Component = Backup.Component.Get())
+			{
+				Component->SetRenderCustomDepth(Backup.bRenderCustomDepth);
+				Component->SetCustomDepthStencilValue(Backup.StencilValue);
+			}
+		}
+		StencilBackups.Reset();
+		return;
+	}
+
+	StencilBackups.Reset();
+	for (AActor* Actor : ApparitionActors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		TArray<UPrimitiveComponent*> Primitives;
+		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			FStencilBackup& Backup = StencilBackups.AddDefaulted_GetRef();
+			Backup.Component = Primitive;
+			Backup.bRenderCustomDepth = Primitive->bRenderCustomDepth;
+			Backup.StencilValue = Primitive->CustomDepthStencilValue;
+
+			Primitive->SetRenderCustomDepth(true);
+			Primitive->SetCustomDepthStencilValue(GlitchStencilValue);
+		}
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition stencil = %d (Components = %d)"),
+		*GetName(), GlitchStencilValue, StencilBackups.Num());
+}
+
 FLCOActorSaveState ALCOGlitchApparitionVolume::SaveActorState_Implementation() const
 {
 	FLCOActorSaveState State;
@@ -238,6 +290,7 @@ void ALCOGlitchApparitionVolume::LoadActorState_Implementation(const FLCOActorSa
 		Phase = EGlitchPhase::Done;
 		SetActorTickEnabled(false);
 		GlitchPostProcess->bEnabled = false;
+		SetApparitionStencil(false);
 		LCOScare::SetActorsVisible(ApparitionActors, false);
 	}
 

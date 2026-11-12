@@ -25,4 +25,12 @@ public:
 	// 밝기 = 엔진 감마 값 (2.2 = 엔진 기본)
 	UPROPERTY()
 	float Brightness = 2.2f;
+
+	// 모션 블러 사용
+	UPROPERTY()
+	bool bMotionBlur = true;
+
+	// 그래픽 품질 프리셋 0 최저 ~ 4 최고 (-1 = 아직 저장 안 됨 → 기존 품질에서 옮김)
+	UPROPERTY()
+	int32 GraphicsPreset = -1;
 };

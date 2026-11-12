@@ -100,3 +100,7 @@ Content/MetaHumans/
 /Content/__ExternalActors__/IgnoredAssets/
 /Content/__ExternalObjects__/IgnoredAssets/
 /.mcp.json
+/Content/LootAnimations/
+
+# Claude 작업 파일
+Claude outputs/

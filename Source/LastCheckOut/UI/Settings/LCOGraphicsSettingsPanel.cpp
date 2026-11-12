@@ -1,6 +1,7 @@
 #include "UI/Settings/LCOGraphicsSettingsPanel.h"
 
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Core/LCOGameSettingsSubsystem.h"
@@ -21,13 +22,18 @@ namespace
 		{ EWindowMode::Windowed, TEXT("SETTINGS_WINDOW_WINDOWED") }
 	};
 	
+	// ULCOGameSettingsSubsystem 그래픽 프리셋 순서 (0 최저 ~ 4 최고)
 	const TCHAR* QualityOptionKeys[] =
 	{
+		TEXT("SETTINGS_QUALITY_LOWEST"),
 		TEXT("SETTINGS_QUALITY_LOW"),
 		TEXT("SETTINGS_QUALITY_MEDIUM"),
 		TEXT("SETTINGS_QUALITY_HIGH"),
 		TEXT("SETTINGS_QUALITY_EPIC")
 	};
+
+	// 0 = 무제한
+	const float FrameRateLimitPresets[] = { 30.f, 60.f, 120.f, 144.f, 0.f };
 
 	constexpr int32 NumWindowModeOptions = UE_ARRAY_COUNT(WindowModeOptions);
 	constexpr int32 NumQualityOptions = UE_ARRAY_COUNT(QualityOptionKeys);
@@ -49,6 +55,11 @@ namespace
 	{
 		return FString::Printf(TEXT("%d x %d"), Resolution.X, Resolution.Y);
 	}
+
+	bool IsSameFrameRate(float A, float B)
+	{
+		return FMath::Abs(A - B) < 0.5f;
+	}
 }
 
 void ULCOGraphicsSettingsPanel::NativeConstruct()
@@ -60,9 +71,11 @@ void ULCOGraphicsSettingsPanel::NativeConstruct()
 	BindControls();
 	RefreshLocalizedTexts();
 
-	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Bound: WindowMode=%s Resolution=%s Quality=%s Brightness=%s ConfirmClass=%s"),
+	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Bound: WindowMode=%s Resolution=%s Quality=%s Brightness=%s VSync=%s FrameLimit=%s MotionBlur=%s Reset=%s ConfirmClass=%s"),
 		WindowModeComboBox ? TEXT("O") : TEXT("X"), ResolutionComboBox ? TEXT("O") : TEXT("X"),
 		QualityComboBox ? TEXT("O") : TEXT("X"), BrightnessSlider ? TEXT("O") : TEXT("X"),
+		VSyncCheckBox ? TEXT("O") : TEXT("X"), FrameRateLimitComboBox ? TEXT("O") : TEXT("X"),
+		MotionBlurCheckBox ? TEXT("O") : TEXT("X"), ResetGraphicsButton ? TEXT("O") : TEXT("X"),
 		GraphicsConfirmWidgetClass ? TEXT("O") : TEXT("X"));
 }
 
@@ -90,6 +103,10 @@ void ULCOGraphicsSettingsPanel::RefreshLocalizedTexts()
 	SetUIText(GraphicsApplyButtonText, TEXT("COMMON_APPLY"));
 	SetUIText(GraphicsCancelButtonText, TEXT("COMMON_CANCEL"));
 	SetUIText(BrightnessText, TEXT("SETTINGS_BRIGHTNESS"));
+	SetUIText(VSyncText, TEXT("SETTINGS_VSYNC"));
+	SetUIText(FrameRateLimitText, TEXT("SETTINGS_FRAME_LIMIT"));
+	SetUIText(MotionBlurText, TEXT("SETTINGS_MOTION_BLUR"));
+	SetUIText(ResetGraphicsButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 	
 	InitializeGraphicsOptions();
 }
@@ -152,7 +169,7 @@ void ULCOGraphicsSettingsPanel::HandleQualitySelectionChanged(FString SelectedIt
 	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Quality changed: %s"), *SelectedItem);
 	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
 	{
-		GameSettings->SetOverallQuality(SelectedIndex);
+		GameSettings->SetGraphicsPreset(SelectedIndex);
 		bGraphicsSettingsDirty = true;
 	}
 }
@@ -217,6 +234,76 @@ void ULCOGraphicsSettingsPanel::HandleBrightnessChanged(float Value)
 	RefreshBrightnessValueText();
 }
 
+void ULCOGraphicsSettingsPanel::HandleVSyncChanged(bool bIsChecked)
+{
+	if (bUpdatingControls)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] VSync changed: %s"), bIsChecked ? TEXT("true") : TEXT("false"));
+	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
+	{
+		GameSettings->SetVSyncEnabled(bIsChecked);
+		bGraphicsSettingsDirty = true;
+	}
+}
+
+void ULCOGraphicsSettingsPanel::HandleFrameRateLimitSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+{
+	if (bUpdatingControls || !FrameRateLimitComboBox)
+	{
+		return;
+	}
+
+	const int32 SelectedIndex = FrameRateLimitComboBox->GetSelectedIndex();
+	if (!FrameRateOptions.IsValidIndex(SelectedIndex))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Frame limit changed: %s"), *SelectedItem);
+	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
+	{
+		GameSettings->SetFrameRateLimit(FrameRateOptions[SelectedIndex]);
+		bGraphicsSettingsDirty = true;
+	}
+}
+
+void ULCOGraphicsSettingsPanel::HandleMotionBlurChanged(bool bIsChecked)
+{
+	if (bUpdatingControls)
+	{
+		return;
+	}
+
+	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
+	{
+		bChangingSettings = true;
+		GameSettings->SetMotionBlurEnabled(bIsChecked);
+		bChangingSettings = false;
+	}
+}
+
+void ULCOGraphicsSettingsPanel::HandleResetGraphicsClicked()
+{
+	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Reset graphics clicked"));
+	ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem();
+	if (!GameSettings || ConfirmWidget)
+	{
+		return;
+	}
+
+	bChangingSettings = true;
+	GameSettings->ResetGraphicsToDefaults();
+	bChangingSettings = false;
+
+	InitializeBrightness();
+
+	// 화면 모드 / 해상도가 바뀔 수 있으므로 적용 + 확인 창
+	HandleGraphicsApplyClicked();
+}
+
 void ULCOGraphicsSettingsPanel::HandleGraphicsConfirmFinished(bool bKept)
 {
 	if (ConfirmWidget)
@@ -277,6 +364,30 @@ void ULCOGraphicsSettingsPanel::BindControls()
 		BrightnessSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleBrightnessChanged);
 	}
 
+	if (VSyncCheckBox)
+	{
+		VSyncCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleVSyncChanged);
+		VSyncCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleVSyncChanged);
+	}
+
+	if (FrameRateLimitComboBox)
+	{
+		FrameRateLimitComboBox->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleFrameRateLimitSelectionChanged);
+		FrameRateLimitComboBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleFrameRateLimitSelectionChanged);
+	}
+
+	if (MotionBlurCheckBox)
+	{
+		MotionBlurCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleMotionBlurChanged);
+		MotionBlurCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleMotionBlurChanged);
+	}
+
+	if (ResetGraphicsButton)
+	{
+		ResetGraphicsButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleResetGraphicsClicked);
+		ResetGraphicsButton->OnClicked.AddDynamic(this, &ThisClass::HandleResetGraphicsClicked);
+	}
+
 	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
 	{
 		GameSettings->OnSettingsChanged.RemoveDynamic(this, &ThisClass::HandleGameSettingsChanged);
@@ -314,6 +425,26 @@ void ULCOGraphicsSettingsPanel::UnbindControls()
 	if (BrightnessSlider)
 	{
 		BrightnessSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBrightnessChanged);
+	}
+
+	if (VSyncCheckBox)
+	{
+		VSyncCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleVSyncChanged);
+	}
+
+	if (FrameRateLimitComboBox)
+	{
+		FrameRateLimitComboBox->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleFrameRateLimitSelectionChanged);
+	}
+
+	if (MotionBlurCheckBox)
+	{
+		MotionBlurCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleMotionBlurChanged);
+	}
+
+	if (ResetGraphicsButton)
+	{
+		ResetGraphicsButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleResetGraphicsClicked);
 	}
 
 	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
@@ -374,7 +505,38 @@ void ULCOGraphicsSettingsPanel::InitializeGraphicsOptions()
 		{
 			QualityComboBox->AddOption(GetUIText(TextKey).ToString());
 		}
-		SelectComboBoxIndex(QualityComboBox, GameSettings->GetOverallQuality());
+		SelectComboBoxIndex(QualityComboBox, GameSettings->GetGraphicsPreset());
+	}
+
+	if (VSyncCheckBox)
+	{
+		VSyncCheckBox->SetIsChecked(GameSettings->IsVSyncEnabled());
+	}
+
+	if (FrameRateLimitComboBox)
+	{
+		FrameRateLimitComboBox->ClearOptions();
+		FrameRateOptions.Reset();
+		for (const float Preset : FrameRateLimitPresets)
+		{
+			FrameRateOptions.Add(Preset);
+		}
+
+		// 목록에 없는 값 (ini 직접 수정 등)은 끝에 추가
+		const float CurrentLimit = GameSettings->GetFrameRateLimit();
+		int32 SelectedIndex = FrameRateOptions.IndexOfByPredicate([CurrentLimit](float Option) { return IsSameFrameRate(Option, CurrentLimit); });
+		if (SelectedIndex == INDEX_NONE)
+		{
+			SelectedIndex = FrameRateOptions.Add(CurrentLimit);
+		}
+
+		for (const float Option : FrameRateOptions)
+		{
+			FrameRateLimitComboBox->AddOption(Option <= 0.f
+				? GetUIText(TEXT("SETTINGS_FRAME_UNLIMITED")).ToString()
+				: FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(Option)));
+		}
+		SelectComboBoxIndex(FrameRateLimitComboBox, SelectedIndex);
 	}
 
 	bUpdatingControls = false;
@@ -383,6 +545,13 @@ void ULCOGraphicsSettingsPanel::InitializeGraphicsOptions()
 void ULCOGraphicsSettingsPanel::InitializeBrightness()
 {
 	const ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem();
+	if (GameSettings && MotionBlurCheckBox)
+	{
+		bUpdatingControls = true;
+		MotionBlurCheckBox->SetIsChecked(GameSettings->IsMotionBlurEnabled());
+		bUpdatingControls = false;
+	}
+
 	if (!GameSettings || !BrightnessSlider)
 	{
 		return;

@@ -12,6 +12,7 @@
 #include "InputMappingContext.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "GameplayTagContainer.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -50,7 +51,12 @@ void ULCOGameSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 
 	LoadSettings();
+	InitializeGraphicsPresets();
 	ApplyBrightness();
+	ApplyMotionBlur();
+
+	// 저장된 그래픽 품질 프리셋 적용 (그룹 + 세부 CVar)
+	RestoreGraphicsPresetOnStartup();
 
 	// 게임 시작 시 적용된 그래픽 값 = 확정 값 (확인 창 되돌리기 기준)
 	CaptureConfirmedGraphics();
@@ -98,17 +104,43 @@ void ULCOGameSettingsSubsystem::SetResolution(FIntPoint Resolution)
 	}
 }
 
-int32 ULCOGameSettingsSubsystem::GetOverallQuality() const
+void ULCOGameSettingsSubsystem::SetGraphicsPreset(int32 Preset)
 {
-	const UGameUserSettings* EngineSettings = GetEngineSettings();
-	return EngineSettings ? EngineSettings->GetOverallScalabilityLevel() : 3;
+	PendingGraphicsPreset = FMath::Clamp(Preset, 0, NumGraphicsPresets - 1);
+	ApplyPresetToEngineSettings(PendingGraphicsPreset);
 }
 
-void ULCOGameSettingsSubsystem::SetOverallQuality(int32 Level)
+int32 ULCOGameSettingsSubsystem::GetMaxTextureSizeForPreset(int32 Preset) const
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	return Data ? Data->MaxTextureSize : 0;
+}
+
+bool ULCOGameSettingsSubsystem::IsVSyncEnabled() const
+{
+	const UGameUserSettings* EngineSettings = GetEngineSettings();
+	return EngineSettings ? EngineSettings->IsVSyncEnabled() : false;
+}
+
+void ULCOGameSettingsSubsystem::SetVSyncEnabled(bool bEnable)
 {
 	if (UGameUserSettings* EngineSettings = GetEngineSettings())
 	{
-		EngineSettings->SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
+		EngineSettings->SetVSyncEnabled(bEnable);
+	}
+}
+
+float ULCOGameSettingsSubsystem::GetFrameRateLimit() const
+{
+	const UGameUserSettings* EngineSettings = GetEngineSettings();
+	return EngineSettings ? EngineSettings->GetFrameRateLimit() : 0.f;
+}
+
+void ULCOGameSettingsSubsystem::SetFrameRateLimit(float Limit)
+{
+	if (UGameUserSettings* EngineSettings = GetEngineSettings())
+	{
+		EngineSettings->SetFrameRateLimit(FMath::Max(Limit, 0.f));
 	}
 }
 
@@ -124,13 +156,24 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettings()
 	// 적용 + GameUserSettings.ini 저장 (명령줄 옵션은 무시)
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
+	ApplyPresetCVars(PendingGraphicsPreset);
+	ApplyTextureSizeLimit(PendingGraphicsPreset);
 	CaptureConfirmedGraphics();
 	bWaitingGraphicsConfirm = false;
 
+	// 품질 프리셋 확정 + 저장
+	ConfirmedGraphicsPreset = PendingGraphicsPreset;
+	if (Settings)
+	{
+		Settings->GraphicsPreset = ConfirmedGraphicsPreset;
+		SaveSettings();
+	}
+
 	// Log Test
 	const FIntPoint Resolution = EngineSettings->GetScreenResolution();
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ApplyGraphicsSettings: %dx%d, Mode = %d, Quality = %d"),
-		Resolution.X, Resolution.Y, static_cast<int32>(EngineSettings->GetFullscreenMode()), EngineSettings->GetOverallScalabilityLevel());
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ApplyGraphicsSettings: %dx%d, Mode = %d, Preset = %d"),
+		Resolution.X, Resolution.Y, static_cast<int32>(EngineSettings->GetFullscreenMode()), ConfirmedGraphicsPreset);
+	LogAppliedGraphics(TEXT("ApplyGraphicsSettings"));
 
 	OnSettingsChanged.Broadcast();
 }
@@ -145,6 +188,7 @@ void ULCOGameSettingsSubsystem::RevertGraphicsSettings()
 
 	// 아직 적용하지 않은 변경을 버리고 ini에 저장된 값으로 되돌림
 	EngineSettings->LoadSettings(true);
+	PendingGraphicsPreset = ConfirmedGraphicsPreset;
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] RevertGraphicsSettings"));
@@ -164,12 +208,15 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettingsForConfirm()
 	// 화면에만 적용 (ApplySettings와 달리 GameUserSettings.ini에 저장하지 않음)
 	EngineSettings->ApplyResolutionSettings(false);
 	EngineSettings->ApplyNonResolutionSettings();
+	ApplyPresetCVars(PendingGraphicsPreset);
+	ApplyTextureSizeLimit(PendingGraphicsPreset);
 	bWaitingGraphicsConfirm = true;
 
 	// Log Test
 	const FIntPoint Resolution = EngineSettings->GetScreenResolution();
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ApplyGraphicsSettingsForConfirm: %dx%d, Mode = %d, Quality = %d (waiting confirm)"),
-		Resolution.X, Resolution.Y, static_cast<int32>(EngineSettings->GetFullscreenMode()), EngineSettings->GetOverallScalabilityLevel());
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ApplyGraphicsSettingsForConfirm: %dx%d, Mode = %d, Preset = %d (waiting confirm)"),
+		Resolution.X, Resolution.Y, static_cast<int32>(EngineSettings->GetFullscreenMode()), PendingGraphicsPreset);
+	LogAppliedGraphics(TEXT("ApplyGraphicsSettingsForConfirm"));
 
 	OnSettingsChanged.Broadcast();
 }
@@ -188,9 +235,17 @@ void ULCOGameSettingsSubsystem::ConfirmGraphicsSettings()
 	CaptureConfirmedGraphics();
 	bWaitingGraphicsConfirm = false;
 
+	// 품질 프리셋 확정 + 저장
+	ConfirmedGraphicsPreset = PendingGraphicsPreset;
+	if (Settings)
+	{
+		Settings->GraphicsPreset = ConfirmedGraphicsPreset;
+		SaveSettings();
+	}
+
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ConfirmGraphicsSettings: %dx%d, Mode = %d, Quality = %d (saved)"),
-		ConfirmedResolution.X, ConfirmedResolution.Y, static_cast<int32>(ConfirmedWindowMode), ConfirmedQuality);
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ConfirmGraphicsSettings: %dx%d, Mode = %d, Preset = %d (saved)"),
+		ConfirmedResolution.X, ConfirmedResolution.Y, static_cast<int32>(ConfirmedWindowMode), ConfirmedGraphicsPreset);
 
 	OnSettingsChanged.Broadcast();
 }
@@ -206,18 +261,20 @@ void ULCOGameSettingsSubsystem::RevertAppliedGraphicsSettings()
 	// 직전 확정 값으로 되돌려 다시 적용 + 저장
 	EngineSettings->SetFullscreenMode(ConfirmedWindowMode);
 	EngineSettings->SetScreenResolution(ConfirmedResolution);
-	if (ConfirmedQuality >= 0)
-	{
-		// -1 = 항목별 사용자 지정 품질 (전체 품질로 덮어쓰지 않음)
-		EngineSettings->SetOverallScalabilityLevel(ConfirmedQuality);
-	}
+	PendingGraphicsPreset = ConfirmedGraphicsPreset;
+	ApplyPresetToEngineSettings(ConfirmedGraphicsPreset);
+	EngineSettings->SetVSyncEnabled(bConfirmedVSync);
+	EngineSettings->SetFrameRateLimit(ConfirmedFrameRateLimit);
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
+	ApplyPresetCVars(ConfirmedGraphicsPreset);
+	ApplyTextureSizeLimit(ConfirmedGraphicsPreset);
 	bWaitingGraphicsConfirm = false;
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] RevertAppliedGraphicsSettings: back to %dx%d, Mode = %d, Quality = %d"),
-		ConfirmedResolution.X, ConfirmedResolution.Y, static_cast<int32>(ConfirmedWindowMode), ConfirmedQuality);
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] RevertAppliedGraphicsSettings: back to %dx%d, Mode = %d, Preset = %d"),
+		ConfirmedResolution.X, ConfirmedResolution.Y, static_cast<int32>(ConfirmedWindowMode), ConfirmedGraphicsPreset);
+	LogAppliedGraphics(TEXT("RevertAppliedGraphicsSettings"));
 
 	OnSettingsChanged.Broadcast();
 }
@@ -228,8 +285,226 @@ void ULCOGameSettingsSubsystem::CaptureConfirmedGraphics()
 	{
 		ConfirmedWindowMode = EngineSettings->GetFullscreenMode();
 		ConfirmedResolution = EngineSettings->GetScreenResolution();
-		ConfirmedQuality = EngineSettings->GetOverallScalabilityLevel();
+		bConfirmedVSync = EngineSettings->IsVSyncEnabled();
+		ConfirmedFrameRateLimit = EngineSettings->GetFrameRateLimit();
 	}
+}
+
+// ---------- 그래픽 품질 프리셋 ----------
+
+namespace
+{
+	const TCHAR* GraphicsPresetNames[] = { TEXT("Lowest"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+
+	const TCHAR* GetGraphicsPresetName(int32 Preset)
+	{
+		return (Preset >= 0 && Preset < static_cast<int32>(UE_ARRAY_COUNT(GraphicsPresetNames))) ? GraphicsPresetNames[Preset] : TEXT("Invalid");
+	}
+
+	// 그룹이 설정한 값을 같은 우선순위(Scalability)로 덮어씀 → 낮은 우선순위 경고 없이 마지막에 쓴 값이 유지됨
+	void SetPresetCVar(const TCHAR* Name, float Value)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			CVar->Set(Value, ECVF_SetByScalability);
+		}
+		else
+		{
+			UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] CVar not found: %s"), Name);
+		}
+	}
+
+	void SetPresetCVar(const TCHAR* Name, int32 Value)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			CVar->Set(Value, ECVF_SetByScalability);
+		}
+		else
+		{
+			UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] CVar not found: %s"), Name);
+		}
+	}
+
+	FString GetCVarString(const TCHAR* Name)
+	{
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+		return CVar ? CVar->GetString() : FString(TEXT("(none)"));
+	}
+
+	FLCOGraphicsPreset MakePreset(float ScreenPercentage, int32 ViewDistance, int32 AntiAliasing, int32 Shadow, int32 GI, int32 Reflection,
+		int32 PostProcess, int32 Effects, int32 Foliage, int32 Shading, float StreamingBoost, int32 PoolSize, int32 Anisotropy,
+		float FoliageDensity, float GrassDensity, float ViewDistanceScale, int32 MaxTextureSize)
+	{
+		FLCOGraphicsPreset Preset;
+		Preset.ScreenPercentage = ScreenPercentage;
+		Preset.ViewDistanceQuality = ViewDistance;
+		Preset.AntiAliasingQuality = AntiAliasing;
+		Preset.ShadowQuality = Shadow;
+		Preset.GlobalIlluminationQuality = GI;
+		Preset.ReflectionQuality = Reflection;
+		Preset.PostProcessQuality = PostProcess;
+		Preset.TextureQuality = 3;
+		Preset.EffectsQuality = Effects;
+		Preset.FoliageQuality = Foliage;
+		Preset.ShadingQuality = Shading;
+		Preset.StreamingBoost = StreamingBoost;
+		Preset.StreamingPoolSize = PoolSize;
+		Preset.MaxAnisotropy = Anisotropy;
+		Preset.FoliageDensityScale = FoliageDensity;
+		Preset.GrassDensityScale = GrassDensity;
+		Preset.ViewDistanceScale = ViewDistanceScale;
+		Preset.MaxTextureSize = MaxTextureSize;
+		return Preset;
+	}
+}
+
+void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
+{
+	if (GraphicsPresets.Num() == NumGraphicsPresets)
+	{
+		return;
+	}
+
+	UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] GraphicsPresets in DefaultGame.ini = %d (need %d). Using code defaults"),
+		GraphicsPresets.Num(), NumGraphicsPresets);
+
+	// 해상도% / 시야 / AA / 그림자 / GI / 반사 / 후처리 / 효과 / 식생 / 셰이딩 / 스트리밍 Boost / 풀(MB) / 비등방 / 식생 밀도 / 풀 밀도 / 시야 거리 / 텍스처 상한
+	GraphicsPresets.Reset();
+	GraphicsPresets.Add(MakePreset(70.f,  1, 2, 1, 1, 1, 0, 0, 1, 2, 0.7f, 500,  2, 0.3f,  0.3f,  0.5f, 1024));	// 최저
+	GraphicsPresets.Add(MakePreset(90.f,  1, 2, 1, 1, 1, 1, 1, 1, 2, 1.f,  600,  4, 0.5f,  0.5f,  0.7f, 1024));	// 낮음
+	GraphicsPresets.Add(MakePreset(100.f, 2, 2, 1, 1, 1, 2, 2, 2, 2, 1.f,  800,  4, 0.7f,  0.7f,  0.8f, 2048));	// 중간
+	GraphicsPresets.Add(MakePreset(100.f, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1.f,  1000, 8, 0.85f, 0.85f, 0.9f, 2048));	// 높음
+	GraphicsPresets.Add(MakePreset(100.f, 3, 3, 2, 3, 3, 3, 3, 3, 3, 1.f,  -1,   8, 1.f,   1.f,   1.f,  0));		// 최고
+}
+
+const FLCOGraphicsPreset* ULCOGameSettingsSubsystem::GetPresetData(int32 Preset) const
+{
+	return GraphicsPresets.IsValidIndex(Preset) ? &GraphicsPresets[Preset] : nullptr;
+}
+
+void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
+{
+	UGameUserSettings* EngineSettings = GetEngineSettings();
+	if (!EngineSettings || !Settings)
+	{
+		return;
+	}
+
+	int32 Preset = Settings->GraphicsPreset;
+	if (Preset < 0 || Preset >= NumGraphicsPresets)
+	{
+		if (bSettingsFileLoaded)
+		{
+			// 기존 사용자: 엔진 전체 품질 0~3 → 낮음~최고 (사용자 지정 -1이면 기본값)
+			const int32 OldLevel = EngineSettings->GetOverallScalabilityLevel();
+			Preset = OldLevel >= 0 ? FMath::Clamp(OldLevel + 1, 1, NumGraphicsPresets - 1) : DefaultGraphicsPreset;
+
+			// Log Test
+			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Graphics preset migrated: OldQuality = %d -> Preset = %d (%s)"),
+				OldLevel, Preset, GetGraphicsPresetName(Preset));
+		}
+		else
+		{
+			// 새 사용자: 기본값 (중간)
+			Preset = DefaultGraphicsPreset;
+
+			// Log Test
+			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Graphics preset default: %d (%s)"), Preset, GetGraphicsPresetName(Preset));
+		}
+
+		Settings->GraphicsPreset = Preset;
+		SaveSettings();
+	}
+
+	PendingGraphicsPreset = Preset;
+	ConfirmedGraphicsPreset = Preset;
+
+	// 엔진 설정 버전 검사를 먼저 끝냄 (버전이 다르면 그룹을 전부 기본값으로 초기화하므로 프리셋보다 먼저)
+	EngineSettings->ValidateSettings();
+
+	// 그룹 + 해상도 적용 후 세부 CVar 덮어쓰기
+	ApplyPresetToEngineSettings(Preset);
+	EngineSettings->ApplyNonResolutionSettings();
+	EngineSettings->SaveSettings();
+	ApplyPresetCVars(Preset);
+	ApplyTextureSizeLimit(Preset);
+
+	LogAppliedGraphics(TEXT("Startup"));
+}
+
+void ULCOGameSettingsSubsystem::ApplyPresetToEngineSettings(int32 Preset) const
+{
+	UGameUserSettings* EngineSettings = GetEngineSettings();
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (!EngineSettings || !Data)
+	{
+		return;
+	}
+
+	EngineSettings->SetViewDistanceQuality(Data->ViewDistanceQuality);
+	EngineSettings->SetAntiAliasingQuality(Data->AntiAliasingQuality);
+	EngineSettings->SetShadowQuality(Data->ShadowQuality);
+	EngineSettings->SetGlobalIlluminationQuality(Data->GlobalIlluminationQuality);
+	EngineSettings->SetReflectionQuality(Data->ReflectionQuality);
+	EngineSettings->SetPostProcessingQuality(Data->PostProcessQuality);
+	EngineSettings->SetTextureQuality(Data->TextureQuality);
+	EngineSettings->SetVisualEffectQuality(Data->EffectsQuality);
+	EngineSettings->SetFoliageQuality(Data->FoliageQuality);
+	EngineSettings->SetShadingQuality(Data->ShadingQuality);
+	EngineSettings->SetResolutionScaleValueEx(Data->ScreenPercentage);
+}
+
+void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (!Data)
+	{
+		return;
+	}
+
+	SetPresetCVar(TEXT("r.ScreenPercentage"), Data->ScreenPercentage);
+	SetPresetCVar(TEXT("r.Streaming.Boost"), Data->StreamingBoost);
+	SetPresetCVar(TEXT("r.Streaming.PoolSize"), Data->StreamingPoolSize);
+	SetPresetCVar(TEXT("r.MaxAnisotropy"), Data->MaxAnisotropy);
+	SetPresetCVar(TEXT("foliage.DensityScale"), Data->FoliageDensityScale);
+	SetPresetCVar(TEXT("grass.DensityScale"), Data->GrassDensityScale);
+	SetPresetCVar(TEXT("r.ViewDistanceScale"), Data->ViewDistanceScale);
+}
+
+void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset) const
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (!Data)
+	{
+		return;
+	}
+
+	// 실제 적용 보류: 텍스처 그룹 MaxLODSize는 텍스처가 로드될 때 계산되어 게임 중 변경이 공식 지원되지 않음
+	// r.Streaming.MipBias로 대체하지 않음 (정확한 상한을 보장하지 않음)
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] TextureSizeLimit: Preset = %s, MaxSize = %d, Groups = [%s], Exempt = [%s], Applied = %s"),
+		GetGraphicsPresetName(Preset), Data->MaxTextureSize,
+		*FString::Join(TextureSizeLimitGroups, TEXT(", ")), *FString::Join(TextureSizeLimitExemptGroups, TEXT(", ")),
+		bApplyTextureSizeLimit ? TEXT("not implemented") : TEXT("false (pending)"));
+}
+
+void ULCOGameSettingsSubsystem::LogAppliedGraphics(const TCHAR* Context) const
+{
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] %s: Preset = %d (%s)"), Context, PendingGraphicsPreset, GetGraphicsPresetName(PendingGraphicsPreset));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   sg: ViewDistance = %s, AA = %s, Shadow = %s, GI = %s, Reflection = %s, PostProcess = %s, Texture = %s, Effects = %s, Foliage = %s, Shading = %s"),
+		*GetCVarString(TEXT("sg.ViewDistanceQuality")), *GetCVarString(TEXT("sg.AntiAliasingQuality")), *GetCVarString(TEXT("sg.ShadowQuality")),
+		*GetCVarString(TEXT("sg.GlobalIlluminationQuality")), *GetCVarString(TEXT("sg.ReflectionQuality")), *GetCVarString(TEXT("sg.PostProcessQuality")),
+		*GetCVarString(TEXT("sg.TextureQuality")), *GetCVarString(TEXT("sg.EffectsQuality")), *GetCVarString(TEXT("sg.FoliageQuality")),
+		*GetCVarString(TEXT("sg.ShadingQuality")));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   cvar: ScreenPercentage = %s, Streaming.Boost = %s, Streaming.PoolSize = %s, MaxAnisotropy = %s, foliage.DensityScale = %s, grass.DensityScale = %s, ViewDistanceScale = %s"),
+		*GetCVarString(TEXT("r.ScreenPercentage")), *GetCVarString(TEXT("r.Streaming.Boost")), *GetCVarString(TEXT("r.Streaming.PoolSize")),
+		*GetCVarString(TEXT("r.MaxAnisotropy")), *GetCVarString(TEXT("foliage.DensityScale")), *GetCVarString(TEXT("grass.DensityScale")),
+		*GetCVarString(TEXT("r.ViewDistanceScale")));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   render: Lumen.DiffuseIndirect.Allow = %s, Lumen.Reflections.Allow = %s, Shadow.Virtual.Enable = %s, AntiAliasingMethod = %s, MipBias = %s"),
+		*GetCVarString(TEXT("r.Lumen.DiffuseIndirect.Allow")), *GetCVarString(TEXT("r.Lumen.Reflections.Allow")), *GetCVarString(TEXT("r.Shadow.Virtual.Enable")),
+		*GetCVarString(TEXT("r.AntiAliasingMethod")), *GetCVarString(TEXT("r.Streaming.MipBias")));
 }
 
 // ---------- 밝기 ----------
@@ -261,6 +536,39 @@ void ULCOGameSettingsSubsystem::ApplyBrightness() const
 	if (GEngine && Settings)
 	{
 		GEngine->DisplayGamma = Settings->Brightness;
+	}
+}
+
+// ---------- 모션 블러 ----------
+
+bool ULCOGameSettingsSubsystem::IsMotionBlurEnabled() const
+{
+	return Settings ? Settings->bMotionBlur : true;
+}
+
+void ULCOGameSettingsSubsystem::SetMotionBlurEnabled(bool bEnable)
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	Settings->bMotionBlur = bEnable;
+	ApplyMotionBlur();
+	SaveSettings();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] SetMotionBlur: %s"), bEnable ? TEXT("true") : TEXT("false"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ApplyMotionBlur() const
+{
+	// -1 = 포스트 프로세스 값 사용 / 0 = 끔
+	if (IConsoleVariable* MotionBlurAmount = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlur.Amount")))
+	{
+		MotionBlurAmount->Set(IsMotionBlurEnabled() ? -1.f : 0.f, ECVF_SetByGameSetting);
 	}
 }
 
@@ -339,18 +647,24 @@ void ULCOGameSettingsSubsystem::ApplyGameplaySettingsToPlayer(ALCOPlayerCharacte
 
 void ULCOGameSettingsSubsystem::ResetToDefaults()
 {
+	ResetGameplayToDefaults();
+	ResetGraphicsToDefaults();
+	ApplyGraphicsSettings();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetToDefaults"));
+}
+
+void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
+{
 	if (!Settings)
 	{
 		return;
 	}
 
-	// 감도 / 반전 / 밝기
 	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
 	Settings->LookSensitivity = Defaults->LookSensitivity;
 	Settings->bInvertLookY = Defaults->bInvertLookY;
-	Settings->Brightness = Defaults->Brightness;
-
-	ApplyBrightness();
 	SaveSettings();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
@@ -358,18 +672,39 @@ void ULCOGameSettingsSubsystem::ResetToDefaults()
 		ApplyGameplaySettingsToPlayer(Player);
 	}
 
-	// 그래픽: 엔진 기본값으로 되돌린 뒤 적용·저장
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetGameplayToDefaults"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ResetGraphicsToDefaults()
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	// 밝기 / 모션 블러: 즉시 적용 + 저장
+	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
+	Settings->Brightness = Defaults->Brightness;
+	Settings->bMotionBlur = Defaults->bMotionBlur;
+	ApplyBrightness();
+	ApplyMotionBlur();
+	SaveSettings();
+
+	// 화면 모드 / 해상도 / 품질 / 수직 동기화 / 프레임 제한: 값만 바꾸고 Apply 대기
 	if (UGameUserSettings* EngineSettings = GetEngineSettings())
 	{
-		EngineSettings->SetToDefaults();
-		EngineSettings->ApplySettings(false);
-		EngineSettings->ConfirmVideoMode();
+		EngineSettings->SetFullscreenMode(EngineSettings->GetDefaultWindowMode());
+		EngineSettings->SetScreenResolution(EngineSettings->GetDesktopResolution());
+		SetGraphicsPreset(DefaultGraphicsPreset);
+		EngineSettings->SetVSyncEnabled(false);
+		EngineSettings->SetFrameRateLimit(0.f);
 	}
-	CaptureConfirmedGraphics();
-	bWaitingGraphicsConfirm = false;
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetToDefaults"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetGraphicsToDefaults"));
 
 	OnSettingsChanged.Broadcast();
 }
@@ -380,6 +715,7 @@ void ULCOGameSettingsSubsystem::LoadSettings()
 	{
 		Settings = Cast<ULCOGameSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName, SettingsUserIndex));
 	}
+	bSettingsFileLoaded = Settings != nullptr;
 
 	// 파일이 없거나 읽기 실패 → 기본값으로 새로 만듦
 	if (!Settings)

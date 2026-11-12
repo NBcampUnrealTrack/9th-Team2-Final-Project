@@ -5,6 +5,9 @@
 #include "Components/InputComponent.h"
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -22,6 +25,19 @@ ALCOPuzzle_Clock::ALCOPuzzle_Clock()
 
 	// 오답이어도 맞춰 둔 시각은 유지 (조금만 고쳐서 다시 확정할 수 있도록)
 	bResetOnFail = false;
+
+	// 기본 소리 (BP / 레벨 인스턴스에서 바꿀 수 있음)
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultWrongSound(TEXT("/Game/Audio/SFX/Puzzle/SFX_Puzzle_Wrong.SFX_Puzzle_Wrong"));
+	if (DefaultWrongSound.Succeeded())
+	{
+		WrongSound = DefaultWrongSound.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSolvedSound(TEXT("/Game/Audio/SFX/Puzzle/SFX_Clock_Chime.SFX_Clock_Chime"));
+	if (DefaultSolvedSound.Succeeded())
+	{
+		SolvedSound = DefaultSolvedSound.Object;
+	}
 }
 
 void ALCOPuzzle_Clock::BeginPlay()
@@ -50,6 +66,8 @@ void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		ExitClockView();
 	}
+
+	GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -362,6 +380,7 @@ void ALCOPuzzle_Clock::Confirm()
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOPuzzle_Clock] %s Correct time"), *GetName());
 		StartPendulumSwing();
+		StartSolvedChime();
 		SolvePuzzle();
 
 		// 해결 연출을 잠깐 보여준 뒤 시계 보기 종료
@@ -371,7 +390,43 @@ void ALCOPuzzle_Clock::Confirm()
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOPuzzle_Clock] %s Wrong time (%d:%02d)"), *GetName(), GetCurrentHour(), CurrentMinute);
 		StartPendulumShake();
+		if (WrongSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, WrongSound, GetActorLocation());
+		}
 		FailPuzzle();
+	}
+}
+
+void ALCOPuzzle_Clock::StartSolvedChime()
+{
+	if (!SolvedSound)
+	{
+		return;
+	}
+
+	// 첫 번째는 바로, 나머지는 간격을 두고. 시계 보기가 끝나도(ExitDelayAfterSolve) 끝까지 울림
+	RemainingChimes = FMath::Max(SolvedSoundCount, 1);
+	PlaySolvedChime();
+	if (RemainingChimes > 0)
+	{
+		GetWorldTimerManager().SetTimer(ChimeTimerHandle, this, &ALCOPuzzle_Clock::PlaySolvedChime, FMath::Max(SolvedSoundInterval, 0.05f), true);
+	}
+}
+
+void ALCOPuzzle_Clock::PlaySolvedChime()
+{
+	if (RemainingChimes <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
+		return;
+	}
+
+	UGameplayStatics::PlaySoundAtLocation(this, SolvedSound, GetActorLocation());
+
+	if (--RemainingChimes <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
 	}
 }
 

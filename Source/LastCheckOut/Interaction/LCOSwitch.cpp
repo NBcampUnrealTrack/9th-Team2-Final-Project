@@ -1,6 +1,9 @@
 #include "Interaction/LCOSwitch.h"
 #include "Interaction/LCOOpenableBase.h"
 #include "Puzzle/LCOPuzzleBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 ALCOSwitch::ALCOSwitch()
 {
@@ -9,6 +12,14 @@ ALCOSwitch::ALCOSwitch()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
 	TurnOffPrompt = NSLOCTEXT("LCOInteraction", "SwitchTurnOffPrompt", "끄기");
+
+	// 기본 소리 (BP / 레벨 인스턴스에서 바꿀 수 있음)
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultClickSound(TEXT("/Game/Audio/SFX/Switch/SFX_Switch_Click.SFX_Switch_Click"));
+	if (DefaultClickSound.Succeeded())
+	{
+		TurnOnSound = DefaultClickSound.Object;
+		TurnOffSound = DefaultClickSound.Object;
+	}
 }
 
 void ALCOSwitch::BeginPlay()
@@ -63,6 +74,10 @@ void ALCOSwitch::TurnOn()
 	UE_LOG(LogTemp, Log, TEXT("[LCOSwitch] %s TurnOn"), *GetName());
 
 	ApplyTargets();
+	if (TurnOnSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, TurnOnSound, GetActorLocation());
+	}
 	OnTurnedOn();
 	OnSwitchChanged.Broadcast(this, bIsOn);
 }
@@ -79,6 +94,10 @@ void ALCOSwitch::TurnOff()
 	UE_LOG(LogTemp, Log, TEXT("[LCOSwitch] %s TurnOff"), *GetName());
 
 	ApplyTargets();
+	if (TurnOffSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, TurnOffSound, GetActorLocation());
+	}
 	OnTurnedOff();
 	OnSwitchChanged.Broadcast(this, bIsOn);
 }

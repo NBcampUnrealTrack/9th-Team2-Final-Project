@@ -68,7 +68,7 @@ void ULCOGameplaySettingsPanel::HandleResetDefaultsClicked()
 
 	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
 	{
-		GameSettings->ResetToDefaults();
+		GameSettings->ResetGameplayToDefaults();
 	}
 
 	InitializeControls();

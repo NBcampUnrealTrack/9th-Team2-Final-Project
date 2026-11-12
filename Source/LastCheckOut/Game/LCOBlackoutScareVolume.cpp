@@ -1,0 +1,204 @@
+#include "Game/LCOBlackoutScareVolume.h"
+#include "LastCheckOut.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Components/BoxComponent.h"
+#include "Components/LightComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+ALCOBlackoutScareVolume::ALCOBlackoutScareVolume()
+{
+	// 암전 중에만 Tick (거리 검사)
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	TriggerBox = CreateDefaultSubobject<UBoxComponent>(TEXT("TriggerBox"));
+	SetRootComponent(TriggerBox);
+
+	TriggerBox->SetBoxExtent(FVector(100.f, 100.f, 100.f));
+	TriggerBox->SetCollisionProfileName(TEXT("Trigger"));   // 막지 않고 겹침만 감지
+	TriggerBox->ShapeColor = FColor::Black;                  // 에디터에서 보이는 색
+	TriggerBox->SetHiddenInGame(true);                       // 게임 중에는 안 보임
+}
+
+void ALCOBlackoutScareVolume::BeginPlay()
+{
+	Super::BeginPlay();
+
+	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
+
+	// 암전 전 상태: 연출용 조명 끔, 인물 숨김
+	SetLightsEnabled(LightsToTurnOn, false);
+	LCOScare::SetActorsVisible(ApparitionActors, false);
+
+	// 배치 실수 확인용
+	if (LightsToTurnOff.IsEmpty() || !GetApproachTarget())
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOBlackoutScare] %s: LightsToTurnOff = %d, ApproachTarget = %s"),
+			*GetName(), LightsToTurnOff.Num(), *GetNameSafe(GetApproachTarget()));
+	}
+}
+
+void ALCOBlackoutScareVolume::HandleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	if (bHasTriggered || !Cast<ALCOPlayerCharacter>(OtherActor))
+	{
+		return;
+	}
+
+	if (!Condition.IsMet(this))
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Condition not met"), *GetName());
+		return;
+	}
+
+	StartBlackout();
+}
+
+void ALCOBlackoutScareVolume::StartBlackout()
+{
+	bHasTriggered = true;
+	Phase = EBlackoutPhase::Dark;
+
+	SetLightsEnabled(LightsToTurnOff, false);
+	SetLightsEnabled(LightsToTurnOn, true);
+	LCOScare::SetActorsVisible(ApparitionActors, true);
+
+	SetActorTickEnabled(true);
+
+	if (MaxBlackoutTime > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(MaxBlackoutTimer, this, &ThisClass::Restore, MaxBlackoutTime, false);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Blackout (Off = %d, On = %d, Apparitions = %d)"),
+		*GetName(), LightsToTurnOff.Num(), LightsToTurnOn.Num(), ApparitionActors.Num());
+
+	OnBlackoutStarted();
+}
+
+void ALCOBlackoutScareVolume::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (Phase != EBlackoutPhase::Dark)
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const AActor* Target = GetApproachTarget();
+	if (!Player || !Target)
+	{
+		return;
+	}
+
+	if (FVector::Dist2D(Player->GetActorLocation(), Target->GetActorLocation()) <= ApproachDistance)
+	{
+		StartApproach();
+	}
+}
+
+void ALCOBlackoutScareVolume::StartApproach()
+{
+	Phase = EBlackoutPhase::Approached;
+	SetActorTickEnabled(false);
+	GetWorldTimerManager().ClearTimer(MaxBlackoutTimer);
+
+	// 완전 암전 + 인물 사라짐
+	SetLightsEnabled(ApparitionLights, false);
+	SetLightsEnabled(LightsToTurnOn, false);
+	LCOScare::SetActorsVisible(ApparitionActors, false);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Approached, full blackout (RestoreDelay = %.2f)"),
+		*GetName(), RestoreDelay);
+
+	OnApproached();
+
+	if (RestoreDelay > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(RestoreTimer, this, &ThisClass::Restore, RestoreDelay, false);
+	}
+	else
+	{
+		Restore();
+	}
+}
+
+void ALCOBlackoutScareVolume::Restore()
+{
+	if (Phase == EBlackoutPhase::Done)
+	{
+		return;
+	}
+
+	Phase = EBlackoutPhase::Done;
+	SetActorTickEnabled(false);
+	GetWorldTimerManager().ClearTimer(MaxBlackoutTimer);
+	GetWorldTimerManager().ClearTimer(RestoreTimer);
+
+	SetLightsEnabled(LightsToTurnOff, true);
+	SetLightsEnabled(ApparitionLights, true);
+	SetLightsEnabled(LightsToTurnOn, false);
+	LCOScare::SetActorsVisible(ApparitionActors, false);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Restored"), *GetName());
+
+	OnRestored();
+}
+
+AActor* ALCOBlackoutScareVolume::GetApproachTarget() const
+{
+	if (IsValid(ApproachTarget))
+	{
+		return ApproachTarget;
+	}
+
+	return ApparitionActors.IsEmpty() ? nullptr : ApparitionActors[0].Get();
+}
+
+void ALCOBlackoutScareVolume::SetLightsEnabled(const TArray<TObjectPtr<AActor>>& LightActors, bool bEnabled)
+{
+	for (AActor* LightActor : LightActors)
+	{
+		if (!IsValid(LightActor))
+		{
+			continue;
+		}
+
+		TArray<ULightComponent*> Lights;
+		LightActor->GetComponents<ULightComponent>(Lights);
+		for (ULightComponent* Light : Lights)
+		{
+			Light->SetVisibility(bEnabled);
+		}
+	}
+}
+
+FLCOActorSaveState ALCOBlackoutScareVolume::SaveActorState_Implementation() const
+{
+	FLCOActorSaveState State;
+	State.bIsEnabled = !bHasTriggered;
+	return State;
+}
+
+void ALCOBlackoutScareVolume::LoadActorState_Implementation(const FLCOActorSaveState& State)
+{
+	// 이미 발생한 연출이면 연출 없이 끝난 상태로 (조명 정상, 인물 숨김 = 시작 상태와 같음)
+	if (!State.bIsEnabled)
+	{
+		bHasTriggered = true;
+		Phase = EBlackoutPhase::Done;
+		SetActorTickEnabled(false);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s LoadActorState (Triggered = %s)"),
+		*GetName(), bHasTriggered ? TEXT("true") : TEXT("false"));
+}

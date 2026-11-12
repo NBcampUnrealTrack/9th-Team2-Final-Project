@@ -138,6 +138,20 @@ void ULCOAudioSettingsSubsystem::ApplyAudioSettingsForWorld(const UWorld* World)
 	ApplyClassVolume(World, SoundMix, LoadSoundClass(LoadedVoiceSoundClass, VoiceSoundClass, TEXT("SC_Voice"), bMissingVoiceSoundClassWarningLogged), VoiceVolume, TEXT("SC_Voice"), false);
 }
 
+void ULCOAudioSettingsSubsystem::ResetToDefaults()
+{
+	MasterVolume = 1.0f;
+	BGMVolume = 1.0f;
+	SFXVolume = 1.0f;
+	VoiceVolume = 1.0f;
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] ResetToDefaults"));
+
+	ApplyAudioSettings();
+	SaveAudioSettings();
+}
+
 void ULCOAudioSettingsSubsystem::SaveAudioSettings()
 {
 	ULCOAudioSettingsSaveGame* SaveData = Cast<ULCOAudioSettingsSaveGame>(UGameplayStatics::CreateSaveGameObject(ULCOAudioSettingsSaveGame::StaticClass()));

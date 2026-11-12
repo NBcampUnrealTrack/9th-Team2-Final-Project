@@ -41,6 +41,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Audio")
 	void SaveAudioSettings();
 
+	// 모든 음량을 기본값(100%)으로 되돌리고 적용 + 저장
+	UFUNCTION(BlueprintCallable, Category = "LCO|Audio")
+	void ResetToDefaults();
+
 private:
 	void LoadAudioSettings();
 	void HandleWorldRegisteredToAudioDevice(const UWorld* World, Audio::FDeviceId AudioDeviceId);

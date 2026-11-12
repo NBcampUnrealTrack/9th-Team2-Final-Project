@@ -102,11 +102,16 @@ SETTINGS_WINDOW_BORDERLESS,테두리 없는 창,Borderless Window,ボーダー�
 SETTINGS_WINDOW_WINDOWED,창 모드,Windowed,ウィンドウモード,窗口模式,視窗模式,Modo ventana,Fenêtré,Fenstermodus,Modo janela,Ikkunoitu
 SETTINGS_RESOLUTION,해상도,Resolution,解像度,分辨率,解析度,Resolución,Résolution,Auflösung,Resolução,Resoluutio
 SETTINGS_QUALITY,그래픽 품질,Graphics Quality,グラフィック品質,画质,畫質,Calidad gráfica,Qualité graphique,Grafikqualität,Qualidade gráfica,Grafiikan laatu
+SETTINGS_QUALITY_LOWEST,최저,Lowest,最低,最低,最低,Muy baja,Très faible,Sehr niedrig,Muito baixa,Erittäin matala
 SETTINGS_QUALITY_LOW,낮음,Low,低,低,低,Baja,Faible,Niedrig,Baixa,Matala
 SETTINGS_QUALITY_MEDIUM,중간,Medium,中,中,中,Media,Moyenne,Mittel,Média,Keskitaso
 SETTINGS_QUALITY_HIGH,높음,High,高,高,高,Alta,Élevée,Hoch,Alta,Korkea
 SETTINGS_QUALITY_EPIC,최고,Epic,最高,极高,極高,Épica,Épique,Episch,Épica,Erittäin korkea
 SETTINGS_BRIGHTNESS,밝기,Brightness,明るさ,亮度,亮度,Brillo,Luminosité,Helligkeit,Brilho,Kirkkaus
+SETTINGS_VSYNC,수직 동기화,V-Sync,垂直同期,垂直同步,垂直同步,Sincronización vertical,Synchronisation verticale,V-Sync,Sincronização vertical,Pystytahdistus
+SETTINGS_FRAME_LIMIT,프레임 제한,Frame Rate Limit,フレームレート制限,帧率限制,幀率限制,Límite de FPS,Limite d'images,Bildratenbegrenzung,Limite de quadros,Ruudunpäivitysraja
+SETTINGS_FRAME_UNLIMITED,무제한,Unlimited,無制限,无限制,無限制,Sin límite,Illimité,Unbegrenzt,Ilimitado,Rajoittamaton
+SETTINGS_MOTION_BLUR,모션 블러,Motion Blur,モーションブラー,动态模糊,動態模糊,Desenfoque de movimiento,Flou de mouvement,Bewegungsunschärfe,Desfoque de movimento,Liike-epäterävyys
 SETTINGS_LOOK_SENSITIVITY,마우스 감도,Mouse Sensitivity,マウス感度,鼠标灵敏度,滑鼠靈敏度,Sensibilidad del ratón,Sensibilité de la souris,Mausempfindlichkeit,Sensibilidade do mouse,Hiiren herkkyys
 SETTINGS_INVERT_LOOK_Y,Y축 반전,Invert Y-Axis,Y軸反転,反转Y轴,反轉Y軸,Invertir eje Y,Inverser l'axe Y,Y-Achse invertieren,Inverter eixo Y,Käännä Y-akseli
 SETTINGS_RESET_DEFAULTS,기본값으로,Reset to Default,初期設定に戻す,恢复默认,恢復預設,Restablecer valores,Réinitialiser,Zurücksetzen,Restaurar padrão,Palauta oletukset

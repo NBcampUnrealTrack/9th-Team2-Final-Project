@@ -364,8 +364,16 @@ protected:
 	
 	// 수납장을 열었을 때 그 수납장 종류에 맞는 여는 동작 재생
 	void PlayContainerOpenMontage(ALCOContainer* Container);
-	// 수납장 때문에 웅크렸으면, 그 수납장이 닫힐 때 다시 일어서기
+	// 내가 연 수납장이 닫히면 닫는 동작 재생, 수납장 때문에 웅크렸으면 동작이 끝난 뒤 일어서기
 	void UpdateContainerCrouch();
+	// 수납장 BP별 몽타주 목록에서 이 수납장에 맞는 몽타주 찾기 (없으면 부모 BP 쪽으로 올라가며 찾음)
+	UAnimMontage* FindContainerMontage(const TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>>& Montages, const ALCOContainer* Container) const;
+	// 닫는 몽타주가 끝났을 때 (일어서기)
+	void HandleContainerCloseMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	// 수납장 때문에 웅크렸던 거면 일어서기
+	void StandUpAfterContainer();
+	// 수납장을 열어 둔 동안 1인칭 시점을 수납장 쪽으로 돌리고 카메라를 뒤 / 위로 빼기
+	void UpdateContainerFocus(float DeltaSeconds);
 	
 	// 웅크리기 입력
 	void CrouchPressed();
@@ -554,6 +562,39 @@ protected:
 	// 열 때 캐릭터를 웅크리게 할 수납장 (앉아서 여는 동작용, 몽타주가 끝나도 앉은 자세 유지)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
 	TSet<TSubclassOf<ALCOContainer>> CrouchOnOpenContainers;
+	
+	// 수납장 종류별 아이템 꺼내는 몽타주 (목록에 없으면 일반 줍기 몽타주 사용)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>> ContainerTakeMontages;
+
+	// 수납장 종류별 닫는 몽타주 (목록에 없으면 동작 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>> ContainerCloseMontages;
+
+	// ↓ 추가
+	// 수납장 종류별 열어 둔 동안 반복하는 찾는 몽타주 (몽타주 섹션을 반복으로 설정해야 함)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>> ContainerSearchMontages;
+	
+	// 수납장을 열어 둔 동안 1인칭 시점을 수납장 안쪽으로 내려다보게
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	bool bFocusOnOpenContainer = true;
+
+	// 바라볼 높이 보정 (수납장 중심 기준, 음수면 더 아래를 봄)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	float ContainerFocusHeightOffset = 0.f;
+
+	// 수납장 쪽으로 시점이 돌아가는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
+	float ContainerFocusTurnSpeed = 5.f;
+
+	// 수납장을 보는 동안 1인칭 카메라 이동량 (X: 앞(+) / 뒤(-), Z: 위(+), 몸 방향 기준)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	FVector ContainerCameraOffset = FVector(-30.f, 0.f, 25.f);
+
+	// 카메라가 빠지고 돌아오는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
+	float ContainerCameraMoveSpeed = 4.f;
 	
 	// 마우스 감도 배율
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Look", meta = (ClampMin = "0.1", ClampMax = "5.0"))
@@ -802,8 +843,11 @@ private:
 
 	// 대화 줌 진행도 0 ~ 1
 	float ConversationAlpha = 0.f;
-	// 열 때 웅크리게 만든 수납장 (닫히면 일어서기, 원래 앉아 있었으면 비어 있음)
-	TWeakObjectPtr<ALCOContainer> CrouchedForContainer;
+	// 내가 연 수납장 (닫히는 걸 감지해서 닫는 동작 재생)
+	TWeakObjectPtr<ALCOContainer> OpenedContainer;
+	// 수납장을 열면서 웅크렸는지 (원래 앉아 있었으면 false, 닫은 뒤 일어서기용)
+	bool bCrouchedForContainer = false;
+	float ContainerCameraAlpha = 0.f;
 	// 지금 1인칭 팔을 숨긴 상태인지 (바뀔 때만 숨김 / 보임 처리)
 	bool bFirstPersonArmsHidden = false;
 	

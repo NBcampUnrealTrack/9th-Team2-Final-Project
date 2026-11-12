@@ -166,9 +166,40 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateCameraFOV(DeltaSeconds);
 	UpdateHeadBob(DeltaSeconds);
 	UpdateFlashlight();
+	UpdateContainerFocus(DeltaSeconds);
 	UpdateCameraHeight(DeltaSeconds);
 	UpdateContainerCrouch();
 	UpdateFirstPersonArms();
+	// [임시 측정용] 실제 바닥 기준 높이 표시 (확인 후 삭제)
+	if (GEngine)
+	{
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		FHitResult Hit;
+
+		const FVector Center = GetActorLocation();
+		float FloorZ = Center.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Center, Center - FVector(0.f, 0.f, 300.f), ECC_Visibility, Params))
+		{
+			FloorZ = Hit.ImpactPoint.Z;
+		}
+
+		const FVector EyeLocation = Camera->GetComponentLocation();
+		float CeilingHeight = -1.f;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, EyeLocation, EyeLocation + FVector(0.f, 0.f, 1000.f), ECC_Visibility, Params))
+		{
+			CeilingHeight = Hit.ImpactPoint.Z - FloorZ;
+		}
+
+		GEngine->AddOnScreenDebugMessage(1, 0.f, FColor::Yellow, FString::Printf(
+			TEXT("Feet: %.1f  CapsuleBottom: %.1f  HeadBone: %.1f  Eye(Camera): %.1f  Ceiling: %.1f  FOV: %.1f"),
+			GetMesh()->GetComponentLocation().Z - FloorZ,
+			Center.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FloorZ,
+			GetMesh()->GetSocketLocation(TEXT("head")).Z - FloorZ,
+			EyeLocation.Z - FloorZ,
+			CeilingHeight,
+			Camera->FieldOfView));
+	}
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -763,6 +794,15 @@ void ALCOPlayerCharacter::HandleContainerItemTaken(ALCOContainer* Container, AAc
 		return;
 	}
 
+	// 이 수납장 전용 꺼내는 몽타주가 있으면 그걸 재생
+	UAnimMontage* TakeMontage = (Container && !bCameraEquipped) ? FindContainerMontage(ContainerTakeMontages, Container) : nullptr;
+	if (TakeMontage)
+	{
+		PlayAnimMontage(TakeMontage);
+		return;
+	}
+
+	// 없으면 일반 줍기 (앉아 있으면 앉아서 줍는 몽타주)
 	PlayPickupMontage();
 }
 
@@ -773,16 +813,19 @@ void ALCOPlayerCharacter::PlayContainerOpenMontage(ALCOContainer* Container)
 		return;
 	}
 
+	// 닫힐 때 닫는 동작을 재생하려고 기억
+	OpenedContainer = Container;
+
 	// 이 수납장 BP를 목록에서 찾음 (없으면 부모 BP 쪽으로 올라가며 찾음)
 	for (UClass* Class = Container->GetClass(); Class; Class = Class->GetSuperClass())
 	{
 		if (const TObjectPtr<UAnimMontage>* Found = ContainerOpenMontages.Find(Class))
 		{
-			// 앉아서 여는 수납장이면 실제로 웅크리기 (몽타주가 끝나도 앉은 자세 유지, 일어나려면 웅크리기 키)
+			// 앉아서 여는 수납장이면 실제로 웅크리기 (닫는 동작이 끝날 때까지 앉은 자세 유지)
 			if (CrouchOnOpenContainers.Contains(Class) && !bIsCrouched)
 			{
 				Crouch();
-				CrouchedForContainer = Container;
+				bCrouchedForContainer = true;
 			}
 
 			if (*Found)
@@ -793,24 +836,121 @@ void ALCOPlayerCharacter::PlayContainerOpenMontage(ALCOContainer* Container)
 		}
 	}
 }
+
 void ALCOPlayerCharacter::UpdateContainerCrouch()
 {
-	ALCOContainer* Container = CrouchedForContainer.Get();
+	// 내가 연 수납장이 없으면 할 일 없음
+	ALCOContainer* Container = OpenedContainer.Get();
 	if (!Container)
 	{
-		CrouchedForContainer.Reset();
+		return;
+	}
+	// 아직 열려 있으면 (UI 보는 중) 다른 동작이 없을 때 찾는 동작 재생
+	// (여는 / 꺼내는 동작이 끝나서 빠지기 시작하면 바로 이어서 재생)
+	if (Container->IsOpen())
+	{
+		UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+		if (AnimInstance && !AnimInstance->GetCurrentActiveMontage() && !bCameraEquipped)
+		{
+			if (UAnimMontage* SearchMontage = FindContainerMontage(ContainerSearchMontages, Container))
+			{
+				PlayAnimMontage(SearchMontage);
+			}
+		}
 		return;
 	}
 
-	// 수납장이 아직 열려 있으면 (UI 보는 중) 계속 앉아 있기
-	if (Container->IsOpen())
+	// 닫힘 → 찾는 동작 멈추고 닫는 동작 재생
+	OpenedContainer.Reset();
+
+	if (UAnimMontage* SearchMontage = FindContainerMontage(ContainerSearchMontages, Container))
+	{
+		StopAnimMontage(SearchMontage);
+	}
+
+	UAnimMontage* CloseMontage = bCameraEquipped ? nullptr : FindContainerMontage(ContainerCloseMontages, Container);
+	if (CloseMontage && PlayAnimMontage(CloseMontage) > 0.f)
+	{
+		// 앉아서 닫는 동작이 끝난 뒤에 일어서기
+		if (bCrouchedForContainer)
+		{
+			if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+			{
+				FOnMontageEnded EndDelegate;
+				EndDelegate.BindUObject(this, &ALCOPlayerCharacter::HandleContainerCloseMontageEnded);
+				AnimInstance->Montage_SetEndDelegate(EndDelegate, CloseMontage);
+				return;
+			}
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	// 닫는 동작이 없으면 바로 일어서기
+	StandUpAfterContainer();
+}
+
+UAnimMontage* ALCOPlayerCharacter::FindContainerMontage(const TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>>& Montages, const ALCOContainer* Container) const
+{
+	if (!Container)
+	{
+		return nullptr;
+	}
+
+	for (UClass* Class = Container->GetClass(); Class; Class = Class->GetSuperClass())
+	{
+		if (const TObjectPtr<UAnimMontage>* Found = Montages.Find(Class))
+		{
+			return *Found;
+		}
+	}
+	return nullptr;
+}
+
+void ALCOPlayerCharacter::HandleContainerCloseMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 끝까지 재생됐든 다른 몽타주에 끊겼든 일어서기
+	StandUpAfterContainer();
+}
+
+void ALCOPlayerCharacter::StandUpAfterContainer()
+{
+	if (!bCrouchedForContainer)
 	{
 		return;
 	}
 
-	// 닫혔으면 일어서기 (위가 막혀 있으면 엔진이 알아서 일어설 수 있을 때 일어섬)
-	CrouchedForContainer.Reset();
+	// 위가 막혀 있으면 엔진이 알아서 일어설 수 있을 때 일어섬
+	bCrouchedForContainer = false;
 	UnCrouch();
+}
+
+void ALCOPlayerCharacter::UpdateContainerFocus(float DeltaSeconds)
+{
+	// 1인칭이고, 내가 연 수납장이 열려 있을 때만
+	const ALCOContainer* Container = OpenedContainer.Get();
+	const bool bFocusing = bFocusOnOpenContainer && ViewMode == ELCOViewMode::FirstPerson && Controller && Container && Container->IsOpen();
+
+	// 카메라를 뒤 / 위로 빼기 (닫으면 원래 자리로 부드럽게 복귀)
+	ContainerCameraAlpha = FMath::FInterpTo(ContainerCameraAlpha, bFocusing ? 1.f : 0.f, DeltaSeconds, ContainerCameraMoveSpeed);
+
+	if (!bFocusing)
+	{
+		return;
+	}
+
+	// 바라볼 위치: 수납장 충돌 크기의 중심 (+ 높이 보정)
+	FVector Origin;
+	FVector Extent;
+	Container->GetActorBounds(true, Origin, Extent);
+	const FVector FocusLocation = Origin + FVector(0.f, 0.f, ContainerFocusHeightOffset);
+
+	// 카메라에서 수납장 안쪽을 바라보는 방향으로 천천히 회전 (대화 시점 고정과 같은 방식)
+	const FRotator DesiredRotation = (FocusLocation - Camera->GetComponentLocation()).Rotation();
+	const FRotator NewRotation = FMath::RInterpTo(Controller->GetControlRotation(), DesiredRotation, DeltaSeconds, ContainerFocusTurnSpeed);
+	Controller->SetControlRotation(NewRotation);
 }
 // ---------- 웅크리기 ----------
 
@@ -885,8 +1025,13 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 void ALCOPlayerCharacter::ApplyCameraHeight()
 {
 	// 1인칭은 눈 위치를 살짝 앞으로 (몸 방향 기준이라 아래를 봐도 그대로)
-	const float ForwardOffset = (ViewMode == ELCOViewMode::FirstPerson) ? FirstPersonCameraForwardOffset : 0.f;
-	SpringArm->SetRelativeLocation(FVector(ForwardOffset, 0.f, CurrentCameraHeight));
+	const bool bIsFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
+	const float ForwardOffset = bIsFirstPerson ? FirstPersonCameraForwardOffset : 0.f;
+
+	// 수납장을 보는 동안은 카메라를 뒤 / 위로 살짝 빼서 손 동작이 보이게
+	const FVector ContainerOffset = bIsFirstPerson ? ContainerCameraOffset * ContainerCameraAlpha : FVector::ZeroVector;
+
+	SpringArm->SetRelativeLocation(FVector(ForwardOffset, 0.f, CurrentCameraHeight) + ContainerOffset);
 }
 
 // ---------- 감각(가칭) ----------

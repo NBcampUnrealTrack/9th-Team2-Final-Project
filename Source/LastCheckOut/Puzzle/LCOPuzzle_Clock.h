@@ -7,6 +7,7 @@
 class UCameraComponent;
 class APlayerController;
 class ULCOInteractComponent;
+class USoundBase;
 
 // 괘종시계 퍼즐
 // - 시계(LCOInteract)에 상호작용 → 시계 앞 카메라(ViewCamera)로 화면 고정, 이동 / 시점 입력 차단, 마우스 커서 표시
@@ -163,6 +164,23 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Pendulum", meta = (ClampMin = "0.1", Units = "s"))
 	float SolvedSwingPeriod = 2.f;
 
+	// ---------- 소리 (시계 위치에서 재생. 비워두면 재생 안 함) ----------
+
+	// 오답: 확정했는데 틀렸을 때 (덜컥덜컥)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundBase> WrongSound;
+
+	// 정답: 종소리. SolvedSoundCount번, SolvedSoundInterval 간격으로 반복
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundBase> SolvedSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "1"))
+	int32 SolvedSoundCount = 3;
+
+	// 종소리 사이 간격 (한 번 울린 뒤 다음이 울리기까지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.05", Units = "s"))
+	float SolvedSoundInterval = 1.5f;
+
 private:
 	void EnterClockView(AActor* Interactor);
 
@@ -227,4 +245,11 @@ private:
 	float DisplayMinuteAngle = 0.f;
 
 	FTimerHandle ExitTimerHandle;
+
+	// 정답 종소리 반복
+	void StartSolvedChime();
+	void PlaySolvedChime();
+
+	FTimerHandle ChimeTimerHandle;
+	int32 RemainingChimes = 0;
 };

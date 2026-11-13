@@ -49,13 +49,89 @@ struct FLCOKeyMappingInfo
 	FKey DefaultKey;
 };
 
+// 그래픽 품질 프리셋 1단계 설정값 (DefaultGame.ini의 [/Script/LastCheckOut.LCOGameSettingsSubsystem] GraphicsPresets에서 조정)
+// - 품질 숫자는 UE5 Scalability 그룹 기준 (0 Low / 1 Medium / 2 High / 3 Epic)
+// - 그룹을 적용한 뒤 아래 CVar를 덮어씀. 프리셋마다 모든 값을 지정하므로 이전 프리셋 값이 남지 않음
+USTRUCT(BlueprintType)
+struct FLCOGraphicsPreset
+{
+	GENERATED_BODY()
+
+	// 내부 렌더링 해상도 % (r.ScreenPercentage)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float ScreenPercentage = 100.f;
+
+	// Scalability 그룹 (sg.*)
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 ViewDistanceQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 AntiAliasingQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 ShadowQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 GlobalIlluminationQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 ReflectionQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 PostProcessQuality = 2;
+
+	// 낮추면 엔진이 r.Streaming.MipBias를 올려 텍스처가 흐려지므로 기본 3 고정 (해상도 제한은 MaxTextureSize로 별도 관리)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 TextureQuality = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 EffectsQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 FoliageQuality = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 ShadingQuality = 2;
+
+	// 세부 CVar
+
+	// r.Streaming.Boost
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float StreamingBoost = 1.f;
+
+	// r.Streaming.PoolSize (MB, -1 = 엔진 기본)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 StreamingPoolSize = -1;
+
+	// r.MaxAnisotropy
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 MaxAnisotropy = 8;
+
+	// foliage.DensityScale
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float FoliageDensityScale = 1.f;
+
+	// grass.DensityScale
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float GrassDensityScale = 1.f;
+
+	// r.ViewDistanceScale
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float ViewDistanceScale = 1.f;
+
+	// 일반 환경 텍스처 최대 해상도 (0 = 제한 없음). 정책 값만 보관, 실제 적용은 보류 (bApplyTextureSizeLimit)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 MaxTextureSize = 0;
+};
+
 // 그래픽 / 게임플레이 설정의 저장·불러오기·적용 담당 (GameInstance 단위라 맵을 이동해도 유지)
 // - 설정창 위젯(LCOSettingsWidget)은 이 함수들만 호출
 // - 그래픽(화면 모드 / 해상도 / 품질): 엔진 UGameUserSettings 사용 → Set 후 ApplyGraphicsSettings()로 적용 + GameUserSettings.ini 저장
 // - 밝기 / 감도 / Y축 반전: Set 즉시 적용 + LCO_Settings 슬롯에 저장
 // - 새 캐릭터 생성 시(새 게임 / 맵 이동 / 이어하기) LCOGameMode가 ApplyGameplaySettingsToPlayer() 호출
 // - 사운드는 LCOAudioSettingsSubsystem 담당 (여기서 다루지 않음)
-UCLASS()
+UCLASS(Config = Game)
 class LASTCHECKOUT_API ULCOGameSettingsSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
@@ -84,12 +160,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
 	void SetResolution(FIntPoint Resolution);
 
-	// 전체 그래픽 품질 0 낮음 / 1 중간 / 2 높음 / 3 최고 (그림자·텍스처·효과 등을 한 번에 변경)
+	// 그래픽 품질 프리셋 0 최저 / 1 낮음 / 2 중간 / 3 높음 / 4 최고 (Set 후 ApplyGraphicsSettings 계열로 적용)
+	// 그룹별 단계가 프리셋마다 달라서 엔진 GetOverallScalabilityLevel()은 -1일 수 있음 → 이 값으로 표시할 것
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
-	int32 GetOverallQuality() const;
+	int32 GetGraphicsPreset() const { return PendingGraphicsPreset; }
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
-	void SetOverallQuality(int32 Level);
+	void SetGraphicsPreset(int32 Preset);
+
+	// 이전 이름 (BP 호환용, 프리셋 번호와 같음)
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	int32 GetOverallQuality() const { return GetGraphicsPreset(); }
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
+	void SetOverallQuality(int32 Level) { SetGraphicsPreset(Level); }
+
+	// 프리셋의 일반 환경 텍스처 최대 해상도 (0 = 제한 없음). 정책 값만 반환, 실제 적용은 보류
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	int32 GetMaxTextureSizeForPreset(int32 Preset) const;
 
 	// 수직 동기화
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
@@ -218,6 +306,10 @@ public:
 	static constexpr float MinBrightness = 1.5f;
 	static constexpr float MaxBrightness = 3.f;
 
+	// 그래픽 품질 프리셋 개수 / 기본값 (중간)
+	static constexpr int32 NumGraphicsPresets = 5;
+	static constexpr int32 DefaultGraphicsPreset = 2;
+
 private:
 	// LCO_Settings 슬롯에서 불러오기 (없으면 기본값으로 생성)
 	void LoadSettings();
@@ -243,10 +335,56 @@ private:
 	// 지금 화면에 적용된 그래픽 값을 "확정 값"으로 기억 (되돌리기 기준)
 	void CaptureConfirmedGraphics();
 
-	// 마지막으로 확정된 화면 모드 / 해상도 / 품질 (확인 창에서 되돌릴 때 사용)
+	// 그래픽 품질 프리셋
+
+	// ini에 프리셋이 5개가 아니면 코드 기본 표 사용
+	void InitializeGraphicsPresets();
+
+	// 게임 시작 시 저장된 프리셋 적용 (없으면 기존 품질에서 옮기거나 기본값)
+	void RestoreGraphicsPresetOnStartup();
+
+	const FLCOGraphicsPreset* GetPresetData(int32 Preset) const;
+
+	// 프리셋의 그룹 / 해상도 값을 엔진 설정에 넣기만 함 (적용은 ApplySettings 계열)
+	void ApplyPresetToEngineSettings(int32 Preset) const;
+
+	// 그룹 적용 후 세부 CVar 덮어쓰기
+	void ApplyPresetCVars(int32 Preset) const;
+
+	// 텍스처 최대 해상도 정책 (현재 로그만, 실제 적용 보류)
+	void ApplyTextureSizeLimit(int32 Preset) const;
+
+	// 실제 적용된 값 확인용 로그
+	void LogAppliedGraphics(const TCHAR* Context) const;
+
+	// 프리셋 표 (DefaultGame.ini에서 조정)
+	UPROPERTY(Config)
+	TArray<FLCOGraphicsPreset> GraphicsPresets;
+
+	// 텍스처 최대 해상도 제한 실제 적용 여부 (검증 전까지 false)
+	UPROPERTY(Config)
+	bool bApplyTextureSizeLimit = false;
+
+	// 제한 대상 텍스처 그룹 (TEXTUREGROUP_World 등)
+	UPROPERTY(Config)
+	TArray<FString> TextureSizeLimitGroups;
+
+	// 제한 예외 텍스처 그룹 (UI, 증거물 / 문서 / 로고 = TEXTUREGROUP_Project01 "LCO Important")
+	UPROPERTY(Config)
+	TArray<FString> TextureSizeLimitExemptGroups;
+
+	// 설정창에서 고른 프리셋 (적용 전 포함)
+	int32 PendingGraphicsPreset = DefaultGraphicsPreset;
+
+	// 마지막으로 확정된 프리셋 (되돌리기 기준, 세이브에 저장)
+	int32 ConfirmedGraphicsPreset = DefaultGraphicsPreset;
+
+	// LCO_Settings 파일을 불러왔는지 (없으면 새 사용자)
+	bool bSettingsFileLoaded = false;
+
+	// 마지막으로 확정된 화면 모드 / 해상도 (확인 창에서 되돌릴 때 사용, 품질은 ConfirmedGraphicsPreset)
 	EWindowMode::Type ConfirmedWindowMode = EWindowMode::Windowed;
 	FIntPoint ConfirmedResolution = FIntPoint::ZeroValue;
-	int32 ConfirmedQuality = 3;
 	bool bConfirmedVSync = false;
 	float ConfirmedFrameRateLimit = 0.f;
 

@@ -22,8 +22,10 @@ namespace
 		{ EWindowMode::Windowed, TEXT("SETTINGS_WINDOW_WINDOWED") }
 	};
 	
+	// ULCOGameSettingsSubsystem 그래픽 프리셋 순서 (0 최저 ~ 4 최고)
 	const TCHAR* QualityOptionKeys[] =
 	{
+		TEXT("SETTINGS_QUALITY_LOWEST"),
 		TEXT("SETTINGS_QUALITY_LOW"),
 		TEXT("SETTINGS_QUALITY_MEDIUM"),
 		TEXT("SETTINGS_QUALITY_HIGH"),
@@ -167,7 +169,7 @@ void ULCOGraphicsSettingsPanel::HandleQualitySelectionChanged(FString SelectedIt
 	UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] Quality changed: %s"), *SelectedItem);
 	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
 	{
-		GameSettings->SetOverallQuality(SelectedIndex);
+		GameSettings->SetGraphicsPreset(SelectedIndex);
 		bGraphicsSettingsDirty = true;
 	}
 }
@@ -503,7 +505,7 @@ void ULCOGraphicsSettingsPanel::InitializeGraphicsOptions()
 		{
 			QualityComboBox->AddOption(GetUIText(TextKey).ToString());
 		}
-		SelectComboBoxIndex(QualityComboBox, GameSettings->GetOverallQuality());
+		SelectComboBoxIndex(QualityComboBox, GameSettings->GetGraphicsPreset());
 	}
 
 	if (VSyncCheckBox)

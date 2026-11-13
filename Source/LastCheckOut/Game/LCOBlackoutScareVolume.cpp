@@ -31,6 +31,9 @@ void ALCOBlackoutScareVolume::BeginPlay()
 	SetLightsEnabled(LightsToTurnOn, false);
 	LCOScare::SetActorsVisible(ApparitionActors, false);
 
+	// 손자국은 이미 발생한 연출이면 그대로 보이게 (LoadActorState가 먼저 불린 경우)
+	LCOScare::SetActorsVisible(HandprintActors, bHasTriggered);
+
 	// 배치 실수 확인용
 	if (LightsToTurnOff.IsEmpty() || !GetApproachTarget())
 	{
@@ -60,7 +63,84 @@ void ALCOBlackoutScareVolume::HandleBeginOverlap(UPrimitiveComponent* Overlapped
 void ALCOBlackoutScareVolume::StartBlackout()
 {
 	bHasTriggered = true;
+	FlickerStepIndex = 0;
+	NextHandprintIndex = 0;
+
+	if (FlickerCount <= 0)
+	{
+		EnterDark();
+		return;
+	}
+
+	Phase = EBlackoutPhase::Flickering;
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Flicker start (Count = %d, Handprints = %d)"),
+		*GetName(), FlickerCount, HandprintActors.Num());
+
+	FlickerStep();
+}
+
+void ALCOBlackoutScareVolume::FlickerStep()
+{
+	if (Phase != EBlackoutPhase::Flickering)
+	{
+		return;
+	}
+
+	// 꺼짐 → 켜짐을 FlickerCount번 반복한 뒤 완전히 꺼짐
+	if (FlickerStepIndex >= FlickerCount * 2)
+	{
+		EnterDark();
+		return;
+	}
+
+	const bool bLightsOn = (FlickerStepIndex % 2) == 1;
+	const int32 FlickerIndex = FlickerStepIndex / 2;
+
+	SetLightsEnabled(LightsToTurnOff, bLightsOn);
+	if (!bLightsOn)
+	{
+		ShowNextHandprint();
+	}
+
+	OnLightFlicker(bLightsOn, FlickerIndex);
+
+	++FlickerStepIndex;
+
+	const float Interval = FMath::FRandRange(FMath::Min(FlickerIntervalMin, FlickerIntervalMax), FMath::Max(FlickerIntervalMin, FlickerIntervalMax));
+	GetWorldTimerManager().SetTimer(FlickerTimer, this, &ThisClass::FlickerStep, Interval, false);
+}
+
+void ALCOBlackoutScareVolume::ShowNextHandprint()
+{
+	if (!HandprintActors.IsValidIndex(NextHandprintIndex))
+	{
+		return;
+	}
+
+	AActor* Handprint = HandprintActors[NextHandprintIndex++];
+	if (IsValid(Handprint))
+	{
+		Handprint->SetActorHiddenInGame(false);
+		Handprint->SetActorEnableCollision(true);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Handprint %d / %d shown"),
+		*GetName(), NextHandprintIndex, HandprintActors.Num());
+}
+
+void ALCOBlackoutScareVolume::EnterDark()
+{
 	Phase = EBlackoutPhase::Dark;
+	GetWorldTimerManager().ClearTimer(FlickerTimer);
+
+	// 깜빡임보다 손자국이 많으면 나머지도 표시
+	while (HandprintActors.IsValidIndex(NextHandprintIndex))
+	{
+		ShowNextHandprint();
+	}
 
 	SetLightsEnabled(LightsToTurnOff, false);
 	SetLightsEnabled(LightsToTurnOn, true);
@@ -141,6 +221,7 @@ void ALCOBlackoutScareVolume::Restore()
 	SetActorTickEnabled(false);
 	GetWorldTimerManager().ClearTimer(MaxBlackoutTimer);
 	GetWorldTimerManager().ClearTimer(RestoreTimer);
+	GetWorldTimerManager().ClearTimer(FlickerTimer);
 
 	SetLightsEnabled(LightsToTurnOff, true);
 	SetLightsEnabled(ApparitionLights, true);
@@ -196,6 +277,7 @@ void ALCOBlackoutScareVolume::LoadActorState_Implementation(const FLCOActorSaveS
 		bHasTriggered = true;
 		Phase = EBlackoutPhase::Done;
 		SetActorTickEnabled(false);
+		LCOScare::SetActorsVisible(HandprintActors, true);
 	}
 
 	// Log Test

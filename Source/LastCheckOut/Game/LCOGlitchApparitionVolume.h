@@ -14,9 +14,10 @@ class UPrimitiveComponent;
 class USoundBase;
 
 // 공포 연출: 복도 끝에 서 있던 인물이 화면 글리치와 함께 사라짐
-// 1) 플레이어가 볼륨에 들어오면 ApparitionActors가 나타남 (시작할 때 자동으로 숨김)
-// 2) 플레이어가 인물을 본 순간부터 VisibleTime 후 화면 전체 글리치(GlitchMaterial) + 인물 깜빡임 + 잡음 소리
+// 1) 플레이어가 볼륨에 들어오면 화면이 AppearWobbleDuration 동안 일렁이며 ApparitionActors가 나타남 (시작할 때 자동으로 숨김)
+// 2) 플레이어가 인물을 본 순간부터 VisibleTime 후 글리치 + 노이즈(GlitchMaterial) + 인물 깜빡임 + 잡음 소리
 // 3) GlitchDuration 후 인물이 사라지고 글리치 끝
+// - 머티리얼 파라미터: WobbleAmount(화면 일렁임), GlitchAmount(글리치 켜기), NoiseAmount(노이즈)
 // - GlitchMaterial: Material Domain = Post Process 인 머티리얼
 // - bGlitchOnlyApparition: 형체 메시에 Custom Stencil(GlitchStencilValue)을 켜서 형체 부분에만 글리치
 //   (프로젝트 설정 r.CustomDepth = 3 필요, 머티리얼 파라미터 GlitchStencil / GlitchOnlyMask 사용)
@@ -84,6 +85,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<UMaterialInterface> GlitchMaterial;
 
+	// 나타날 때 화면 전체가 일렁이는 시간 (0 = 일렁임 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.0", Units = "s"))
+	float AppearWobbleDuration = 0.5f;
+
+	// 나타날 때 일렁임 세기 (머티리얼 WobbleAmount 최대값)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.0", EditCondition = "AppearWobbleDuration > 0"))
+	float AppearWobbleStrength = 1.f;
+
+	// 사라질 때 노이즈 세기 (머티리얼 NoiseAmount)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.0"))
+	float VanishNoiseStrength = 1.f;
+
 	// 체크하면 형체 부분에만 글리치 (끄면 화면 전체)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	bool bGlitchOnlyApparition = true;
@@ -139,6 +152,12 @@ private:
 	// 0 = 글리치 없음, 1 = 최대
 	void SetGlitchWeight(float Weight);
 
+	// 머티리얼 파라미터 전달 (일렁임 / 글리치 / 노이즈)
+	void SetEffectParams(float Wobble, float Glitch, float Noise);
+
+	// 나타날 때 일렁임 갱신, 끝나면 false
+	bool UpdateAppearWobble(float DeltaSeconds);
+
 	// 형체 메시의 Custom Depth / Stencil 켜기 (끄면 원래 값으로 복구)
 	void SetApparitionStencil(bool bEnable);
 
@@ -162,5 +181,7 @@ private:
 
 	float PhaseElapsed = 0.f;
 	float FlickerElapsed = 0.f;
+	float WobbleElapsed = 0.f;
+	bool bWobbling = false;
 	bool bFlickerVisible = true;
 };

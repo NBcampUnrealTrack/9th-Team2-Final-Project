@@ -45,6 +45,7 @@ void ALCOGlitchApparitionVolume::BeginPlay()
 		GlitchMID = UMaterialInstanceDynamic::Create(GlitchMaterial, this);
 		GlitchMID->SetScalarParameterValue(TEXT("GlitchStencil"), static_cast<float>(GlitchStencilValue));
 		GlitchMID->SetScalarParameterValue(TEXT("GlitchOnlyMask"), bGlitchOnlyApparition ? 1.f : 0.f);
+		SetEffectParams(0.f, 0.f, 0.f);
 		GlitchPostProcess->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, GlitchMID));
 	}
 
@@ -84,9 +85,19 @@ void ALCOGlitchApparitionVolume::ShowApparition()
 	LCOScare::SetActorsVisible(ApparitionActors, true);
 	SetActorTickEnabled(true);
 
+	// 화면 일렁임 (글리치 / 노이즈는 끔)
+	WobbleElapsed = 0.f;
+	bWobbling = GlitchMID && AppearWobbleDuration > 0.f;
+	if (bWobbling)
+	{
+		SetEffectParams(0.f, 0.f, 0.f);
+		SetGlitchWeight(1.f);
+		GlitchPostProcess->bEnabled = true;
+	}
+
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition shown (WaitUntilSeen = %s)"),
-		*GetName(), bWaitUntilSeen ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition shown (WaitUntilSeen = %s, Wobble = %.2f s)"),
+		*GetName(), bWaitUntilSeen ? TEXT("true") : TEXT("false"), bWobbling ? AppearWobbleDuration : 0.f);
 
 	OnApparitionShown();
 }
@@ -99,6 +110,11 @@ void ALCOGlitchApparitionVolume::Tick(float DeltaSeconds)
 	{
 	case EGlitchPhase::Shown:
 	{
+		if (bWobbling)
+		{
+			bWobbling = UpdateAppearWobble(DeltaSeconds);
+		}
+
 		// 아직 못 봤으면 볼 때까지 대기
 		if (!bSeen)
 		{
@@ -171,6 +187,10 @@ void ALCOGlitchApparitionVolume::StartGlitch()
 	FlickerElapsed = 0.f;
 	bFlickerVisible = true;
 
+	// 일렁임이 남아 있으면 끝내고 글리치 + 노이즈로 전환
+	bWobbling = false;
+	SetEffectParams(0.f, 1.f, VanishNoiseStrength);
+
 	GlitchPostProcess->bEnabled = GlitchMaterial != nullptr;
 	SetGlitchWeight(GlitchFadeTime > 0.f ? 0.f : 1.f);
 	SetApparitionStencil(bGlitchOnlyApparition);
@@ -228,6 +248,40 @@ bool ALCOGlitchApparitionVolume::IsAnyApparitionInView() const
 void ALCOGlitchApparitionVolume::SetGlitchWeight(float Weight)
 {
 	GlitchPostProcess->BlendWeight = Weight;
+}
+
+void ALCOGlitchApparitionVolume::SetEffectParams(float Wobble, float Glitch, float Noise)
+{
+	if (!GlitchMID)
+	{
+		return;
+	}
+
+	GlitchMID->SetScalarParameterValue(TEXT("WobbleAmount"), Wobble);
+	GlitchMID->SetScalarParameterValue(TEXT("GlitchAmount"), Glitch);
+	GlitchMID->SetScalarParameterValue(TEXT("NoiseAmount"), Noise);
+}
+
+bool ALCOGlitchApparitionVolume::UpdateAppearWobble(float DeltaSeconds)
+{
+	WobbleElapsed += DeltaSeconds;
+	const float Alpha = FMath::Clamp(WobbleElapsed / AppearWobbleDuration, 0.f, 1.f);
+
+	// 0 → 최대 → 0 으로 부드럽게
+	SetEffectParams(FMath::Sin(Alpha * UE_PI) * AppearWobbleStrength, 0.f, 0.f);
+
+	if (Alpha < 1.f)
+	{
+		return true;
+	}
+
+	SetEffectParams(0.f, 0.f, 0.f);
+	SetGlitchWeight(0.f);
+	GlitchPostProcess->bEnabled = false;
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Appear wobble finished (%.2f s)"), *GetName(), WobbleElapsed);
+	return false;
 }
 
 void ALCOGlitchApparitionVolume::SetApparitionStencil(bool bEnable)

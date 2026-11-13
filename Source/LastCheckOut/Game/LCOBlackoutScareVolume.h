@@ -9,11 +9,12 @@
 class UBoxComponent;
 
 // 공포 연출: 암전 + 조명 아래 서 있는 인물 (벨보이 등)
-// 1) 플레이어가 볼륨에 들어오면 LightsToTurnOff가 꺼지고 LightsToTurnOn이 켜지며 ApparitionActors가 나타남
-//    (ApparitionLights = 인물을 비추는 조명은 켜진 채로 남음)
+// 1) 플레이어가 볼륨에 들어오면 LightsToTurnOff가 FlickerCount번 깜빡이다 꺼짐 (깜빡일 때마다 HandprintActors가 하나씩 나타남)
+//    꺼지면 LightsToTurnOn이 켜지며 ApparitionActors가 나타남 (ApparitionLights = 인물을 비추는 조명은 켜진 채로 남음)
 // 2) ApproachTarget에 ApproachDistance 안으로 다가가면 ApparitionLights / LightsToTurnOn도 꺼져 완전 암전 + 인물 사라짐
 // 3) RestoreDelay 후 조명이 원래대로 돌아옴 (인물은 없음)
-// - ApparitionActors는 시작할 때 자동으로 숨김, LightsToTurnOn은 시작할 때 자동으로 끔
+// - ApparitionActors / HandprintActors는 시작할 때 자동으로 숨김, LightsToTurnOn은 시작할 때 자동으로 끔
+// - HandprintActors는 연출이 끝나도 남아 있음 (세이브 로드 시에도 유지)
 // - 조명 Mobility는 Movable 또는 Stationary (Static 조명은 꺼지지 않음)
 // - 한 번만 발생. 발생 여부는 맵 이동 / 세이브 시 LCOWorldStateSubsystem이 저장·복원
 // - PlayerStart를 볼륨 안에 두지 말 것 (시작하자마자 발생함)
@@ -39,6 +40,10 @@ protected:
 
 	// BP 연출 이벤트 (사운드 등)
 
+	// 깜빡일 때마다 (지직 소리 등). bLightsOn = 다시 켜졌는지, FlickerIndex = 몇 번째 깜빡임인지 (0부터)
+	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Scare")
+	void OnLightFlicker(bool bLightsOn, int32 FlickerIndex);
+
 	// 암전된 순간 (전기 끊기는 소리 등)
 	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Scare")
 	void OnBlackoutStarted();
@@ -58,6 +63,21 @@ protected:
 	// 암전 때 끌 조명 액터 (앞쪽에 남길 조명은 넣지 않음)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
 	TArray<TObjectPtr<AActor>> LightsToTurnOff;
+
+	// 꺼지기 전 LightsToTurnOff가 깜빡이는 횟수 (0 = 바로 꺼짐)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0"))
+	int32 FlickerCount = 5;
+
+	// 깜빡임 간격 최소 / 최대 (이 사이에서 랜덤)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.01", Units = "s", EditCondition = "FlickerCount > 0"))
+	float FlickerIntervalMin = 0.05f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.01", Units = "s", EditCondition = "FlickerCount > 0"))
+	float FlickerIntervalMax = 0.2f;
+
+	// 깜빡여 꺼질 때마다 하나씩 나타날 액터 (손자국 데칼 등, 순서대로). 깜빡임보다 많으면 나머지는 완전히 꺼질 때 나타남
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
+	TArray<TObjectPtr<AActor>> HandprintActors;
 
 	// 인물을 비추는 조명 (원래 켜져 있던 앞쪽 조명). 암전 중에도 켜져 있다가 다가가면 꺼짐
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
@@ -97,6 +117,9 @@ private:
 		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	void StartBlackout();
+	void FlickerStep();
+	void EnterDark();
+	void ShowNextHandprint();
 	void StartApproach();
 	void Restore();
 
@@ -108,6 +131,7 @@ private:
 	enum class EBlackoutPhase : uint8
 	{
 		Idle,
+		Flickering,
 		Dark,
 		Approached,
 		Done
@@ -117,6 +141,10 @@ private:
 
 	bool bHasTriggered = false;
 
+	int32 FlickerStepIndex = 0;
+	int32 NextHandprintIndex = 0;
+
+	FTimerHandle FlickerTimer;
 	FTimerHandle RestoreTimer;
 	FTimerHandle MaxBlackoutTimer;
 };

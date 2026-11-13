@@ -158,7 +158,12 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
    	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
-	
+
+	// 1인칭 메시 보정 릭(CtrlRig_FPWarp) 강도 0 ~ 1 (ABP_FP_Copy의 Control Rig 노드 Alpha에 연결)
+	// 수납장 루팅 중에는 0 → 1인칭 메시가 3인칭 메시 자세를 그대로 따라감 (몸을 숙여도 목이 늘어나지 않음)
+	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
+	float GetFirstPersonWarpAlpha() const { return 1.f - LootBodyAlpha; }
+
 	UFUNCTION(BlueprintPure, Category = "LCO|Hiding")
 	ULCOHidingComponent* GetHiding() const { return HidingComponent; }
 
@@ -368,11 +373,11 @@ protected:
 	void UpdateContainerCrouch();
 	// 수납장 BP별 몽타주 목록에서 이 수납장에 맞는 몽타주 찾기 (없으면 부모 BP 쪽으로 올라가며 찾음)
 	UAnimMontage* FindContainerMontage(const TMap<TSubclassOf<ALCOContainer>, TObjectPtr<UAnimMontage>>& Montages, const ALCOContainer* Container) const;
-	// 닫는 몽타주가 끝났을 때 (일어서기)
+	// 닫는 몽타주가 끝났을 때 (루팅 정리)
 	void HandleContainerCloseMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	// 수납장 때문에 웅크렸던 거면 일어서기
-	void StandUpAfterContainer();
-	// 수납장을 열어 둔 동안 1인칭 시점을 수납장 쪽으로 돌리고 카메라를 뒤 / 위로 빼기
+	// 수납장 루팅이 끝났을 때 (웅크렸으면 일어서기, 1인칭 몸 따라가기 해제)
+	void EndContainerLooting();
+	// 수납장 루팅 중 1인칭 처리: 몸 따라가기 진행도 갱신 + 시점을 수납장 쪽으로 돌리기
 	void UpdateContainerFocus(float DeltaSeconds);
 	
 	// 웅크리기 입력
@@ -588,13 +593,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
 	float ContainerFocusTurnSpeed = 5.f;
 
-	// 수납장을 보는 동안 1인칭 카메라 이동량 (X: 앞(+) / 뒤(-), Z: 위(+), 몸 방향 기준)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
-	FVector ContainerCameraOffset = FVector(-30.f, 0.f, 25.f);
-
-	// 카메라가 빠지고 돌아오는 속도
+	// 루팅 중 1인칭 몸 따라가기가 켜지고 꺼지는 속도
+	// (1인칭 보정 릭을 끄고, 카메라를 숙인 머리 위치로 옮기는 정도)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
-	float ContainerCameraMoveSpeed = 4.f;
+	float LootBodyBlendSpeed = 6.f;
 	
 	// 마우스 감도 배율
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Look", meta = (ClampMin = "0.1", ClampMax = "5.0"))
@@ -847,7 +849,10 @@ private:
 	TWeakObjectPtr<ALCOContainer> OpenedContainer;
 	// 수납장을 열면서 웅크렸는지 (원래 앉아 있었으면 false, 닫은 뒤 일어서기용)
 	bool bCrouchedForContainer = false;
-	float ContainerCameraAlpha = 0.f;
+	// 여는 동작이 있는 수납장을 루팅 중인지 (열 때 true, 닫는 동작까지 끝나면 false)
+	bool bLootingContainer = false;
+	// 루팅 중 1인칭 몸 따라가기 진행도 0 ~ 1
+	float LootBodyAlpha = 0.f;
 	// 지금 1인칭 팔을 숨긴 상태인지 (바뀔 때만 숨김 / 보임 처리)
 	bool bFirstPersonArmsHidden = false;
 	

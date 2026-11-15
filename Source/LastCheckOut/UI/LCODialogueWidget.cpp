@@ -8,6 +8,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Inventory/InventoryComponent.h"
@@ -803,6 +804,7 @@ bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID)
 			Node.bEndConversation = CsvCellAsBool(CsvRow, ColumnIndices, TEXT("EndConversation"));
 			// 선택 열 (없는 CSV는 그대로 동작)
 			Node.UnlockFlag = CsvCellAsName(CsvRow, ColumnIndices, TEXT("UnlockFlag"));
+			Node.EventID = CsvCellAsName(CsvRow, ColumnIndices, TEXT("EventID"));
 			Node.ReportKeyword = CsvCellAsName(CsvRow, ColumnIndices, TEXT("ReportKeyword"));
 			Node.AutoAdvanceSeconds = CsvCellAsDuration(CsvRow, ColumnIndices, TEXT("AutoAdvanceSeconds"));
 			ValidateDialogueTextKey(Node.TextKey, FString::Printf(TEXT("%s row %d"), *FlowPath, RowIndex + 1));
@@ -992,6 +994,7 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 	VisibleChoiceTargets.Empty();
 	bActiveNodeConfirmed = false;
 	const uint64 EntrySerial = ++NodeActivationSerial;
+	bActiveNodeEventDispatched = false;
 	OnDialogueNodeEntered.Broadcast(ActiveDialogueID, ActiveNodeID);
 	// Subscribers may close the UI or begin a different node/dialogue synchronously.
 	if (NodeActivationSerial != EntrySerial) return;
@@ -1000,6 +1003,7 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 	{
 		bAutoAdvanceActive = Node->AutoAdvanceSeconds > 0.f;
 		ShowCurrentLine();
+		if (NodeActivationSerial != EntrySerial) return;
 		if (bAutoAdvanceActive)
 		{
 			if (UWorld* World = GetWorld())
@@ -1037,6 +1041,11 @@ void ULCODialogueWidget::ShowCurrentLine()
 	}
 
 	LastLineSpeakerID = Node->SpeakerID;
+	const uint64 DisplaySerial = NodeActivationSerial;
+	const FName DisplayDialogueID = ActiveDialogueID;
+	const FName DisplayNodeID = ActiveNodeID;
+	const FName UnlockFlag = Node->UnlockFlag;
+	const FName EventID = Node->EventID;
 	RefreshSpeakerPresentation(LastLineSpeakerID);
 	const FText DisplayText = ReplaceDialogueKeyPlaceholders(ResolveDialogueText(Node->TextKey));
 
@@ -1053,19 +1062,68 @@ void ULCODialogueWidget::ShowCurrentLine()
 
 	// 증언 획득 (조건 검사 후 수첩 증언 탭에 자동 기록, 이미 있으면 무시)
 	// SeniorCleaner completion states are committed by CompleteActiveConversation, never Story unlocks.
-	if (!Node->UnlockFlag.IsNone()
-		&& !(ActiveDialogueID == FName(TEXT("SeniorCleaner")) && Node->UnlockFlag.ToString().StartsWith(TEXT("SC_"))))
+	if (NodeActivationSerial != DisplaySerial) return;
+	if (!UnlockFlag.IsNone()
+		&& !(ActiveDialogueID == FName(TEXT("SeniorCleaner")) && UnlockFlag.ToString().StartsWith(TEXT("SC_"))))
 	{
 		if (ULCOStorySubsystem* StorySubsystem = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
 		{
-			StorySubsystem->TryUnlockByName(Node->UnlockFlag);
+			StorySubsystem->TryUnlockByName(UnlockFlag);
 		}
+	}
+
+	if (NodeActivationSerial != DisplaySerial) return;
+	if (!EventID.IsNone() && !bActiveNodeEventDispatched)
+	{
+		// Mark before any inventory/delegate callback can refresh or replace the dialogue.
+		bActiveNodeEventDispatched = true;
+		HandleDefaultDialogueEvent(EventID);
+		OnDialogueEvent.Broadcast(DisplayDialogueID, DisplayNodeID, EventID);
+		if (NodeActivationSerial != DisplaySerial) return;
 	}
 
 	if (Text_ContinueHint)
 	{
 		Text_ContinueHint->SetVisibility(!bAutoAdvanceActive && !ActiveNodeID.IsNone() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
+}
+
+void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
+{
+	const FString EventName = EventID.ToString();
+	const FString GivePrefix(TEXT("GIVE_"));
+	if (!EventName.StartsWith(GivePrefix, ESearchCase::CaseSensitive)) return;
+
+	const FName ItemID(*EventName.RightChop(GivePrefix.Len()).TrimStartAndEnd());
+	if (ItemID.IsNone())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has no item ID"), *EventName);
+		return;
+	}
+
+	AActor* InventoryOwner = GetOwningPlayerPawn();
+	UInventoryComponent* Inventory = IsValid(InventoryOwner)
+		? InventoryOwner->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (!Inventory)
+	{
+		InventoryOwner = Interactor.Get();
+		Inventory = IsValid(InventoryOwner)
+			? InventoryOwner->FindComponentByClass<UInventoryComponent>() : nullptr;
+	}
+	if (!Inventory)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s': player inventory not found"), *EventName);
+		return;
+	}
+	if (Inventory->HasItem(ItemID)) return;
+	if (!Inventory->GetItemData(ItemID))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s': item '%s' is missing from the inventory ItemDataTable"),
+			*EventName, *ItemID.ToString());
+		return;
+	}
+
+	Inventory->AddItem(ItemID, 1);
 }
 
 bool ULCODialogueWidget::ConfirmActiveNode()
@@ -1328,7 +1386,7 @@ bool ULCODialogueWidget::TryStartNoQuestionsDialogue(const FLCODialogueNode& Nod
 	// Phone dialogue, first conversations and ordinary line-only sequences retain their flow.
 	if (!ActiveNPC.IsValid() || bActiveDialogueStartedAsFirstConversation || Node.bEndConversation) return false;
 	const FLCODialogueNode* ChoiceNode = Node.RowType == RowTypeChoice ? &Node : nullptr;
-	if (Node.RowType == RowTypeLine && Node.UnlockFlag.IsNone() && Node.ReportKeyword.IsNone())
+	if (Node.RowType == RowTypeLine && Node.UnlockFlag.IsNone() && Node.ReportKeyword.IsNone() && Node.EventID.IsNone())
 	{
 		const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(Node.NextNodeID);
 		if (NextNode && NextNode->RowType == RowTypeChoice) ChoiceNode = NextNode;

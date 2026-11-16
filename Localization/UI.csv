@@ -51,6 +51,9 @@ NOTEBOOK_TESTIMONIES,증언,Testimonies,証言,证词,證詞,Testimonios,Témoig
 NOTEBOOK_PHOTOS,사진,Photos,写真,照片,照片,Fotos,Photos,Fotos,Fotos,Valokuvat
 NOTEBOOK_MAPS,지도,Maps,地図,地图,地圖,Mapas,Cartes,Karten,Mapas,Kartat
 NOTEBOOK_EMPTY,아직 기록이 없습니다,No entries yet.,まだ記録がありません。,暂无记录,尚無記錄,Aún no hay registros.,Aucune entrée pour le moment.,Noch keine Einträge vorhanden.,Ainda não há registros.,Ei vielä merkintöjä.
+NOTEBOOK_SEARCH_HINT,태그로 검색,Search by tag,タグで検索,按标签搜索,依標籤搜尋,Buscar por etiqueta,Rechercher par étiquette,Nach Schlagwort suchen,Buscar por tag,Hae tunnisteella
+NOTEBOOK_SEARCH_NO_RESULT,일치하는 기록이 없습니다,No matching entries,一致する記録はありません,没有匹配的记录,沒有符合的記錄,No hay registros coincidentes,Aucune entrée correspondante,Keine passenden Einträge,Nenhum registro correspondente,Ei vastaavia merkintöjä
+NOTEBOOK_DONE_SUFFIX,(완료),(Done),(済),(已完成),(已完成),(Hecho),(Terminé),(Erledigt),(Concluído),(Valmis)
 NOTEBOOK_DEDUCTIONS,추리,Deductions,推理,推理,推理,Deducciones,Déductions,Schlussfolgerungen,Deduções,Päätelmät
 NOTEBOOK_DEDUCTION_COMBINE,연결하기,Connect,結びつける,联系起来,聯繫起來,Conectar,Relier,Verknüpfen,Conectar,Yhdistä
 NOTEBOOK_DEDUCTION_CLEAR,비우기,Clear,クリア,清空,清空,Vaciar,Effacer,Leeren,Limpar,Tyhjennä

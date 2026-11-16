@@ -16,6 +16,7 @@ class ULCOStorySubsystem;
 // 대화창이 닫힐 때 (NPC / NPC 없는 대화 공통). bCompletedNormally: 끝까지 진행했는지 (ESC 등 중단이면 false)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueFinished, FName, DialogueID, bool, bCompletedNormally);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueNodeEvent, FName, DialogueID, FName, NodeID);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnLCODialogueEvent, FName, DialogueID, FName, NodeID, FName, EventID);
 
 USTRUCT()
 struct FLCODialogueProgressTransaction
@@ -130,6 +131,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
 	FOnLCODialogueNodeEvent OnDialogueNodeConfirmed;
 
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
+	FOnLCODialogueEvent OnDialogueEvent;
+
 private:
 	ULCOStorySubsystem* GetStorySubsystem() const;
 
@@ -156,6 +160,9 @@ private:
 
 	UFUNCTION()
 	void HandleDialogueNodeConfirmed(FName DialogueID, FName NodeID);
+
+	UFUNCTION()
+	void HandleDialogueEvent(FName DialogueID, FName NodeID, FName EventID);
 
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);

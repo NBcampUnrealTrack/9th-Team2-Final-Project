@@ -6,6 +6,7 @@
 
 class UTextBlock;
 class USoundBase;
+class UAudioComponent;
 
 // 자막 한 줄 (UI.csv 키)
 USTRUCT(BlueprintType)
@@ -78,6 +79,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|Caption|Sound", meta = (ClampMin = "0.0", Units = "s"))
 	float TypingSoundInterval = 0.05f;
 
+	// 시계가 돌기 시작하면 재생, 캡션이 사라질 때 같이 페이드아웃 (초침 소리 그대로 사용, 짧으면 Looping 체크)
+	UPROPERTY(EditAnywhere, Category = "LCO|Caption|Sound")
+	TObjectPtr<USoundBase> ClockSound;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|Caption|Sound", meta = (ClampMin = "0.0"))
+	float ClockVolume = 1.f;
+
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_Line1;
 
@@ -104,6 +112,10 @@ private:
 	void BeginFadeOut();
 	void ClearTimers();
 	void PlayTypingSound(TCHAR Character);
+	void StopClockSound();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> ClockAudio;
 
 	double LastTypingSoundTime = -1.0;
 

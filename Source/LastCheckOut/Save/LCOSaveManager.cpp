@@ -99,6 +99,9 @@ bool ULCOSaveManager::SaveGame()
 		{
 			SaveData->NotebookEntries.Append(NotebookSubsystem->GetEntriesByCategory(Category));
 		}
+
+		// 받은 대화 이벤트 (수첩 회색 처리용)
+		SaveData->ReceivedDialogueEvents = NotebookSubsystem->GetReceivedDialogueEvents();
 	}
 
 	// [Player] 세이브하면 직감 사용 횟수 전체 회복 (직접 저장 / 자동 저장 공통, 상태 저장 전에 처리)
@@ -264,6 +267,9 @@ bool ULCOSaveManager::ApplyLoadedData()
 		{
 			NotebookSubsystem->AddEntry(Entry);
 		}
+
+		// 받은 대화 이벤트 (ClearAll에서 비워졌으므로 여기서 복원)
+		NotebookSubsystem->RestoreReceivedDialogueEvents(LoadedSaveGame->ReceivedDialogueEvents);
 	}
 
 	// [맵 상태] 저장된 맵별 기록으로 교체 → 맵 시작 후 LCOGameMode가 액터에 적용

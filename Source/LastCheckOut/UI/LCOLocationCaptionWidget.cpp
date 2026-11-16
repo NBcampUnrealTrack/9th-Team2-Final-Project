@@ -5,6 +5,7 @@
 #include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
 
 void ULCOLocationCaptionWidget::StartCaption(const TArray<FLCOLocationCaptionLine>& InLines, int32 InClockStartSeconds)
 {
@@ -97,6 +98,12 @@ void ULCOLocationCaptionWidget::TypeNextChar()
 	if (CurrentLine == ClockLineIndex && !bClockRunning)
 	{
 		bClockRunning = true;
+
+		// 초침 소리 시작
+		if (ClockSound)
+		{
+			ClockAudio = UGameplayStatics::SpawnSound2D(this, ClockSound, ClockVolume);
+		}
 		World->GetTimerManager().SetTimer(ClockTimerHandle, this, &ThisClass::TickClock, 1.f, true);
 	}
 
@@ -147,6 +154,12 @@ void ULCOLocationCaptionWidget::TickClock()
 void ULCOLocationCaptionWidget::BeginFadeOut()
 {
 	bFadingOut = true;
+
+	// 캡션과 같이 초침 소리도 페이드아웃
+	if (ClockAudio)
+	{
+		ClockAudio->FadeOut(FMath::Max(FadeOutTime, 0.01f), 0.f);
+	}
 }
 
 void ULCOLocationCaptionWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -185,6 +198,17 @@ void ULCOLocationCaptionWidget::ClearTimers()
 		World->GetTimerManager().ClearTimer(TypeTimerHandle);
 		World->GetTimerManager().ClearTimer(ClockTimerHandle);
 		World->GetTimerManager().ClearTimer(HoldTimerHandle);
+	}
+
+	StopClockSound();
+}
+
+void ULCOLocationCaptionWidget::StopClockSound()
+{
+	if (ClockAudio)
+	{
+		ClockAudio->Stop();
+		ClockAudio = nullptr;
 	}
 }
 

@@ -5,6 +5,7 @@
 #include "LCONotebookUISubsystem.generated.h"
 
 class ULCONotebookWidget;
+class ULCODialogueSubsystem;
 class UButton;
 class ULCOLocalizationSubsystem;
 class UTextBlock;
@@ -36,6 +37,10 @@ private:
 	UFUNCTION()
 	void HandleLanguageChanged(FName NewLanguage);
 
+	// 대화 이벤트 → 수첩에 기록 (회색 처리 EVENT: 조건)
+	UFUNCTION()
+	void HandleDialogueEvent(FName DialogueID, FName NodeID, FName EventID);
+
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 
@@ -58,4 +63,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCONotebookWidget> NotebookWidget;
+
+	// OnDialogueEvent 구독 대상 (Deinitialize에서 해제)
+	TWeakObjectPtr<ULCODialogueSubsystem> BoundDialogueSubsystem;
 };

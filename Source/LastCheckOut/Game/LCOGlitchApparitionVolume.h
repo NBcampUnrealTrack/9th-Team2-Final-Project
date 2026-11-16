@@ -14,9 +14,11 @@ class UPrimitiveComponent;
 class USoundBase;
 
 // 공포 연출: 복도 끝에 서 있던 인물이 화면 글리치와 함께 사라짐
-// 1) 플레이어가 볼륨에 들어오면 ApparitionActors가 나타남 (시작할 때 자동으로 숨김)
-// 2) 플레이어가 인물을 본 순간부터 VisibleTime 후 화면 전체 글리치(GlitchMaterial) + 인물 깜빡임 + 잡음 소리
+// 1) 플레이어가 볼륨에 들어오면 화면이 AppearEffectDuration 동안 흔들리며(Tab 능력과 같은 효과) ApparitionActors가 나타남 (시작할 때 자동으로 숨김)
+// 2) 플레이어가 인물을 본 순간부터 VisibleTime 후 글리치 + 노이즈(GlitchMaterial) + 인물 깜빡임 + 잡음 소리
 // 3) GlitchDuration 후 인물이 사라지고 글리치 끝
+// - GlitchMaterial 파라미터: GlitchAmount(글리치 켜기), NoiseAmount(노이즈), WobbleAmount(사용 안 함, 항상 0)
+// - AppearEffectMaterial 파라미터: EffectStrength, ZoomStrength, ScanProgress (M_PP_Sense와 같은 이름)
 // - GlitchMaterial: Material Domain = Post Process 인 머티리얼
 // - bGlitchOnlyApparition: 형체 메시에 Custom Stencil(GlitchStencilValue)을 켜서 형체 부분에만 글리치
 //   (프로젝트 설정 r.CustomDepth = 3 필요, 머티리얼 파라미터 GlitchStencil / GlitchOnlyMask 사용)
@@ -84,6 +86,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<UMaterialInterface> GlitchMaterial;
 
+	// 나타날 때 화면 흔들림 머티리얼 (Tab 능력과 같은 M_PP_Sense 추천, 비우면 흔들림 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
+	TObjectPtr<UMaterialInterface> AppearEffectMaterial;
+
+	// 나타날 때 흔들림 전체 시간 (켜짐 20% → 흔들림 40% → 꺼짐 40%)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.1", Units = "s"))
+	float AppearEffectDuration = 1.5f;
+
+	// 나타날 때 흔들림 세기 (머티리얼 EffectStrength 최대값)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.0"))
+	float AppearEffectStrength = 1.f;
+
+	// 사라질 때 노이즈 세기 (머티리얼 NoiseAmount)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare", meta = (ClampMin = "0.0"))
+	float VanishNoiseStrength = 1.f;
+
 	// 체크하면 형체 부분에만 글리치 (끄면 화면 전체)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	bool bGlitchOnlyApparition = true;
@@ -116,6 +134,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<UPostProcessComponent> GlitchPostProcess;
 
+	// 나타날 때 화면 흔들림 (흔들리는 동안만 켜짐)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
+	TObjectPtr<UPostProcessComponent> AppearPostProcess;
+
 private:
 	enum class EGlitchPhase : uint8
 	{
@@ -139,12 +161,24 @@ private:
 	// 0 = 글리치 없음, 1 = 최대
 	void SetGlitchWeight(float Weight);
 
+	// 머티리얼 파라미터 전달 (일렁임 / 글리치 / 노이즈)
+	void SetEffectParams(float Wobble, float Glitch, float Noise);
+
+	// 나타날 때 흔들림 시작 / 갱신(끝나면 false) / 정지
+	void StartAppearEffect();
+	bool UpdateAppearEffect(float DeltaSeconds);
+	void StopAppearEffect();
+
 	// 형체 메시의 Custom Depth / Stencil 켜기 (끄면 원래 값으로 복구)
 	void SetApparitionStencil(bool bEnable);
 
 	// 글리치 머티리얼 인스턴스 (Stencil 번호 / 형체만 여부 전달)
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> GlitchMID;
+
+	// 흔들림 머티리얼 인스턴스
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> AppearMID;
 
 	// Stencil을 켠 메시와 원래 값 (복구용)
 	struct FStencilBackup
@@ -162,5 +196,7 @@ private:
 
 	float PhaseElapsed = 0.f;
 	float FlickerElapsed = 0.f;
+	float AppearElapsed = 0.f;
+	bool bAppearEffectActive = false;
 	bool bFlickerVisible = true;
 };

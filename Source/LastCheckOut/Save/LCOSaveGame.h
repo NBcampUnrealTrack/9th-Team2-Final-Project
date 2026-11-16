@@ -49,6 +49,10 @@ public:
 	// [수첩] (목표 / 단서 / 증언 / 사진)
 	UPROPERTY()
 	TArray<FLCONotebookEntry> NotebookEntries;
+
+	// [수첩] 받은 대화 EventID 목록 (회색 처리 EVENT: 조건, LCONotebookSubsystem). 이전 세이브에는 없음 → 빈 목록
+	UPROPERTY()
+	TArray<FName> ReceivedDialogueEvents;
 	
 	// [Player] 인벤토리 / 퀵슬롯 / 시점 (맵 이동용 보관 구조체 재사용)
 	UPROPERTY()

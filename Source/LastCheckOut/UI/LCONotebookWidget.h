@@ -7,6 +7,7 @@
 #include "LCONotebookWidget.generated.h"
 
 class UButton;
+class UEditableTextBox;
 class UImage;
 class UPanelWidget;
 class UScrollBox;
@@ -46,11 +47,19 @@ enum class ELCONotebookTab : uint8
  * 탭          : Btn_Tab_Deduction
  * 페이지      : Switcher_Pages의 2번 (DeductionPageIndex로 변경 가능)
  * 후보 목록   : Panel_DeductionCandidates (ScrollBox 권장, 단서·증언·추리 항목이 나옴. 클릭 = 슬롯에 넣기/빼기)
- * 슬롯        : Txt_DeductionSlot1~3 (고른 항목 이름), Btn_DeductionSlot1~3 (클릭 시 해당 칸 비우기)
+ * 슬롯        : Txt_DeductionSlot1~2 (고른 항목 이름), Btn_DeductionSlot1~2 (클릭 시 해당 칸 비우기)
  * 버튼        : Btn_DeductionCombine (연결하기), Btn_DeductionClear (비우기)
  * 결과        : Txt_DeductionResult (클릭한 항목 설명 / 조합 결과 독백)
  *              Txt_DeductionResultTitle (선택, 결과 제목), Scroll_DeductionResult (선택, 결과 스크롤)
  * 후보 머리말  : 분류별 머리말(증거 / 사진 / 증언 / 추리)을 코드에서 자동 생성 (글꼴·색은 Class Defaults)
+ *
+ * [태그 / 태그 검색 - 전부 선택 사항]
+ * 검색창      : Input_EntrySearch (목록 탭 공용, Panel_EntryList 위), Input_DeductionSearch (추리 탭 후보 목록 위)
+ * - 항목 태그 = Localization/NotebookTags.csv, 표시 이름 = Notebook.csv의 TAG_ 키 (현재 언어)
+ * - 검색어를 태그 표시 이름과 부분 일치로 비교 (대소문자 무시, 제목·본문은 대상 아님)
+ * - 검색어는 두 검색창이 공유하고 탭을 바꿔도 유지, 수첩을 닫으면 비움
+ * - 목표 탭은 태그가 없어 검색창을 숨기고 검색을 적용하지 않음
+ * - 항목 아래 태그를 클릭하면 그 태그 이름으로 바로 검색
  *
  * [단서·증언 탭 묶음 머리말]
  * - 항목의 GroupID(증언 = 말한 사람, 증거 = 발견 장소)별로 Panel_EntryList 안에 머리말 자동 생성
@@ -146,6 +155,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Debug", meta = (EditCondition = "bAddDebugEntries"))
 	TArray<FLCONotebookEntry> DebugEntries;
 
+	// ---------- 태그 검색 문구 (UI.csv 키) ----------
+
+	// 검색창 안내 문구 (Input_EntrySearch / Input_DeductionSearch 공용)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Search")
+	FName SearchHintTextKey = TEXT("NOTEBOOK_SEARCH_HINT");
+
+	// 검색어가 있는데 결과가 0개일 때 (목록 탭 = Txt_EmptyList, 추리 탭 = 후보 목록 안에 한 줄)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Search")
+	FName SearchNoResultTextKey = TEXT("NOTEBOOK_SEARCH_NO_RESULT");
+
+	// 검색어 없이 항목이 0개일 때 (기존 문구)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Search")
+	FName EmptyListTextKey = TEXT("NOTEBOOK_EMPTY");
+
 	// ---------- 단서·증언 탭 묶음 머리말 ----------
 
 	// GroupID별로 묶어서 머리말을 붙일 분류 (목표·사진은 묶지 않음)
@@ -170,9 +193,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
 	TArray<ELCONotebookCategory> DeductionCandidateCategories = { ELCONotebookCategory::Clue, ELCONotebookCategory::Photo, ELCONotebookCategory::Testimony, ELCONotebookCategory::Deduction };
 
-	// 한 번에 고를 수 있는 최대 개수 (슬롯 위젯 수와 맞추기)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction", meta = (ClampMin = "2", ClampMax = "3"))
-	int32 MaxDeductionSlots = 3;
+	// 한 번에 고를 수 있는 개수 (조합 규칙은 모두 재료 2개, 슬롯 위젯 Slot1~2와 맞춤)
+	static constexpr int32 MaxDeductionSlots = 2;
 
 	// 실패 독백 (UI.csv 키, 무작위 1개)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
@@ -306,16 +328,10 @@ protected:
 	TObjectPtr<UTextBlock> Txt_DeductionSlot2;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> Txt_DeductionSlot3;
-
-	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_DeductionSlot1;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_DeductionSlot2;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> Btn_DeductionSlot3;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_DeductionCombine;
@@ -333,6 +349,13 @@ protected:
 	// 추리 결과 / 설명 스크롤 (선택, 문구가 바뀌면 맨 위로 이동)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UScrollBox> Scroll_DeductionResult;
+
+	// 태그 검색창 (선택) - 목록 탭 공용 / 추리 탭
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UEditableTextBox> Input_EntrySearch;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UEditableTextBox> Input_DeductionSearch;
 
 private:
 	// 입력
@@ -382,9 +405,6 @@ private:
 	void HandleDeductionSlot2Clicked();
 
 	UFUNCTION()
-	void HandleDeductionSlot3Clicked();
-
-	UFUNCTION()
 	void HandleDeductionCombineClicked();
 
 	UFUNCTION()
@@ -393,6 +413,39 @@ private:
 	// 수첩 내용 변경 (열려 있을 때만 갱신)
 	UFUNCTION()
 	void HandleNotebookChanged();
+
+	// 태그 검색
+	UFUNCTION()
+	void HandleSearchTextChanged(const FText& NewText);
+
+	UFUNCTION()
+	void HandleEntryTagClicked(FName TagKey);
+
+	// 검색어 변경 (TagKey = 태그 클릭으로 정해진 검색어면 그 태그, 직접 입력이면 None)
+	void SetSearchQuery(const FString& NewQuery, FName TagKey, bool bRebuildList);
+	// 두 검색창 글자를 SearchQuery에 맞춤 (OnTextChanged 재진입 없이)
+	void SyncSearchInputs();
+	// 목표 탭에서는 목록 검색창 숨김
+	void UpdateSearchInputVisibility();
+	// 검색창 안내 문구 (현재 언어)
+	void ApplySearchHintText();
+	// 현재 검색어로 걸러야 하는 탭인지 (목표 탭은 태그가 없어 제외)
+	bool IsSearchAppliedToCurrentTab() const;
+	// 검색어가 비었거나, 항목 태그 표시 이름 중 하나가 검색어를 포함하면 true
+	bool PassesSearch(const FLCONotebookEntry& Entry) const;
+
+	// 항목 태그 (NotebookTags.csv) / 태그 표시 이름 (Notebook.csv, 현재 언어)
+	TArray<FName> GetEntryTagKeys(FName EntryID) const;
+	FText GetTagDisplayName(FName TagKey) const;
+	// 목록 한 줄에 태그 표시 + 클릭 연결
+	void ApplyEntryTags(ULCONotebookListItemWidget* Item, const FLCONotebookEntry& Entry);
+
+	// 쓰임이 끝난 항목인지 (NotebookTags.csv DoneWhen, 목록을 그릴 때마다 = 수첩을 열 때마다 다시 판정)
+	//   항목 ID   : 수첩에 그 항목이 있으면 회색 (HasEntry)
+	//   ACT:n     : 현재 챕터 "Chapter<k>"의 k >= n 이면 회색 (챕터 없음 = 회색 아님)
+	//   EVENT:이름 : 그 대화 EventID를 받은 적이 있으면 회색 (수첩 서브시스템 기록, 세이브됨)
+	//   빈 값 / 형식 오류 : 회색 아님 (형식 오류는 경고 로그 1회)
+	bool IsEntryDone(const FLCONotebookEntry& Entry) const;
 
 	void RebuildEntryList();
 	void SelectEntry(int32 ItemIndex);
@@ -467,10 +520,26 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> DeductionItemWidgets;
 
+	// 화면에 보이는 후보 (검색 적용 후, DeductionItemWidgets와 인덱스 동일)
 	TArray<FLCONotebookEntry> DeductionCandidates;
+
+	// 검색과 상관없는 전체 후보 (슬롯 표시 / 슬롯 정리 기준. 검색으로 가려진 항목도 슬롯에 남음)
+	TArray<FLCONotebookEntry> AllDeductionCandidates;
 
 	// 슬롯에 넣은 항목 ID (넣은 순서)
 	TArray<FName> SelectedDeductionIDs;
+
+	// 태그 검색어 (두 검색창 공유, 수첩을 닫으면 비움)
+	FString SearchQuery;
+
+	// 태그 클릭으로 검색한 경우 그 태그 키 (언어가 바뀌면 새 언어 이름으로 검색어 교체). 직접 입력하면 None
+	FName SearchTagKey;
+
+	// 코드에서 검색창 글자를 바꾸는 중 (OnTextChanged 무시)
+	bool bSyncingSearchInputs = false;
+
+	// 형식이 잘못된 DoneWhen 경고를 항목당 한 번만 출력
+	mutable TSet<FName> WarnedInvalidDoneWhenIDs;
 
 	ELCONotebookTab CurrentTab = ELCONotebookTab::Objective;
 	int32 SelectedEntryIndex = INDEX_NONE;

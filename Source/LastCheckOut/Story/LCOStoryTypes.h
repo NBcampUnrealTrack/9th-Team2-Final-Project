@@ -45,6 +45,11 @@ enum class ELCOStoryFlag : uint8
 	K11 UMETA(DisplayName = "K11 구관의 존재"),
 	K12 UMETA(DisplayName = "K12 407호의 특별 관리"),
 	K13 UMETA(DisplayName = "K13 수상한 청소 장비"),
+
+	// 1막 조합 키워드 추가 (추리)
+	K14 UMETA(DisplayName = "K14 실족사 투숙객의 사고 당일 행적"),
+	K15 UMETA(DisplayName = "K15 사고의 책임 소재"),
+	K16 UMETA(DisplayName = "K16 1981년 11월의 호텔"),
 };
 
 // 수첩 추리 탭 조합 결과

@@ -75,6 +75,35 @@ bool ULCONotebookSubsystem::RemoveEntry(FName EntryID)
 void ULCONotebookSubsystem::ClearAll()
 {
 	Entries.Empty();
+	ReceivedDialogueEvents.Empty();
+	OnNotebookChanged.Broadcast();
+}
+
+void ULCONotebookSubsystem::RecordDialogueEvent(FName EventID)
+{
+	if (EventID.IsNone() || ReceivedDialogueEvents.Contains(EventID))
+	{
+		return;
+	}
+
+	ReceivedDialogueEvents.Add(EventID);
+	UE_LOG(LogTemp, Log, TEXT("[LCONotebook] 대화 이벤트 기록: %s"), *EventID.ToString());
+
+	// 열려 있는 수첩이 있으면 회색 표시 갱신
+	OnNotebookChanged.Broadcast();
+}
+
+void ULCONotebookSubsystem::RestoreReceivedDialogueEvents(const TArray<FName>& EventIDs)
+{
+	ReceivedDialogueEvents.Reset();
+	for (const FName& EventID : EventIDs)
+	{
+		if (!EventID.IsNone())
+		{
+			ReceivedDialogueEvents.AddUnique(EventID);
+		}
+	}
+
 	OnNotebookChanged.Broadcast();
 }
 

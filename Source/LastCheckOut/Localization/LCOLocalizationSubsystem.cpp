@@ -94,6 +94,97 @@ void ULCOLocalizationSubsystem::LoadLocalizationFiles()
 	LoadDialogueCsvFiles();
 	LoadCsvFile(TEXT("Localization/Items.csv"), ItemTextRows);
 	LoadCsvFile(TEXT("Localization/Notebook.csv"), NotebookTextRows);
+	LoadNotebookTagsCsv(TEXT("Localization/NotebookTags.csv"));
+}
+
+void ULCOLocalizationSubsystem::LoadNotebookTagsCsv(const FString& RelativePath)
+{
+	NotebookTagRows.Empty();
+
+	const FString FullPath = FPaths::Combine(FPaths::ProjectDir(), RelativePath);
+	FString CsvContent;
+	if (!LoadUtf8FileToString(FullPath, CsvContent))   // BOM이 있으면 제거됨
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Failed to load CSV: %s"), *FullPath);
+		return;
+	}
+
+	FCsvParser CsvParser(CsvContent);
+	const FCsvParser::FRows& Rows = CsvParser.GetRows();
+	if (Rows.Num() <= 1)
+	{
+		return;
+	}
+
+	TMap<FString, int32> ColumnIndices;
+	for (int32 ColumnIndex = 0; ColumnIndex < Rows[0].Num(); ++ColumnIndex)
+	{
+		ColumnIndices.Add(FString(Rows[0][ColumnIndex]).TrimStartAndEnd(), ColumnIndex);
+	}
+
+	const int32* IDColumn = ColumnIndices.Find(TEXT("ID"));
+	const int32* TagsColumn = ColumnIndices.Find(TEXT("Tags"));
+	const int32* DoneWhenColumn = ColumnIndices.Find(TEXT("DoneWhen"));
+	if (!IDColumn)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] CSV has no ID column: %s"), *FullPath);
+		return;
+	}
+
+	for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		const TArray<const TCHAR*>& CsvRow = Rows[RowIndex];
+		if (!CsvRow.IsValidIndex(*IDColumn))
+		{
+			continue;
+		}
+
+		const FString IDString = FString(CsvRow[*IDColumn]).TrimStartAndEnd();
+		if (IDString.IsEmpty())
+		{
+			continue;
+		}
+
+		FLCONotebookTagRow TagRow;
+
+		if (TagsColumn && CsvRow.IsValidIndex(*TagsColumn))
+		{
+			TArray<FString> TagStrings;
+			FString(CsvRow[*TagsColumn]).ParseIntoArray(TagStrings, TEXT(";"), true);
+			for (const FString& TagString : TagStrings)
+			{
+				const FString TrimmedTag = TagString.TrimStartAndEnd();
+				if (!TrimmedTag.IsEmpty())
+				{
+					TagRow.Tags.AddUnique(FName(*TrimmedTag));
+				}
+			}
+		}
+
+		if (DoneWhenColumn && CsvRow.IsValidIndex(*DoneWhenColumn))
+		{
+			TagRow.DoneWhen = FString(CsvRow[*DoneWhenColumn]).TrimStartAndEnd();
+		}
+
+		NotebookTagRows.Add(FName(*IDString), MoveTemp(TagRow));
+	}
+}
+
+TArray<FName> ULCOLocalizationSubsystem::GetNotebookEntryTags(FName EntryID) const
+{
+	const FLCONotebookTagRow* Row = NotebookTagRows.Find(EntryID);
+	return Row ? Row->Tags : TArray<FName>();
+}
+
+FString ULCOLocalizationSubsystem::GetNotebookEntryDoneWhen(FName EntryID) const
+{
+	const FLCONotebookTagRow* Row = NotebookTagRows.Find(EntryID);
+	return Row ? Row->DoneWhen : FString();
+}
+
+FText ULCOLocalizationSubsystem::GetNotebookTagText(FName TagKey) const
+{
+	return GetNotebookText(TagKey);
 }
 
 void ULCOLocalizationSubsystem::LoadDialogueCsvFiles()

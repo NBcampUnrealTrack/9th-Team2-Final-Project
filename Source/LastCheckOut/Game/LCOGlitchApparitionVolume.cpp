@@ -29,6 +29,13 @@ ALCOGlitchApparitionVolume::ALCOGlitchApparitionVolume()
 	GlitchPostProcess->bEnabled = false;
 	GlitchPostProcess->BlendWeight = 0.f;
 	GlitchPostProcess->Priority = 10.f;     // 맵의 다른 포스트 프로세스보다 위
+
+	AppearPostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("AppearPostProcess"));
+	AppearPostProcess->SetupAttachment(TriggerBox);
+	AppearPostProcess->bUnbound = true;
+	AppearPostProcess->bEnabled = false;
+	AppearPostProcess->BlendWeight = 1.f;
+	AppearPostProcess->Priority = 11.f;
 }
 
 void ALCOGlitchApparitionVolume::BeginPlay()
@@ -45,7 +52,17 @@ void ALCOGlitchApparitionVolume::BeginPlay()
 		GlitchMID = UMaterialInstanceDynamic::Create(GlitchMaterial, this);
 		GlitchMID->SetScalarParameterValue(TEXT("GlitchStencil"), static_cast<float>(GlitchStencilValue));
 		GlitchMID->SetScalarParameterValue(TEXT("GlitchOnlyMask"), bGlitchOnlyApparition ? 1.f : 0.f);
+		SetEffectParams(0.f, 0.f, 0.f);
 		GlitchPostProcess->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, GlitchMID));
+	}
+
+	if (AppearEffectMaterial)
+	{
+		AppearMID = UMaterialInstanceDynamic::Create(AppearEffectMaterial, this);
+		AppearMID->SetScalarParameterValue(TEXT("EffectStrength"), 0.f);
+		AppearMID->SetScalarParameterValue(TEXT("ZoomStrength"), 0.f);
+		AppearMID->SetScalarParameterValue(TEXT("ScanProgress"), 1.f);   // 스캔 파동은 쓰지 않음
+		AppearPostProcess->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, AppearMID));
 	}
 
 	// 배치 실수 확인용
@@ -84,9 +101,11 @@ void ALCOGlitchApparitionVolume::ShowApparition()
 	LCOScare::SetActorsVisible(ApparitionActors, true);
 	SetActorTickEnabled(true);
 
+	StartAppearEffect();
+
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition shown (WaitUntilSeen = %s)"),
-		*GetName(), bWaitUntilSeen ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition shown (WaitUntilSeen = %s, AppearEffect = %.2f s)"),
+		*GetName(), bWaitUntilSeen ? TEXT("true") : TEXT("false"), bAppearEffectActive ? AppearEffectDuration : 0.f);
 
 	OnApparitionShown();
 }
@@ -94,6 +113,12 @@ void ALCOGlitchApparitionVolume::ShowApparition()
 void ALCOGlitchApparitionVolume::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// 나타날 때 흔들림 (글리치가 시작돼도 끝날 때까지 이어짐)
+	if (bAppearEffectActive)
+	{
+		bAppearEffectActive = UpdateAppearEffect(DeltaSeconds);
+	}
 
 	switch (Phase)
 	{
@@ -171,6 +196,9 @@ void ALCOGlitchApparitionVolume::StartGlitch()
 	FlickerElapsed = 0.f;
 	bFlickerVisible = true;
 
+	// 글리치 + 노이즈
+	SetEffectParams(0.f, 1.f, VanishNoiseStrength);
+
 	GlitchPostProcess->bEnabled = GlitchMaterial != nullptr;
 	SetGlitchWeight(GlitchFadeTime > 0.f ? 0.f : 1.f);
 	SetApparitionStencil(bGlitchOnlyApparition);
@@ -193,6 +221,7 @@ void ALCOGlitchApparitionVolume::FinishGlitch()
 
 	SetGlitchWeight(0.f);
 	GlitchPostProcess->bEnabled = false;
+	StopAppearEffect();
 	SetApparitionStencil(false);
 	LCOScare::SetActorsVisible(ApparitionActors, false);
 
@@ -228,6 +257,83 @@ bool ALCOGlitchApparitionVolume::IsAnyApparitionInView() const
 void ALCOGlitchApparitionVolume::SetGlitchWeight(float Weight)
 {
 	GlitchPostProcess->BlendWeight = Weight;
+}
+
+void ALCOGlitchApparitionVolume::SetEffectParams(float Wobble, float Glitch, float Noise)
+{
+	if (!GlitchMID)
+	{
+		return;
+	}
+
+	GlitchMID->SetScalarParameterValue(TEXT("WobbleAmount"), Wobble);
+	GlitchMID->SetScalarParameterValue(TEXT("GlitchAmount"), Glitch);
+	GlitchMID->SetScalarParameterValue(TEXT("NoiseAmount"), Noise);
+}
+
+void ALCOGlitchApparitionVolume::StartAppearEffect()
+{
+	AppearElapsed = 0.f;
+	bAppearEffectActive = AppearMID != nullptr;
+	AppearPostProcess->bEnabled = bAppearEffectActive;
+}
+
+bool ALCOGlitchApparitionVolume::UpdateAppearEffect(float DeltaSeconds)
+{
+	AppearElapsed += DeltaSeconds;
+	const float T = FMath::Clamp(AppearElapsed / AppearEffectDuration, 0.f, 1.f);
+
+	// Tab 능력과 같은 흐름: 켜짐(줌인) → 출렁임 → 꺼짐
+	constexpr float EnterEnd = 0.2f;
+	constexpr float WaveEnd = 0.6f;
+	constexpr float WaveAmplitude = 0.5f;
+
+	float Strength = AppearEffectStrength;
+	float Zoom = 1.f;
+	if (T < EnterEnd)
+	{
+		const float Alpha = T / EnterEnd;
+		Strength = AppearEffectStrength * Alpha;
+		Zoom = Alpha;
+	}
+	else if (T < WaveEnd)
+	{
+		const float WaveAlpha = (T - EnterEnd) / (WaveEnd - EnterEnd);
+		Zoom = 1.f - WaveAmplitude * FMath::Square(FMath::Sin(UE_PI * WaveAlpha));
+	}
+	else
+	{
+		const float Alpha = (T - WaveEnd) / (1.f - WaveEnd);
+		const float EaseOut = 1.f - FMath::Square(1.f - Alpha);
+		Strength = AppearEffectStrength * (1.f - EaseOut);
+		Zoom = 1.f - EaseOut;
+	}
+
+	AppearMID->SetScalarParameterValue(TEXT("EffectStrength"), Strength);
+	AppearMID->SetScalarParameterValue(TEXT("ZoomStrength"), Zoom);
+
+	if (T < 1.f)
+	{
+		return true;
+	}
+
+	StopAppearEffect();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Appear effect finished (%.2f s)"), *GetName(), AppearElapsed);
+	return false;
+}
+
+void ALCOGlitchApparitionVolume::StopAppearEffect()
+{
+	bAppearEffectActive = false;
+	AppearPostProcess->bEnabled = false;
+
+	if (AppearMID)
+	{
+		AppearMID->SetScalarParameterValue(TEXT("EffectStrength"), 0.f);
+		AppearMID->SetScalarParameterValue(TEXT("ZoomStrength"), 0.f);
+	}
 }
 
 void ALCOGlitchApparitionVolume::SetApparitionStencil(bool bEnable)
@@ -290,6 +396,7 @@ void ALCOGlitchApparitionVolume::LoadActorState_Implementation(const FLCOActorSa
 		Phase = EGlitchPhase::Done;
 		SetActorTickEnabled(false);
 		GlitchPostProcess->bEnabled = false;
+		StopAppearEffect();
 		SetApparitionStencil(false);
 		LCOScare::SetActorsVisible(ApparitionActors, false);
 	}

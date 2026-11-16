@@ -65,6 +65,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void MarkEntryAsRead(FName EntryID);
 
+	// ---------- 받은 대화 이벤트 (수첩 회색 처리 EVENT: 조건, 세이브 대상) ----------
+	// 대화의 EventID를 받으면 기록 (LCONotebookUISubsystem이 LCODialogueSubsystem::OnDialogueEvent를 받아 호출)
+	// ClearAll(새 게임 / 불러오기 직전)에서 함께 비워짐
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook|Event")
+	void RecordDialogueEvent(FName EventID);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Notebook|Event")
+	bool HasReceivedDialogueEvent(FName EventID) const { return !EventID.IsNone() && ReceivedDialogueEvents.Contains(EventID); }
+
+	// 세이브 저장 / 불러오기용
+	const TArray<FName>& GetReceivedDialogueEvents() const { return ReceivedDialogueEvents; }
+	void RestoreReceivedDialogueEvents(const TArray<FName>& EventIDs);
+
 	// ---------- 델리게이트 ----------
 
 	// 새 항목 추가 시 (획득 알림 팝업 등에 사용)
@@ -80,4 +94,8 @@ private:
 
 	UPROPERTY()
 	TArray<FLCONotebookEntry> Entries;
+
+	// 받은 대화 EventID (받은 순서, 중복 없음)
+	UPROPERTY()
+	TArray<FName> ReceivedDialogueEvents;
 };

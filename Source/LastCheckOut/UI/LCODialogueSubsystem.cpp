@@ -162,6 +162,11 @@ void ULCODialogueSubsystem::HandleDialogueNodeConfirmed(FName DialogueID, FName 
 	OnDialogueNodeConfirmed.Broadcast(DialogueID, NodeID);
 }
 
+void ULCODialogueSubsystem::HandleDialogueEvent(FName DialogueID, FName NodeID, FName EventID)
+{
+	OnDialogueEvent.Broadcast(DialogueID, NodeID, EventID);
+}
+
 void ULCODialogueSubsystem::HandleDialogueClosed(ALCONPCBase* NPC, FName DialogueID, bool bCompletedNormally, bool bCompletedFirstConversation)
 {
 	const bool bConfiscationOnly = DialogueID == FName(TEXT("__LCO_NOTEBOOK_CONFISCATED__"));
@@ -250,6 +255,7 @@ void ULCODialogueSubsystem::TryCreateDialogue(APlayerController* PlayerControlle
 				DialogueWidget->OnDialogueWidgetClosed.AddDynamic(this, &ThisClass::HandleDialogueClosed);
 				DialogueWidget->OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeEntered);
 				DialogueWidget->OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeConfirmed);
+				DialogueWidget->OnDialogueEvent.AddUniqueDynamic(this, &ThisClass::HandleDialogueEvent);
 				return;
 			}
 		}
@@ -262,6 +268,7 @@ void ULCODialogueSubsystem::TryCreateDialogue(APlayerController* PlayerControlle
 		DialogueWidget->OnDialogueWidgetClosed.AddDynamic(this, &ThisClass::HandleDialogueClosed);
 		DialogueWidget->OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeEntered);
 		DialogueWidget->OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeConfirmed);
+		DialogueWidget->OnDialogueEvent.AddUniqueDynamic(this, &ThisClass::HandleDialogueEvent);
 	}
 }
 
@@ -286,6 +293,7 @@ void ULCODialogueSubsystem::CleanupDialogue()
 	DialogueWidget->UnbindFromOptionsInput();
 	DialogueWidget->OnDialogueNodeEntered.RemoveDynamic(this, &ThisClass::HandleDialogueNodeEntered);
 	DialogueWidget->OnDialogueNodeConfirmed.RemoveDynamic(this, &ThisClass::HandleDialogueNodeConfirmed);
+	DialogueWidget->OnDialogueEvent.RemoveDynamic(this, &ThisClass::HandleDialogueEvent);
 	if (DialogueWidget->IsInViewport())
 	{
 		DialogueWidget->CloseDialogue(true);

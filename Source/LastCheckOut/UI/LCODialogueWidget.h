@@ -17,6 +17,7 @@ class ULCOPhoneOverlayWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnLCODialogueWidgetClosed, ALCONPCBase*, NPC, FName, DialogueID, bool, bCompletedNormally, bool, bCompletedFirstConversation);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueWidgetNodeEvent, FName, DialogueID, FName, NodeID);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnLCODialogueWidgetEvent, FName, DialogueID, FName, NodeID, FName, EventID);
 
 USTRUCT(BlueprintType)
 struct LASTCHECKOUT_API FLCODialogueVoiceSettings
@@ -64,6 +65,8 @@ struct FLCODialogueNode
 	bool bEndConversation = false;
 	// 이 대사가 나올 때 획득하는 증언 / 키워드 (CSV의 UnlockFlag 열, 예: T04). 비어 있으면 없음
 	FName UnlockFlag = NAME_None;
+	// Optional CSV event, dispatched once per node activation when the line is shown.
+	FName EventID = NAME_None;
 	// Optional CSV action on normal completion. Only Manager K05 is connected.
 	FName ReportKeyword = NAME_None;
 	// 선택 CSV 열. 0이면 기존 수동 진행, 양수이면 입력 없이 지정 시간 후 진행한다.
@@ -118,6 +121,10 @@ public:
 	// Player acknowledgement only: not typewriter completion, refresh, or automatic advance.
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
 	FOnLCODialogueWidgetNodeEvent OnDialogueNodeConfirmed;
+
+	// Default GIVE_ handling runs before listeners are notified.
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
+	FOnLCODialogueWidgetEvent OnDialogueEvent;
 
 protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -243,6 +250,8 @@ private:
 	bool LoadFlowForDialogueID(FName DialogueID);
 	void StartNode(FName NodeID);
 	void ShowCurrentLine();
+	// Temporary UI adapter; keep inventory delivery here so it can move to gameplay later.
+	void HandleDefaultDialogueEvent(FName EventID);
 	void AdvanceDialogue(bool bPlayerConfirmed = true);
 	bool ConfirmActiveNode();
 	void HandleAutoAdvance();
@@ -352,6 +361,7 @@ private:
 	bool bActiveDialogueIsPostT15 = false;
 	bool bActiveDialogueConfirms407 = false;
 	bool bActiveNodeConfirmed = false;
+	bool bActiveNodeEventDispatched = false;
 	// Also invalidates in-flight event callbacks when they close or replace the dialogue.
 	uint64 NodeActivationSerial = 0;
 };

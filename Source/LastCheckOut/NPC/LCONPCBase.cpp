@@ -168,6 +168,12 @@ void ALCONPCBase::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// 앉아 있으면 의자에서 몸이 틀어지지 않도록 돌지 않는다.
+	if (Posture == ENPCPosture::Sitting)
+	{
+		return;
+	}
+
 	// 수평 방향으로만 대화 상대를 바라본다.
 	FVector ToPartner = Partner->GetActorLocation() - GetActorLocation();
 	ToPartner.Z = 0.f;

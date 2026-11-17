@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Notebook/LCONotebookSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
 #include "UI/LCONotebookWidget.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -20,6 +22,13 @@ void ULCONotebookUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMapWithWorld);
 
 	BindLocalizationEvents();
+
+	// 대화 이벤트 구독 (같은 LocalPlayer의 대화 서브시스템을 먼저 초기화)
+	if (ULCODialogueSubsystem* DialogueSubsystem = Collection.InitializeDependency<ULCODialogueSubsystem>())
+	{
+		DialogueSubsystem->OnDialogueEvent.AddUniqueDynamic(this, &ThisClass::HandleDialogueEvent);
+		BoundDialogueSubsystem = DialogueSubsystem;
+	}
 
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
@@ -33,6 +42,12 @@ void ULCONotebookUISubsystem::Deinitialize()
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	UnbindLocalizationEvents();
 
+	if (ULCODialogueSubsystem* DialogueSubsystem = BoundDialogueSubsystem.Get())
+	{
+		DialogueSubsystem->OnDialogueEvent.RemoveDynamic(this, &ThisClass::HandleDialogueEvent);
+	}
+	BoundDialogueSubsystem.Reset();
+
 	CleanupNotebook();
 
 	Super::Deinitialize();
@@ -44,6 +59,16 @@ void ULCONotebookUISubsystem::PlayerControllerChanged(APlayerController* NewPlay
 
 	CleanupNotebook();
 	TryCreateNotebook(NewPlayerController);
+}
+
+void ULCONotebookUISubsystem::HandleDialogueEvent(FName DialogueID, FName NodeID, FName EventID)
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	if (ULCONotebookSubsystem* NotebookSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+	{
+		NotebookSubsystem->RecordDialogueEvent(EventID);
+	}
 }
 
 void ULCONotebookUISubsystem::HandleLanguageChanged(FName NewLanguage)

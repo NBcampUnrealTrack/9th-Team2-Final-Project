@@ -6,6 +6,7 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "Components/Button.h"
+#include "Components/EditableTextBox.h"
 #include "Components/Image.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -24,6 +25,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "Sound/SoundBase.h"
 
 namespace LCONotebookWidgetPrivate
 {
@@ -96,10 +98,6 @@ void ULCONotebookWidget::NativeOnInitialized()
 	{
 		Btn_DeductionSlot2->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionSlot2Clicked);
 	}
-	if (Btn_DeductionSlot3)
-	{
-		Btn_DeductionSlot3->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionSlot3Clicked);
-	}
 	if (Btn_DeductionCombine)
 	{
 		Btn_DeductionCombine->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionCombineClicked);
@@ -108,6 +106,18 @@ void ULCONotebookWidget::NativeOnInitialized()
 	{
 		Btn_DeductionClear->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionClearClicked);
 	}
+
+	// 태그 검색창 (선택)
+	if (Input_EntrySearch)
+	{
+		Input_EntrySearch->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleSearchTextChanged);
+	}
+	if (Input_DeductionSearch)
+	{
+		Input_DeductionSearch->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleSearchTextChanged);
+	}
+	SyncSearchInputs();
+	ApplySearchHintText();
 
 	// J 키 → 수첩 토글
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer()))
@@ -215,6 +225,10 @@ void ULCONotebookWidget::CloseNotebook()
 		UGameplayStatics::SetGamePaused(this, false);
 	}
 	SetPlayerUIMode(false);
+
+	// 다시 열면 빈 검색창으로 시작
+	SetSearchQuery(FString(), NAME_None, false);
+
 	OnNotebookClosed();
 }
 
@@ -298,6 +312,7 @@ void ULCONotebookWidget::HandleTabDeductionClicked() { SelectTab(ELCONotebookTab
 void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 {
 	CurrentTab = NewTab;
+	UpdateSearchInputVisibility();
 
 	if (CurrentTab == ELCONotebookTab::Map)
 	{
@@ -384,6 +399,12 @@ void ULCONotebookWidget::RebuildEntryList()
 		CurrentEntries = Notebook->GetEntriesByCategory(TabCategory);
 	}
 
+	// 태그 검색 (목표 탭 제외)
+	if (IsSearchAppliedToCurrentTab() && !SearchQuery.IsEmpty())
+	{
+		CurrentEntries.RemoveAll([this](const FLCONotebookEntry& Entry) { return !PassesSearch(Entry); });
+	}
+
 	// 묶음 순서대로 정렬 (목록 인덱스 = CurrentEntries 인덱스 유지)
 	if (bUseGroups)
 	{
@@ -392,6 +413,9 @@ void ULCONotebookWidget::RebuildEntryList()
 
 	if (Txt_EmptyList)
 	{
+		// 검색 결과 0개 → "일치하는 기록이 없습니다" / 기록 자체가 없음 → 기존 문구
+		const bool bSearchActive = IsSearchAppliedToCurrentTab() && !SearchQuery.TrimStartAndEnd().IsEmpty();
+		Txt_EmptyList->SetText(GetUIText(bSearchActive ? SearchNoResultTextKey : EmptyListTextKey));
 		Txt_EmptyList->SetVisibility(CurrentEntries.Num() == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
@@ -431,6 +455,11 @@ void ULCONotebookWidget::RebuildEntryList()
 
 		Item->SetItemData(i, GetEntryTitle(CurrentEntries[i]), CurrentEntries[i].bIsNew);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleEntryClicked);
+		if (TabCategory != ELCONotebookCategory::Objective)
+		{
+			ApplyEntryTags(Item, CurrentEntries[i]);
+		}
+		Item->SetDone(IsEntryDone(CurrentEntries[i]));
 		Panel_EntryList->AddChild(Item);
 		EntryItemWidgets.Add(Item);
 
@@ -995,10 +1024,270 @@ FText ULCONotebookWidget::GetEntryDescription(const FLCONotebookEntry& Entry) co
 
 void ULCONotebookWidget::RefreshLocalizedEntries()
 {
+	// 태그 클릭으로 정한 검색어는 새 언어의 태그 이름으로 바꿈 (직접 입력한 검색어는 그대로, 새 언어 태그 이름과 다시 비교)
+	if (!SearchTagKey.IsNone())
+	{
+		SearchQuery = GetTagDisplayName(SearchTagKey).ToString();
+		SyncSearchInputs();
+	}
+
+	// 검색창 안내 문구 (수첩이 닫혀 있어도 갱신. 결과 없음 문구는 목록을 다시 그릴 때 갱신)
+	ApplySearchHintText();
+
 	if (IsInViewport())
 	{
 		SelectTab(CurrentTab);
 	}
+}
+
+// ======================================================================
+// 태그 / 태그 검색
+// ======================================================================
+
+TArray<FName> ULCONotebookWidget::GetEntryTagKeys(FName EntryID) const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		return Localization->GetNotebookEntryTags(EntryID);
+	}
+	return TArray<FName>();
+}
+
+FText ULCONotebookWidget::GetTagDisplayName(FName TagKey) const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		return Localization->GetNotebookTagText(TagKey);
+	}
+	return FText::GetEmpty();
+}
+
+void ULCONotebookWidget::ApplyEntryTags(ULCONotebookListItemWidget* Item, const FLCONotebookEntry& Entry)
+{
+	if (!Item)
+	{
+		return;
+	}
+
+	TArray<FName> TagKeys;
+	TArray<FText> TagNames;
+	for (const FName TagKey : GetEntryTagKeys(Entry.EntryID))
+	{
+		const FText TagName = GetTagDisplayName(TagKey);
+		if (!TagName.IsEmpty())
+		{
+			TagKeys.Add(TagKey);
+			TagNames.Add(TagName);
+		}
+	}
+
+	Item->SetTags(TagKeys, TagNames);
+	Item->OnTagClicked.AddUniqueDynamic(this, &ThisClass::HandleEntryTagClicked);
+}
+
+bool ULCONotebookWidget::IsEntryDone(const FLCONotebookEntry& Entry) const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	if (!Localization || Entry.EntryID.IsNone())
+	{
+		return false;
+	}
+
+	const FString DoneWhen = Localization->GetNotebookEntryDoneWhen(Entry.EntryID).TrimStartAndEnd();
+	if (DoneWhen.IsEmpty())
+	{
+		return false;
+	}
+
+	auto IsDigits = [](const FString& Str)
+	{
+		if (Str.IsEmpty()) { return false; }
+		for (const TCHAR Ch : Str)
+		{
+			if (!FChar::IsDigit(Ch)) { return false; }
+		}
+		return true;
+	};
+	auto IsIdentifier = [](const FString& Str)
+	{
+		if (Str.IsEmpty()) { return false; }
+		for (const TCHAR Ch : Str)
+		{
+			if (!FChar::IsAlnum(Ch) && Ch != TEXT('_')) { return false; }
+		}
+		return true;
+	};
+	auto WarnInvalid = [this, &Entry, &DoneWhen]()
+	{
+		if (!WarnedInvalidDoneWhenIDs.Contains(Entry.EntryID))
+		{
+			WarnedInvalidDoneWhenIDs.Add(Entry.EntryID);
+			UE_LOG(LogTemp, Warning, TEXT("[LCONotebook] NotebookTags.csv DoneWhen 형식 오류: %s = \"%s\" (회색 처리 안 함)"),
+				*Entry.EntryID.ToString(), *DoneWhen);
+		}
+		return false;
+	};
+
+	const FString ActPrefix(TEXT("ACT:"));
+	const FString EventPrefix(TEXT("EVENT:"));
+
+	// ACT:n → 현재 챕터 번호가 n 이상
+	if (DoneWhen.StartsWith(ActPrefix, ESearchCase::CaseSensitive))
+	{
+		const FString ActNumber = DoneWhen.RightChop(ActPrefix.Len()).TrimStartAndEnd();
+		if (!IsDigits(ActNumber))
+		{
+			return WarnInvalid();
+		}
+
+		const ULCOStorySubsystem* Story = GameInstance->GetSubsystem<ULCOStorySubsystem>();
+		const FName CurrentChapter = Story ? Story->GetCurrentChapterID() : NAME_None;
+		if (CurrentChapter.IsNone())
+		{
+			return false;
+		}
+
+		// "Chapter" + n 형식의 챕터 ID에서 번호를 꺼내 비교 (다른 형식의 챕터 ID면 회색 아님)
+		const FString ChapterPrefix(TEXT("Chapter"));
+		const FString ChapterString = CurrentChapter.ToString();
+		const FString CurrentNumber = ChapterString.StartsWith(ChapterPrefix, ESearchCase::CaseSensitive)
+			? ChapterString.RightChop(ChapterPrefix.Len())
+			: FString();
+		if (!IsDigits(CurrentNumber))
+		{
+			return false;
+		}
+
+		return FCString::Atoi(*CurrentNumber) >= FCString::Atoi(*ActNumber);
+	}
+
+	// EVENT:이름 → 그 대화 이벤트를 받은 적이 있음
+	if (DoneWhen.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
+	{
+		const FString EventName = DoneWhen.RightChop(EventPrefix.Len()).TrimStartAndEnd();
+		if (!IsIdentifier(EventName))
+		{
+			return WarnInvalid();
+		}
+
+		const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem();
+		return Notebook && Notebook->HasReceivedDialogueEvent(FName(*EventName));
+	}
+
+	// 항목 ID → 수첩에 그 항목이 있음
+	if (!IsIdentifier(DoneWhen))
+	{
+		return WarnInvalid();
+	}
+
+	const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem();
+	return Notebook && Notebook->HasEntry(FName(*DoneWhen));
+}
+
+bool ULCONotebookWidget::PassesSearch(const FLCONotebookEntry& Entry) const
+{
+	const FString Query = SearchQuery.TrimStartAndEnd();
+	if (Query.IsEmpty())
+	{
+		return true;
+	}
+
+	for (const FName TagKey : GetEntryTagKeys(Entry.EntryID))
+	{
+		if (GetTagDisplayName(TagKey).ToString().Contains(Query, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ULCONotebookWidget::IsSearchAppliedToCurrentTab() const
+{
+	return CurrentTab != ELCONotebookTab::Objective && CurrentTab != ELCONotebookTab::Map;
+}
+
+void ULCONotebookWidget::UpdateSearchInputVisibility()
+{
+	if (Input_EntrySearch)
+	{
+		Input_EntrySearch->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+}
+
+void ULCONotebookWidget::ApplySearchHintText()
+{
+	const FText HintText = GetUIText(SearchHintTextKey);
+	if (Input_EntrySearch)
+	{
+		Input_EntrySearch->SetHintText(HintText);
+	}
+	if (Input_DeductionSearch)
+	{
+		Input_DeductionSearch->SetHintText(HintText);
+	}
+}
+
+void ULCONotebookWidget::SyncSearchInputs()
+{
+	TGuardValue<bool> Guard(bSyncingSearchInputs, true);
+	const FText QueryText = FText::FromString(SearchQuery);
+
+	if (Input_EntrySearch && !Input_EntrySearch->GetText().ToString().Equals(SearchQuery, ESearchCase::CaseSensitive))
+	{
+		Input_EntrySearch->SetText(QueryText);
+	}
+	if (Input_DeductionSearch && !Input_DeductionSearch->GetText().ToString().Equals(SearchQuery, ESearchCase::CaseSensitive))
+	{
+		Input_DeductionSearch->SetText(QueryText);
+	}
+}
+
+void ULCONotebookWidget::SetSearchQuery(const FString& NewQuery, FName TagKey, bool bRebuildList)
+{
+	SearchQuery = NewQuery;
+	SearchTagKey = TagKey;
+	SyncSearchInputs();
+
+	if (!bRebuildList || !IsInViewport())
+	{
+		return;
+	}
+
+	if (CurrentTab == ELCONotebookTab::Deduction)
+	{
+		RebuildDeductionCandidates();
+		RefreshDeductionSlots();
+	}
+	else if (IsSearchAppliedToCurrentTab())
+	{
+		RebuildEntryList();
+	}
+}
+
+void ULCONotebookWidget::HandleSearchTextChanged(const FText& NewText)
+{
+	if (bSyncingSearchInputs)
+	{
+		return;
+	}
+
+	// 직접 입력 → 태그 클릭 검색 해제
+	SetSearchQuery(NewText.ToString(), NAME_None, true);
+}
+
+void ULCONotebookWidget::HandleEntryTagClicked(FName TagKey)
+{
+	const FText TagName = GetTagDisplayName(TagKey);
+	if (TagName.IsEmpty())
+	{
+		return;
+	}
+
+	SetSearchQuery(TagName.ToString(), TagKey, true);
 }
 
 FText ULCONotebookWidget::GetDeductionHeaderText(ELCONotebookCategory Category) const
@@ -1115,6 +1404,7 @@ void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText
 void ULCONotebookWidget::RebuildDeductionCandidates()
 {
 	DeductionCandidates.Reset();
+	AllDeductionCandidates.Reset();
 	DeductionItemWidgets.Reset();
 
 	// 분류별 묶음 (머리말 표시용)
@@ -1143,15 +1433,27 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 				SortEntriesByGroup(SortedEntries);
 			}
 
+			AllDeductionCandidates.Append(SortedEntries);
+
+			// 태그 검색 (화면 목록만 거름, 슬롯은 전체 기준)
+			if (!SearchQuery.IsEmpty())
+			{
+				SortedEntries.RemoveAll([this](const FLCONotebookEntry& Entry) { return !PassesSearch(Entry); });
+			}
+			if (SortedEntries.Num() == 0)
+			{
+				continue;
+			}
+
 			Groups.Add({ Category, DeductionCandidates.Num(), SortedEntries.Num() });
 			DeductionCandidates.Append(SortedEntries);
 		}
 	}
 
-	// 수첩에서 사라진 항목은 슬롯에서도 제거 (불러오기 등)
+	// 수첩에서 사라진 항목은 슬롯에서도 제거 (불러오기 등). 검색으로 가려진 항목은 유지
 	SelectedDeductionIDs.RemoveAll([this](const FName& ID)
 	{
-		return !DeductionCandidates.ContainsByPredicate([ID](const FLCONotebookEntry& Entry) { return Entry.EntryID == ID; });
+		return !AllDeductionCandidates.ContainsByPredicate([ID](const FLCONotebookEntry& Entry) { return Entry.EntryID == ID; });
 	});
 
 	if (!Panel_DeductionCandidates)
@@ -1160,6 +1462,12 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 	}
 
 	Panel_DeductionCandidates->ClearChildren();
+
+	// 검색 결과 0개 → 후보 목록 자리에 "일치하는 기록이 없습니다" 한 줄 (검색어가 없으면 기존처럼 빈 목록)
+	if (Groups.Num() == 0 && !SearchQuery.TrimStartAndEnd().IsEmpty())
+	{
+		AddListHeader(Panel_DeductionCandidates, GetUIText(SearchNoResultTextKey));
+	}
 
 	if (!ListItemWidgetClass)
 	{
@@ -1185,6 +1493,8 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 			Item->SetItemData(i, GetEntryTitle(DeductionCandidates[i]), DeductionCandidates[i].bIsNew);
 			Item->SetSelected(SelectedDeductionIDs.Contains(DeductionCandidates[i].EntryID));
 			Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionCandidateClicked);
+			ApplyEntryTags(Item, DeductionCandidates[i]);
+			Item->SetDone(IsEntryDone(DeductionCandidates[i]));
 			Panel_DeductionCandidates->AddChild(Item);
 			DeductionItemWidgets.Add(Item);
 		}
@@ -1193,21 +1503,12 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 
 void ULCONotebookWidget::RefreshDeductionSlots()
 {
-	UTextBlock* SlotTexts[] = { Txt_DeductionSlot1, Txt_DeductionSlot2, Txt_DeductionSlot3 };
-	UButton* SlotButtons[] = { Btn_DeductionSlot1, Btn_DeductionSlot2, Btn_DeductionSlot3 };
+	UTextBlock* SlotTexts[MaxDeductionSlots] = { Txt_DeductionSlot1, Txt_DeductionSlot2 };
 
 	const FText EmptyText = GetUIText(DeductionEmptySlotTextKey);
 
-	for (int32 SlotIndex = 0; SlotIndex < UE_ARRAY_COUNT(SlotTexts); ++SlotIndex)
+	for (int32 SlotIndex = 0; SlotIndex < MaxDeductionSlots; ++SlotIndex)
 	{
-		const bool bSlotUsed = SlotIndex < MaxDeductionSlots;
-
-		// 사용하지 않는 칸 (MaxDeductionSlots = 2일 때 3번 칸)
-		if (SlotButtons[SlotIndex])
-		{
-			SlotButtons[SlotIndex]->SetVisibility(bSlotUsed ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		}
-
 		if (!SlotTexts[SlotIndex])
 		{
 			continue;
@@ -1217,7 +1518,7 @@ void ULCONotebookWidget::RefreshDeductionSlots()
 		if (SelectedDeductionIDs.IsValidIndex(SlotIndex))
 		{
 			const FName ID = SelectedDeductionIDs[SlotIndex];
-			if (const FLCONotebookEntry* Entry = DeductionCandidates.FindByPredicate([ID](const FLCONotebookEntry& E) { return E.EntryID == ID; }))
+			if (const FLCONotebookEntry* Entry = AllDeductionCandidates.FindByPredicate([ID](const FLCONotebookEntry& E) { return E.EntryID == ID; }))
 			{
 				SlotText = GetEntryTitle(*Entry);
 			}
@@ -1287,7 +1588,6 @@ void ULCONotebookWidget::RemoveDeductionSlot(int32 SlotIndex)
 
 void ULCONotebookWidget::HandleDeductionSlot1Clicked() { RemoveDeductionSlot(0); }
 void ULCONotebookWidget::HandleDeductionSlot2Clicked() { RemoveDeductionSlot(1); }
-void ULCONotebookWidget::HandleDeductionSlot3Clicked() { RemoveDeductionSlot(2); }
 
 void ULCONotebookWidget::HandleDeductionClearClicked()
 {
@@ -1331,6 +1631,19 @@ void ULCONotebookWidget::ShowDeductionHintMonologue()
 	}
 }
 
+void ULCONotebookWidget::PlayDeductionSound(const TSoftObjectPtr<USoundBase>& Sound)
+{
+	if (Sound.IsNull())
+	{
+		return;
+	}
+
+	if (USoundBase* LoadedSound = Sound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, LoadedSound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
+}
+
 void ULCONotebookWidget::HandleDeductionCombineClicked()
 {
 	const UGameInstance* GameInstance = GetGameInstance();
@@ -1368,6 +1681,9 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 			ResultTitle = FText::Format(TitleFormat, GetEntryTitle(DeductionEntry));
 		}
 		SelectedDeductionIDs.Reset();
+
+		// 새 추리 항목이 검색에 걸려 안 보이거나 스크롤이 어긋나지 않도록 검색어 비움 (목록은 아래에서 다시 그림)
+		SetSearchQuery(FString(), NAME_None, false);
 		break;
 	}
 	case ELCODeductionResult::AlreadyKnown:
@@ -1377,17 +1693,50 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 		ResultText = GetUIText(DeductionNotEnoughTextKey);
 		break;
 	default:
+	{
 		// 실패해도 선택은 유지 (하나만 바꿔서 다시 시도할 수 있게)
+		// 실패 문구는 주인공 반응이므로 독백 UI로 띄우고 결과 칸은 비움. 독백 UI를 못 쓰면 기존처럼 결과 칸에 표시
 		if (DeductionFailTextKeys.Num() > 0)
 		{
-			ResultText = GetUIText(DeductionFailTextKeys[FMath::RandRange(0, DeductionFailTextKeys.Num() - 1)]);
+			const FText FailText = GetUIText(DeductionFailTextKeys[FMath::RandRange(0, DeductionFailTextKeys.Num() - 1)]);
+			if (!ULCOMonologueSubsystem::ShowMonologue(this, FailText))
+			{
+				ResultText = FailText;
+			}
 		}
 		break;
+	}
 	}
 
 	RebuildDeductionCandidates();
 	RefreshDeductionSlots();
 	SetDeductionResultText(ResultText, ResultTitle);
+
+	// 효과음 + 성공 독백 (성공 시 결과 칸 표시는 위에서 그대로 유지)
+	if (Result == ELCODeductionResult::Success)
+	{
+		PlayDeductionSound(DeductionSuccessSound);
+		const int32 NumKeys = DeductionSuccessMonologueKeys.Num();
+		if (NumKeys > 0)
+		{
+			// 직전 문구는 빼고 고름 (같은 문장 반복 방지 쿨다운에 걸려 독백이 생략되는 것 방지). 1개뿐이면 그대로
+			int32 PickIndex = FMath::RandRange(0, NumKeys - 1);
+			if (NumKeys > 1 && LastSuccessMonologueIndex >= 0 && LastSuccessMonologueIndex < NumKeys)
+			{
+				PickIndex = FMath::RandRange(0, NumKeys - 2);
+				if (PickIndex >= LastSuccessMonologueIndex)
+				{
+					++PickIndex;
+				}
+			}
+			LastSuccessMonologueIndex = PickIndex;
+			ULCOMonologueSubsystem::ShowMonologueByKey(this, DeductionSuccessMonologueKeys[PickIndex]);
+		}
+	}
+	else if (Result == ELCODeductionResult::NoMatch)
+	{
+		PlayDeductionSound(DeductionFailSound);
+	}
 
 	// 새 추리 항목이 보이도록 후보 목록 스크롤
 	if (!NewDeductionID.IsNone())

@@ -137,7 +137,7 @@ void ULCOStorySubsystem::BuildUnlockRules()
 	AddUnlockRule(F::T04, { TEXT("E01") }, {});
 	AddUnlockRule(F::T05, { TEXT("E02") }, {});
 	AddUnlockRule(F::T06, { TEXT("E01") }, {});
-	AddUnlockRule(F::T07, { TEXT("E06") }, {});
+	AddUnlockRule(F::T07, { TEXT("E01") }, {});
 	AddUnlockRule(F::T08, {}, { F::T01 });
 	AddUnlockRule(F::T09, {}, { F::K02 });
 	AddUnlockRule(F::T10, { TEXT("E03") }, {});
@@ -146,14 +146,17 @@ void ULCOStorySubsystem::BuildUnlockRules()
 	// 1막 조합 키워드 (수첩 추리로 해금)
 	// [407호]
 	AddUnlockRule(F::K01, { TEXT("E04"), TEXT("E08") }, {});
-	AddUnlockRule(F::K02, { TEXT("E04"), TEXT("E05"), TEXT("E06") }, {});
-	AddUnlockRule(F::K05, {}, { F::T09, F::T02, F::T11 });                 // → 지배인에게 제시하면 1막 클리어
+	AddUnlockRule(F::K16, { TEXT("E05"), TEXT("E06") }, {});
+	AddUnlockRule(F::K02, { TEXT("E04") }, { F::K16 });
+	AddUnlockRule(F::K05, {}, { F::T02, F::T11 });                 // → 지배인에게 제시하면 1막 클리어
 
 	// [실족사]
 	AddUnlockRule(F::K08, { TEXT("E01"), TEXT("E02") }, {});
-	AddUnlockRule(F::K04, {}, { F::K08, F::T04, F::T06 });
+	AddUnlockRule(F::K14, {}, { F::T04, F::T06 });
+	AddUnlockRule(F::K04, {}, { F::K08, F::K14 });
 	AddUnlockRule(F::K06, { TEXT("E09") }, { F::T05 });
-	AddUnlockRule(F::K07, { TEXT("E10") }, { F::K04, F::K06 });          // → 지배인에게 보고하면 END 3
+	AddUnlockRule(F::K15, {}, { F::K04, F::K06 });
+	AddUnlockRule(F::K07, { TEXT("E10") }, { F::K15 });          // → 지배인에게 보고하면 END 3
 
 	// [심리]
 	AddUnlockRule(F::K03, { TEXT("E03"), TEXT("E07") }, {});               // 있으면 END 3 보고 시 주인공이 멈춤

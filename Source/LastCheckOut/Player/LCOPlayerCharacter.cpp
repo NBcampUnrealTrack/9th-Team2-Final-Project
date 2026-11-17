@@ -896,10 +896,6 @@ void ALCOPlayerCharacter::EndContainerLooting()
 
 void ALCOPlayerCharacter::UpdateContainerFocus(float DeltaSeconds)
 {
-	// 1인칭 몸 따라가기 진행도 (루팅 중 1 / 아니면 0, 3인칭에서는 쓰지 않음)
-	const bool bFollowBody = bLootingContainer && ViewMode == ELCOViewMode::FirstPerson;
-	LootBodyAlpha = FMath::FInterpTo(LootBodyAlpha, bFollowBody ? 1.f : 0.f, DeltaSeconds, LootBodyBlendSpeed);
-
 	// 내가 연 수납장이 열려 있을 때만 시점 돌리기
 	const ALCOContainer* Container = OpenedContainer.Get();
 	if (!bFocusOnOpenContainer || !Controller || !Container || !Container->IsOpen())
@@ -975,6 +971,10 @@ void ALCOPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHe
 
 void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 {
+	// 1인칭 몸 따라가기 진행도 (웅크림 / 수납장 루팅 중 1, 아니면 0. 3인칭에서는 쓰지 않음)
+	const bool bFollowBody = ViewMode == ELCOViewMode::FirstPerson && (bLootingContainer || (bFollowBodyWhileCrouched && bIsCrouched));
+	BodyFollowAlpha = FMath::FInterpTo(BodyFollowAlpha, bFollowBody ? 1.f : 0.f, DeltaSeconds, BodyFollowBlendSpeed);
+
 	float TargetHeight = bIsCrouched ? CrouchedCameraPivotHeight : CameraPivotHeight;
 
 	// 1인칭: 애니메이션 머리 뼈 높이를 따라감 (앉아도 눈이 실제 머리에 있어서 손 / 다리가 코앞에 오지 않음)
@@ -994,13 +994,13 @@ void ALCOPlayerCharacter::ApplyCameraHeight()
 	const bool bIsFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
 	FVector CameraLocation(bIsFirstPerson ? FirstPersonCameraForwardOffset : 0.f, 0.f, CurrentCameraHeight);
 
-	// 1인칭 수납장 루팅 중: 몸을 숙이는 동작을 따라 눈을 실제 머리의 앞뒤 / 좌우 위치로 옮김
-	// (안 옮기면 카메라가 숙인 머리 뒤에 남아서 내 어깨 / 목 안쪽이 보임)
-	if (bIsFirstPerson && LootBodyAlpha > KINDA_SMALL_NUMBER && GetMesh()->DoesSocketExist(FirstPersonHeadBone))
+	// 1인칭 몸 따라가기 (웅크림 / 수납장 루팅 중): 몸을 숙이는 동작을 따라 눈을 실제 머리의 앞뒤 / 좌우 위치로 옮김
+	// (안 옮기면 카메라가 숙인 머리 뒤에 남아서 내 어깨 / 몸 안쪽이 보임)
+	if (bIsFirstPerson && BodyFollowAlpha > KINDA_SMALL_NUMBER && GetMesh()->DoesSocketExist(FirstPersonHeadBone))
 	{
 		const FVector HeadLocal = GetActorTransform().InverseTransformPosition(GetMesh()->GetSocketLocation(FirstPersonHeadBone));
 		const FVector HeadCameraLocation(HeadLocal.X + FirstPersonCameraForwardOffset, HeadLocal.Y, CurrentCameraHeight);
-		CameraLocation = FMath::Lerp(CameraLocation, HeadCameraLocation, LootBodyAlpha);
+		CameraLocation = FMath::Lerp(CameraLocation, HeadCameraLocation, BodyFollowAlpha);
 	}
 
 	SpringArm->SetRelativeLocation(CameraLocation);

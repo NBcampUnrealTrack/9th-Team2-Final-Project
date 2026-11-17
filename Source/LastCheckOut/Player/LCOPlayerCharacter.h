@@ -160,9 +160,9 @@ public:
    	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
 
 	// 1인칭 메시 보정 릭(CtrlRig_FPWarp) 강도 0 ~ 1 (ABP_FP_Copy의 Control Rig 노드 Alpha에 연결)
-	// 수납장 루팅 중에는 0 → 1인칭 메시가 3인칭 메시 자세를 그대로 따라감 (몸을 숙여도 목이 늘어나지 않음)
+	// 웅크렸을 때 / 수납장 루팅 중에는 0 → 1인칭 메시가 3인칭 메시 자세를 그대로 따라감 (몸이 위로 늘어나지 않음)
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
-	float GetFirstPersonWarpAlpha() const { return 1.f - LootBodyAlpha; }
+	float GetFirstPersonWarpAlpha() const { return 1.f - BodyFollowAlpha; }
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Hiding")
 	ULCOHidingComponent* GetHiding() const { return HidingComponent; }
@@ -593,11 +593,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
 	float ContainerFocusTurnSpeed = 5.f;
 
-	// 루팅 중 1인칭 몸 따라가기가 켜지고 꺼지는 속도
-	// (1인칭 보정 릭을 끄고, 카메라를 숙인 머리 위치로 옮기는 정도)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction", meta = (ClampMin = "0"))
-	float LootBodyBlendSpeed = 6.f;
-	
 	// 마우스 감도 배율
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Look", meta = (ClampMin = "0.1", ClampMax = "5.0"))
 	float LookSensitivity = 1.f;
@@ -687,7 +682,16 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
 	float FirstPersonEyeOffset = 8.f;
-	
+
+	// 1인칭 몸 따라가기: 웅크렸을 때도 보정 릭을 끄고 카메라를 실제 머리의 앞뒤 / 좌우 위치로 옮김 (수납장 루팅 중에는 항상)
+	// (보정 릭이 머리를 서 있을 때 눈높이에 붙잡아서, 앉으면 몸이 위로 늘어나고 카메라가 몸 안쪽에 들어가는 문제 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
+	bool bFollowBodyWhileCrouched = true;
+
+	// 몸 따라가기가 켜지고 꺼지는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float BodyFollowBlendSpeed = 6.f;
+
 	// ---------- 헤드밥 (1인칭) ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob")
@@ -851,8 +855,8 @@ private:
 	bool bCrouchedForContainer = false;
 	// 여는 동작이 있는 수납장을 루팅 중인지 (열 때 true, 닫는 동작까지 끝나면 false)
 	bool bLootingContainer = false;
-	// 루팅 중 1인칭 몸 따라가기 진행도 0 ~ 1
-	float LootBodyAlpha = 0.f;
+	// 1인칭 몸 따라가기 진행도 0 ~ 1 (웅크림 / 수납장 루팅 중 1)
+	float BodyFollowAlpha = 0.f;
 	// 지금 1인칭 팔을 숨긴 상태인지 (바뀔 때만 숨김 / 보임 처리)
 	bool bFirstPersonArmsHidden = false;
 	

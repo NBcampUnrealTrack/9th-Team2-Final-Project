@@ -11,6 +11,16 @@ struct FLCOLocalizedTextRow
 	TMap<FName, FString> TextByLanguage;
 };
 
+// NotebookTags.csv 한 줄 (ID, Tags, DoneWhen)
+struct FLCONotebookTagRow
+{
+	// TAG_ 키 목록 (표시 이름은 Notebook.csv의 같은 키)
+	TArray<FName> Tags;
+
+	// 회색 처리 조건 원문 (예: "K15", "ACT:2", "EVENT:DONE_K07", 빈 값)
+	FString DoneWhen;
+};
+
 UCLASS()
 class LASTCHECKOUT_API ULCOLocalizationSubsystem : public UGameInstanceSubsystem
 {
@@ -39,6 +49,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetNotebookEntryDescription(FName EntryID, const FText& Fallback) const;
 
+	// NotebookTags.csv: 항목의 태그 키 목록 (CSV에 없는 ID면 빈 배열)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Localization|Notebook")
+	TArray<FName> GetNotebookEntryTags(FName EntryID) const;
+
+	// NotebookTags.csv: 항목의 DoneWhen 원문 (CSV에 없거나 비어 있으면 빈 문자열)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Localization|Notebook")
+	FString GetNotebookEntryDoneWhen(FName EntryID) const;
+
+	// 태그 표시 이름 (Notebook.csv에서 TAG_ 키를 현재 언어로 조회, 없으면 빈 텍스트)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Localization|Notebook")
+	FText GetNotebookTagText(FName TagKey) const;
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	void SetLanguage(FName LanguageCode);
 
@@ -62,6 +84,7 @@ private:
 
 	void LoadLocalizationFiles();
 	void LoadDialogueCsvFiles();
+	void LoadNotebookTagsCsv(const FString& RelativePath);
 	void LoadCsvFile(const FString& RelativePath, TMap<FName, FLCOLocalizedTextRow>& OutRows);
 	void LoadCsvFileByFullPath(const FString& FullPath, TMap<FName, FLCOLocalizedTextRow>& OutRows, TMap<FName, FString>* LoadedKeySources = nullptr);
 	FText GetLocalizedText(const TMap<FName, FLCOLocalizedTextRow>& Rows, FName Key) const;
@@ -76,4 +99,5 @@ private:
 	TMap<FName, FLCOLocalizedTextRow> DialogueTextRows;
 	TMap<FName, FLCOLocalizedTextRow> ItemTextRows;
 	TMap<FName, FLCOLocalizedTextRow> NotebookTextRows;
+	TMap<FName, FLCONotebookTagRow> NotebookTagRows;
 };

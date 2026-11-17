@@ -4,6 +4,11 @@
 #include "Interaction/LCOContainer.h"
 #include "LCODrawerContainer.generated.h"
 
+class ALCODrawerContainer;
+
+// 플레이어가 서랍을 열었을 때 (퍼즐 / 코드에서 OpenDrawer()를 직접 부르거나 세이브 복원 때는 호출되지 않음)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDrawerOpenedSignature, ALCODrawerContainer*, Drawer, AActor*, Interactor);
+
 // 2단계 창고 (서랍을 열고 → 안의 물건(서류철 등)을 조사해야 창고 UI가 열림)
 // - 물건 컴포넌트: LCOInteract의 InputID = ContentsInputID (기본 "Contents"). 서랍이 열려 있을 때만 상호작용 가능 → 창고 UI 열기(OnContainerOpened)
 // - 그 외 LCOInteract 컴포넌트(서랍 손잡이 / 앞판 등, InputID 비워도 됨): 서랍 열기 / 닫기
@@ -48,6 +53,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Container|Drawer")
 	bool IsDrawerOpen() const { return bDrawerOpen; }
 
+	// 플레이어가 서랍을 열 때마다 호출 (관리인 의심도, 소음, 퀘스트 갱신 등 외부 바인딩용)
+	UPROPERTY(BlueprintAssignable, Category = "Container|Drawer")
+	FOnDrawerOpenedSignature OnDrawerOpenedDelegate;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -91,7 +100,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer")
 	FText ContentsPrompt;
 
+	// 플레이어가 서랍을 열 때마다 올릴 관리인 의심도 (플레이어의 SuspicionComponent, 최대 100). 0이면 올리지 않음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Suspicion", meta = (ClampMin = "0.0"))
+	float SuspicionOnOpen = 10.f;
+
 private:
+	// 플레이어가 서랍을 열었을 때 처리 (의심도 증가 + OnDrawerOpenedDelegate)
+	void HandleDrawerOpenedByInteractor(AActor* Interactor);
+
 	bool IsContentsComponent(const ULCOInteractComponent* Component) const;
 
 	// HandleInteraction 처리 중인 컴포넌트가 물건인지 (HandleUnlockedInteraction에는 컴포넌트가 넘어오지 않으므로 기록)

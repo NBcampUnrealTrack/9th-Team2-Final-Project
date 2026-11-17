@@ -1,5 +1,6 @@
 #include "Interaction/LCODrawerContainer.h"
 #include "Interaction/LCOInteractComponent.h"
+#include "AI/SuspicionComponent.h"
 
 ALCODrawerContainer::ALCODrawerContainer()
 {
@@ -50,7 +51,27 @@ void ALCODrawerContainer::HandleUnlockedInteraction(AActor* Interactor)
 	else
 	{
 		OpenDrawer();
+
+		// 잠겨 있는 등으로 열리지 않았으면 무시
+		if (bDrawerOpen)
+		{
+			HandleDrawerOpenedByInteractor(Interactor);
+		}
 	}
+}
+
+void ALCODrawerContainer::HandleDrawerOpenedByInteractor(AActor* Interactor)
+{
+	if (SuspicionOnOpen > 0.f && IsValid(Interactor))
+	{
+		if (USuspicionComponent* Suspicion = Interactor->FindComponentByClass<USuspicionComponent>())
+		{
+			Suspicion->AddSuspicion(SuspicionOnOpen);
+			UE_LOG(LogTemp, Log, TEXT("[LCODrawerContainer] %s: Suspicion +%.1f (now %.1f)"), *GetName(), SuspicionOnOpen, Suspicion->GetSuspicion());
+		}
+	}
+
+	OnDrawerOpenedDelegate.Broadcast(this, Interactor);
 }
 
 bool ALCODrawerContainer::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const

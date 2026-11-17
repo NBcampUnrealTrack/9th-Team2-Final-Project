@@ -17,6 +17,7 @@ class UCanvasPanel;
 class USizeBox;
 class ULCONotebookListItemWidget;
 class ULCONotebookSubsystem;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class ELCONotebookTab : uint8
@@ -196,7 +197,7 @@ protected:
 	// 한 번에 고를 수 있는 개수 (조합 규칙은 모두 재료 2개, 슬롯 위젯 Slot1~2와 맞춤)
 	static constexpr int32 MaxDeductionSlots = 2;
 
-	// 실패 독백 (UI.csv 키, 무작위 1개)
+	// 실패 독백 (UI.csv 키, 무작위 1개). 독백 UI로 표시 (독백 UI를 못 쓰면 결과 칸에 표시)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
 	TArray<FName> DeductionFailTextKeys = { TEXT("NOTEBOOK_DEDUCTION_FAIL_01"), TEXT("NOTEBOOK_DEDUCTION_FAIL_02"), TEXT("NOTEBOOK_DEDUCTION_FAIL_03") };
 
@@ -213,6 +214,18 @@ protected:
 	// 조합 성공 시 결과 제목 (UI.csv 키, {0} = 새 추리 제목. 키가 없으면 "새로운 추리 — {0}")
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
 	FName DeductionSuccessTitleTextKey = TEXT("NOTEBOOK_DEDUCTION_SUCCESS_TITLE");
+
+	// 조합 성공 시 독백 UI로 띄우는 주인공 대사 (UI.csv 키, 무작위 1개). 결과 칸 표시와 별개
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
+	TArray<FName> DeductionSuccessMonologueKeys = { TEXT("NOTEBOOK_DEDUCTION_SUCCESS_01"), TEXT("NOTEBOOK_DEDUCTION_SUCCESS_02"), TEXT("NOTEBOOK_DEDUCTION_SUCCESS_03") };
+
+	// 조합 결과 효과음 (Success = 성공음, NoMatch = 실패음, 이미 앎 / 항목 부족은 소리 없음)
+	// 수첩이 열리면 게임이 일시정지되므로 UI 사운드로 재생
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction|Sound")
+	TSoftObjectPtr<USoundBase> DeductionSuccessSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/SFX/Deduction/SFX_Deduction_Success.SFX_Deduction_Success")));
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction|Sound")
+	TSoftObjectPtr<USoundBase> DeductionFailSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/SFX/Deduction/SFX_Deduction_Fail.SFX_Deduction_Fail")));
 
 	// 수첩 / 추리 탭을 열었을 때 지금 조합 가능한 추리가 있으면 독백 UI로 띄우는 문구 (UI.csv 키, 없으면 기본 문구)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
@@ -490,6 +503,12 @@ private:
 	void ShowDeductionHintOrClear();
 	// 조합 가능한 추리가 있으면 독백 UI로 힌트 표시
 	void ShowDeductionHintMonologue();
+
+	// 추리 결과 효과음 재생 (bIsUISound = true, 일시정지 중에도 들림)
+	void PlayDeductionSound(const TSoftObjectPtr<USoundBase>& Sound);
+
+	// 직전에 띄운 성공 독백 인덱스 (다음 성공 때 제외)
+	int32 LastSuccessMonologueIndex = INDEX_NONE;
 
 	void UpdatePageTitle();
 	void SetPlayerUIMode(bool bEnable);

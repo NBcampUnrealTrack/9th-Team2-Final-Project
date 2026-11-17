@@ -3,19 +3,26 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/PanelWidget.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+#include "Inventory/InventoryComponent.h"
+#include "Item/ItemData.h"
+#include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
-#include "TimerManager.h"
+#include "Sound/SoundBase.h"
 #include "UI/LCONotificationPopupWidget.h"
 #include "UObject/UObjectGlobals.h"
 
 ULCONotificationSubsystem::ULCONotificationSubsystem()
 {
 	NotificationPopupWidgetClass = TSoftClassPtr<ULCONotificationPopupWidget>(
-		FSoftObjectPath(TEXT("/Game/HJ/UI_Test/Widget_Test/WBP_NotificationPopup.WBP_NotificationPopup_C")));
+		FSoftObjectPath(TEXT("/Game/UI/HUD/WBP_NotificationPopup.WBP_NotificationPopup_C")));
 }
 
 void ULCONotificationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -78,19 +85,14 @@ bool ULCONotificationSubsystem::ShowNotification(FName NotificationId, float Dis
 		return false;
 	}
 
-	ActiveNotifications.Insert(FLCONotificationEntry(), 0);
-	FLCONotificationEntry& Entry = ActiveNotifications[0];
-	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget(DisplayTime, Entry.TimerHandle);
+	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget();
 	if (!NotificationWidget)
 	{
-		ActiveNotifications.RemoveAt(0, 1, EAllowShrinking::No);
 		return false;
 	}
 
 	NotificationWidget->SetNotificationId(NotificationId);
-	Entry.NotificationId = NotificationId;
-	Entry.Widget = NotificationWidget;
-	RefreshNotificationOpacities();
+	StartNotification(NotificationWidget, NotificationId, DisplayTime);
 	return true;
 }
 
@@ -108,25 +110,81 @@ bool ULCONotificationSubsystem::ShowItemAcquiredNotification(FName ItemID, float
 		return false;
 	}
 
-	ActiveNotifications.Insert(FLCONotificationEntry(), 0);
-	FLCONotificationEntry& Entry = ActiveNotifications[0];
-	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget(DisplayTime, Entry.TimerHandle);
+	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget();
 	if (!NotificationWidget)
 	{
-		ActiveNotifications.RemoveAt(0, 1, EAllowShrinking::No);
 		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] ShowItemAcquiredNotification failed to create popup. ItemID=%s"),
 			*ItemID.ToString());
 		return false;
 	}
 
-	NotificationWidget->SetItemAcquiredNotification(ItemID);
-	Entry.NotificationId = ItemID;
-	Entry.Widget = NotificationWidget;
-	RefreshNotificationOpacities();
-	UE_LOG(LogTemp, Log, TEXT("[LCONotification] ShowItemAcquiredNotification succeeded. ItemID=%s Widget=%s"),
+	UTexture2D* Icon = ResolveItemIcon(ItemID);
+	NotificationWidget->SetItemAcquiredNotification(ItemID, Icon);
+	StartNotification(NotificationWidget, ItemID, DisplayTime);
+	PlayItemAcquiredSound();
+
+	UE_LOG(LogTemp, Log, TEXT("[LCONotification] ShowItemAcquiredNotification succeeded. ItemID=%s Icon=%s Widget=%s"),
 		*ItemID.ToString(),
+		*GetNameSafe(Icon),
 		*GetNameSafe(NotificationWidget));
 	return true;
+}
+
+void ULCONotificationSubsystem::StartNotification(ULCONotificationPopupWidget* NotificationWidget, FName EntryId, float DisplayTime)
+{
+	FLCONotificationEntry Entry;
+	Entry.NotificationId = EntryId;
+	Entry.Widget = NotificationWidget;
+	ActiveNotifications.Insert(Entry, 0);
+
+	// 수명은 위젯이 직접 진행 (등장 → DisplayTime 유지 → 퇴장). 끝나면 제거
+	NotificationWidget->OnFinished.BindUObject(this, &ThisClass::RemoveNotification);
+	NotificationWidget->StartLifetime(DisplayTime);
+	RefreshNotificationOpacities();
+}
+
+const ULCONotificationPopupWidget* ULCONotificationSubsystem::GetPopupDefaults() const
+{
+	const UClass* LoadedClass = NotificationPopupWidgetClass.Get();
+	return LoadedClass ? GetDefault<ULCONotificationPopupWidget>(LoadedClass) : nullptr;
+}
+
+UTexture2D* ULCONotificationSubsystem::ResolveItemIcon(FName ItemID) const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const APlayerController* PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(GetWorld()) : nullptr;
+	const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	return ItemData ? ItemData->Icon.Get() : nullptr;
+}
+
+void ULCONotificationSubsystem::PlayItemAcquiredSound()
+{
+	const ULCONotificationPopupWidget* PopupDefaults = GetPopupDefaults();
+	if (!PopupDefaults || PopupDefaults->GetItemAcquiredSound().IsNull())
+	{
+		return;
+	}
+
+	// 짧은 간격 안의 연속 획득은 소리 한 번만
+	const double Now = FPlatformTime::Seconds();
+	if (LastItemAcquiredSoundTime >= 0.0 && Now - LastItemAcquiredSoundTime < PopupDefaults->GetItemAcquiredSoundMinInterval())
+	{
+		return;
+	}
+
+	USoundBase* Sound = PopupDefaults->GetItemAcquiredSound().LoadSynchronous();
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	APlayerController* PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(GetWorld()) : nullptr;
+	if (!Sound || !PlayerController)
+	{
+		return;
+	}
+
+	LastItemAcquiredSoundTime = Now;
+	// bIsUISound = true : 수첩 등으로 일시정지된 상태에서도 재생
+	UGameplayStatics::PlaySound2D(PlayerController, Sound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
 }
 
 void ULCONotificationSubsystem::HandleLanguageChanged(FName /*NewLanguage*/)
@@ -230,14 +288,12 @@ bool ULCONotificationSubsystem::TryResolveNotificationContainer(APlayerControlle
 	return false;
 }
 
-ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget(float DisplayTime, FTimerHandle& OutTimerHandle)
+ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget()
 {
 	UWorld* World = GetWorld();
-	if (!World || DisplayTime <= 0.0f)
+	if (!World)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] CreateNotificationWidget failed: invalid world or DisplayTime. World=%s DisplayTime=%.2f"),
-			*GetNameSafe(World),
-			DisplayTime);
+		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] CreateNotificationWidget failed: invalid world"));
 		return nullptr;
 	}
 
@@ -279,34 +335,35 @@ ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget
 	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Notification popup widget created. Widget=%s"),
 		*GetNameSafe(NotificationWidget));
 
-	NotificationContainer->InsertChildAt(0, NotificationWidget);
-	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Notification popup inserted into container. Widget=%s Container=%s Children=%d"),
+	// 새 줄을 맨 아래(AddChild) 또는 맨 위(InsertChildAt 0)에 추가
+	const ULCONotificationPopupWidget* PopupDefaults = GetDefault<ULCONotificationPopupWidget>(LoadedWidgetClass);
+	const bool bNewestAtBottom = PopupDefaults && PopupDefaults->IsNewestAtBottom();
+	UPanelSlot* NewSlot = bNewestAtBottom
+		? NotificationContainer->AddChild(NotificationWidget)
+		: NotificationContainer->InsertChildAt(0, NotificationWidget);
+
+	// 컨테이너가 VerticalBox면 줄마다 왼쪽 정렬 (배경 띠 길이가 이름 길이를 따라가도록)
+	if (UVerticalBoxSlot* VerticalSlot = Cast<UVerticalBoxSlot>(NewSlot))
+	{
+		VerticalSlot->SetHorizontalAlignment(HAlign_Left);
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Notification popup added to container. Widget=%s Container=%s Children=%d NewestAtBottom=%s"),
 		*GetNameSafe(NotificationWidget),
 		*GetNameSafe(NotificationContainer),
-		NotificationContainer->GetChildrenCount());
-	World->GetTimerManager().SetTimer(
-		OutTimerHandle,
-		FTimerDelegate::CreateUObject(this, &ThisClass::RemoveNotification, NotificationWidget),
-		DisplayTime,
-		false);
+		NotificationContainer->GetChildrenCount(),
+		bNewestAtBottom ? TEXT("true") : TEXT("false"));
 
 	return NotificationWidget;
 }
 
 void ULCONotificationSubsystem::CleanupNotifications()
 {
-	if (UWorld* World = GetWorld())
-	{
-		for (FLCONotificationEntry& Entry : ActiveNotifications)
-		{
-			World->GetTimerManager().ClearTimer(Entry.TimerHandle);
-		}
-	}
-
 	for (FLCONotificationEntry& Entry : ActiveNotifications)
 	{
 		if (Entry.Widget)
 		{
+			Entry.Widget->OnFinished.Unbind();
 			Entry.Widget->RemoveFromParent();
 		}
 	}
@@ -321,16 +378,13 @@ void ULCONotificationSubsystem::RemoveNotification(ULCONotificationPopupWidget* 
 		return;
 	}
 
+	NotificationWidget->OnFinished.Unbind();
+
 	for (int32 Index = ActiveNotifications.Num() - 1; Index >= 0; --Index)
 	{
 		FLCONotificationEntry& Entry = ActiveNotifications[Index];
 		if (Entry.Widget == NotificationWidget)
 		{
-			if (UWorld* World = GetWorld())
-			{
-				World->GetTimerManager().ClearTimer(Entry.TimerHandle);
-			}
-
 			NotificationWidget->RemoveFromParent();
 			ActiveNotifications.RemoveAt(Index);
 			RefreshNotificationOpacities();
@@ -367,12 +421,13 @@ void ULCONotificationSubsystem::RefreshNotificationOpacities()
 		}
 	}
 
+	// ActiveNotifications는 항상 0번이 최신 → 화면에서 위/아래 어느 쪽에 쌓이든 오래된 줄일수록 흐려짐
 	for (int32 Index = 0; Index < ActiveNotifications.Num(); ++Index)
 	{
 		if (ULCONotificationPopupWidget* NotificationWidget = ActiveNotifications[Index].Widget)
 		{
 			const float Opacity = FMath::Max(MinimumOpacity, 1.0f - (OpacityStep * Index));
-			NotificationWidget->SetRenderOpacity(Opacity);
+			NotificationWidget->SetStackOpacity(Opacity);
 		}
 	}
 }

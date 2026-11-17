@@ -25,6 +25,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "Sound/SoundBase.h"
 
 namespace LCONotebookWidgetPrivate
 {
@@ -1630,6 +1631,19 @@ void ULCONotebookWidget::ShowDeductionHintMonologue()
 	}
 }
 
+void ULCONotebookWidget::PlayDeductionSound(const TSoftObjectPtr<USoundBase>& Sound)
+{
+	if (Sound.IsNull())
+	{
+		return;
+	}
+
+	if (USoundBase* LoadedSound = Sound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, LoadedSound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
+}
+
 void ULCONotebookWidget::HandleDeductionCombineClicked()
 {
 	const UGameInstance* GameInstance = GetGameInstance();
@@ -1679,17 +1693,50 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 		ResultText = GetUIText(DeductionNotEnoughTextKey);
 		break;
 	default:
+	{
 		// 실패해도 선택은 유지 (하나만 바꿔서 다시 시도할 수 있게)
+		// 실패 문구는 주인공 반응이므로 독백 UI로 띄우고 결과 칸은 비움. 독백 UI를 못 쓰면 기존처럼 결과 칸에 표시
 		if (DeductionFailTextKeys.Num() > 0)
 		{
-			ResultText = GetUIText(DeductionFailTextKeys[FMath::RandRange(0, DeductionFailTextKeys.Num() - 1)]);
+			const FText FailText = GetUIText(DeductionFailTextKeys[FMath::RandRange(0, DeductionFailTextKeys.Num() - 1)]);
+			if (!ULCOMonologueSubsystem::ShowMonologue(this, FailText))
+			{
+				ResultText = FailText;
+			}
 		}
 		break;
+	}
 	}
 
 	RebuildDeductionCandidates();
 	RefreshDeductionSlots();
 	SetDeductionResultText(ResultText, ResultTitle);
+
+	// 효과음 + 성공 독백 (성공 시 결과 칸 표시는 위에서 그대로 유지)
+	if (Result == ELCODeductionResult::Success)
+	{
+		PlayDeductionSound(DeductionSuccessSound);
+		const int32 NumKeys = DeductionSuccessMonologueKeys.Num();
+		if (NumKeys > 0)
+		{
+			// 직전 문구는 빼고 고름 (같은 문장 반복 방지 쿨다운에 걸려 독백이 생략되는 것 방지). 1개뿐이면 그대로
+			int32 PickIndex = FMath::RandRange(0, NumKeys - 1);
+			if (NumKeys > 1 && LastSuccessMonologueIndex >= 0 && LastSuccessMonologueIndex < NumKeys)
+			{
+				PickIndex = FMath::RandRange(0, NumKeys - 2);
+				if (PickIndex >= LastSuccessMonologueIndex)
+				{
+					++PickIndex;
+				}
+			}
+			LastSuccessMonologueIndex = PickIndex;
+			ULCOMonologueSubsystem::ShowMonologueByKey(this, DeductionSuccessMonologueKeys[PickIndex]);
+		}
+	}
+	else if (Result == ELCODeductionResult::NoMatch)
+	{
+		PlayDeductionSound(DeductionFailSound);
+	}
 
 	// 새 추리 항목이 보이도록 후보 목록 스크롤
 	if (!NewDeductionID.IsNone())

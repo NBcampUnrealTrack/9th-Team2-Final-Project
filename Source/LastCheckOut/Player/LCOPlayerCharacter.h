@@ -34,6 +34,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSprintStateChanged, bool, bIsS
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCrouchStateChanged, bool, bIsCrouching);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseUsed, bool, bSuccess);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOFlashlightToggled, bool, bIsOn);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOViewfinderChanged, bool, bInViewfinder);
 
@@ -307,7 +308,11 @@ public:
 	// 감각을 사용했을 때 (true: 감각 볼륨 안에서 성공, false: 실패). 의심도 등 후속 처리는 구독해서 처리
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseUsed OnSenseUsed;
-	
+
+	// Tab을 눌렀지만 쓸 수 없을 때 (true: 횟수 0, false: 스태미나 부족). 메뉴/숨기 등으로 막힌 경우는 호출 안 됨
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
+	FOnLCOSenseDenied OnSenseDenied;
+
 	// -------------------------------------------------------------------------------------------------------
 	
 	// 영구 이동속도 배율
@@ -438,6 +443,9 @@ protected:
 
 	// 홀드 완료 시 호출. 조건 재확인 후 자원 소모 + 성공 판정
 	void ActivateSense();
+
+	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
+	void NotifySenseDenied();
 
 	// 현재 위치가 들어 있는 감각 볼륨 (없으면 nullptr)
 	ALCOSenseVolume* FindSenseVolume() const;
@@ -856,6 +864,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1"))
 	float SenseHoldTime = 1.f;
 
+	// 감각이 실제로 발동될 때 사운드 (비어 있으면 재생 안 함)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
+	TObjectPtr<USoundBase> SenseActivateSound;
+
+	// 쓸 수 없을 때 사운드 (비어 있으면 재생 안 함)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
+	TObjectPtr<USoundBase> SenseDeniedSound;
+
+	// 거부 사운드 최소 재생 간격(초). 연타 시 겹침 방지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.0"))
+	float SenseDeniedSoundInterval = 0.5f;
+
+	// 스태미나가 다 안 찼을 때 독백 키 (UI.csv). 횟수 0일 때는 독백 없이 HUD 강조만
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Monologue")
+	FName SenseNotReadyMonologueKey = TEXT("MONOLOGUE_SENSE_NOT_READY");
+
 private:
 	ELCOViewMode ViewMode = ELCOViewMode::FirstPerson;
 
@@ -918,6 +942,9 @@ private:
 	FTimerHandle SenseHoldTimer;
 
 	int32 CurrentSenseCharges = 0;
+
+	// 마지막 거부 사운드 재생 시각 (FPlatformTime::Seconds)
+	double LastSenseDeniedSoundTime = -1.0e9;
 
 	// 버프 화면 효과 진행도 (0 ~ 1)
 	float MoveSpeedBuffAlpha = 0.f;

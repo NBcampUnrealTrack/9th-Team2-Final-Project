@@ -31,11 +31,27 @@
 #include "Animation/AnimInstance.h"
 #include "NPC/LCONPCBase.h"
 #include "LODSyncInterface.h"
+#include "UI/LCOMonologueSubsystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 ALCOPlayerCharacter::ALCOPlayerCharacter()
 {
 	// 달리기 상태, 시야각 갱신용
 	PrimaryActorTick.bCanEverTick = true;
+
+	// 감각 발동 사운드 기본값 (BP Class Defaults에서 덮어쓸 수 있음)
+	static ConstructorHelpers::FObjectFinder<USoundBase> SenseActivateSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Activate.SFX_Sense_Activate"));
+	if (SenseActivateSoundFinder.Succeeded())
+	{
+		SenseActivateSound = SenseActivateSoundFinder.Object;
+	}
+
+	// 감각 거부 사운드 기본값 (횟수 0 / 스태미나 부족)
+	static ConstructorHelpers::FObjectFinder<USoundBase> SenseDeniedSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Denied.SFX_Sense_Denied"));
+	if (SenseDeniedSoundFinder.Succeeded())
+	{
+		SenseDeniedSound = SenseDeniedSoundFinder.Object;
+	}
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 	// 스프링암: 3인칭일 때 거리 확보, 1인칭일 때는 길이 0
@@ -1229,6 +1245,7 @@ void ALCOPlayerCharacter::SensePressed()
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense unavailable (Charges %d, Stamina %d / Base %d)"),
 			CurrentSenseCharges, StaminaComponent->GetCurrentStamina(), GetBaseMaxStamina());
+		NotifySenseDenied();
 		return;
 	}
 
@@ -1258,6 +1275,11 @@ void ALCOPlayerCharacter::ActivateSense()
 	SetSenseCharges(CurrentSenseCharges - 1);
 	StaminaComponent->ConsumeStamina(GetBaseMaxStamina());
 
+	if (SenseActivateSound)
+	{
+		UGameplayStatics::PlaySound2D(this, SenseActivateSound);
+	}
+
 	ALCOSenseVolume* Volume = FindSenseVolume();
 	const bool bSuccess = (Volume != nullptr);
 
@@ -1270,6 +1292,30 @@ void ALCOPlayerCharacter::ActivateSense()
 	}
 
 	OnSenseUsed.Broadcast(bSuccess);
+}
+
+void ALCOPlayerCharacter::NotifySenseDenied()
+{
+	// CanUseSense가 false인 이유: 횟수 0 또는 스태미나 부족
+	const bool bNoCharges = CurrentSenseCharges < 1;
+
+	if (SenseDeniedSound)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastSenseDeniedSoundTime >= SenseDeniedSoundInterval)
+		{
+			LastSenseDeniedSoundTime = Now;
+			UGameplayStatics::PlaySound2D(this, SenseDeniedSound);
+		}
+	}
+
+	// 스태미나 부족일 때만 독백 (기존 큐 / 반복 쿨다운 그대로 사용). 횟수 0은 HUD 강조로 대신함
+	if (!bNoCharges)
+	{
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, SenseNotReadyMonologueKey);
+	}
+
+	OnSenseDenied.Broadcast(bNoCharges);
 }
 
 ALCOSenseVolume* ALCOPlayerCharacter::FindSenseVolume() const

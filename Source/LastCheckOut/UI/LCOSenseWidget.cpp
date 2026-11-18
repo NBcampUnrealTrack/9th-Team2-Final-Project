@@ -79,9 +79,8 @@ void ULCOSenseWidget::BindToCharacter(ALCOPlayerCharacter* Character)
 		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
 		Character->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
 
-		// TODO(SenseDenied): 캐릭터에 OnSenseDenied 델리게이트가 다시 추가되면 주석 해제
-		// Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
-		// Character->OnSenseDenied.AddDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->OnSenseDenied.AddDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	SyncChargesFromCharacter();
@@ -94,8 +93,7 @@ void ULCOSenseWidget::UnbindFromCharacter()
 	{
 		Character->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
 		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
-		// TODO(SenseDenied): 캐릭터에 OnSenseDenied 델리게이트가 다시 추가되면 주석 해제
-		// Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	BoundCharacter.Reset();
@@ -153,6 +151,11 @@ void ULCOSenseWidget::StartNoChargeFlash()
 		{
 			FlashOriginalTextColor = Txt_SenseCharges->GetColorAndOpacity();
 		}
+
+		if (SenseChargesPanel)
+		{
+			FlashOriginalPanelScale = SenseChargesPanel->GetRenderTransform().Scale;
+		}
 	}
 
 	bNoChargeFlashActive = true;
@@ -190,6 +193,14 @@ void ULCOSenseWidget::StopNoChargeFlash()
 	{
 		Txt_SenseCharges->SetColorAndOpacity(FlashOriginalTextColor);
 	}
+
+	if (SenseChargesPanel)
+	{
+		SenseChargesPanel->SetRenderScale(FlashOriginalPanelScale);
+	}
+
+	// 아이콘 불투명도를 현재 횟수 기준으로 되돌림
+	SyncChargesFromCharacter();
 }
 
 void ULCOSenseWidget::UpdateNoChargeFlash(float DeltaTime)
@@ -224,8 +235,15 @@ void ULCOSenseWidget::ApplyNoChargeFlashTint(float Alpha)
 			{
 				const FLinearColor Original = FlashOriginalIconColors.IsValidIndex(Index) ? FlashOriginalIconColors[Index] : FLinearColor::White;
 				Icon->SetColorAndOpacity(FMath::Lerp(Original, NoChargeFlashColor, Alpha));
+				// 흐려진(사용한) 아이콘도 빨간색이 보이도록 불투명도를 올림
+				Icon->SetRenderOpacity(FMath::Lerp(ChargeInactiveOpacity, NoChargeFlashIconOpacity, Alpha));
 			}
 		}
+	}
+
+	if (SenseChargesPanel)
+	{
+		SenseChargesPanel->SetRenderScale(FlashOriginalPanelScale * FMath::Lerp(1.f, NoChargePulseScale, Alpha));
 	}
 
 	if (Txt_SenseCharges)

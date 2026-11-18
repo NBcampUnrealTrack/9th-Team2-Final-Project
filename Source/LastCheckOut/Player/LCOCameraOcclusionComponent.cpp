@@ -1,5 +1,7 @@
 #include "Player/LCOCameraOcclusionComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -9,8 +11,16 @@ namespace
 	// 메인 패스만 끄면 깊이는 계속 그려져서 뒤쪽이 가려진 검은 실루엣이 남음 → 깊이 패스도 같이 끔 (그림자 패스는 별개라 유지)
 	void SetRenderHidden(UPrimitiveComponent* Comp, bool bHide)
 	{
-		Comp->SetRenderInMainPass(!bHide);
-		Comp->SetRenderInDepthPass(!bHide);
+		// 일반 메시 (스켈레탈 / 스태틱): 메인 / 깊이 패스만 끔 (그림자는 유지)
+		if (Comp->IsA<USkinnedMeshComponent>() || Comp->IsA<UStaticMeshComponent>())
+		{
+			Comp->SetRenderInMainPass(!bHide);
+			Comp->SetRenderInDepthPass(!bHide);
+			return;
+		}
+
+		// 그 밖의 메시 (메타휴먼 머리카락 / 눈썹 등 Groom): 렌더 패스를 껐다 켜면 다시 안 그려지는 경우가 있어서 통째로 숨김 / 표시
+		Comp->SetHiddenInGame(bHide);
 	}
 }
 
@@ -35,8 +45,6 @@ void ULCOCameraOcclusionComponent::TickComponent(float DeltaTime, ELevelTick Tic
 
 	const FVector CameraLocation = PC->PlayerCameraManager->GetCameraLocation();
 	const FVector PawnEyeLocation = Pawn->GetPawnViewLocation();
-
-	UpdateSelf(CameraLocation, PawnEyeLocation, DeltaTime);
 
 	if (bSelfOcclusionEnabled)
 	{

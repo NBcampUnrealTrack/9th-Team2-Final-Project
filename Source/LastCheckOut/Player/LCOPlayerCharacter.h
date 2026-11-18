@@ -322,6 +322,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	// 에디터 뷰포트에서도 외형 메시가 원래 메시를 따라가게 (원래 메시와 겹쳐 보이지 않게)
+	virtual void OnConstruction(const FTransform& Transform) override;
 
 	// ---------- 입력 처리 ----------
 	void Move(const FInputActionValue& Value);
@@ -387,6 +389,14 @@ protected:
 	// 웅크리기 / 일어서기에 맞춰 카메라 높이를 부드럽게 변경
 	void UpdateCameraHeight(float DeltaSeconds);
 	void ApplyCameraHeight();
+	// 외형 메시가 들어 있는지 (Body에 메시가 있으면 외형 사용)
+	bool HasAppearanceMesh() const;
+	// 외형 메시가 원래 메시 동작을 따라가게 묶고, 원래 메시는 숨김 (BeginPlay / 에디터 미리보기에서)
+	void SetupAppearanceMeshes();
+	// 1인칭 외형 메시 하나를 원본 외형 메시와 같은 모양으로 만들고 1인칭 메시를 따라가게 묶음
+	void SetupFirstPersonAppearance(USkeletalMeshComponent* Target, USkeletalMeshComponent* Source);
+	// 시점에 맞게 외형 메시 표시 (1인칭: 내 화면에서 숨김, 그림자는 유지)
+	void UpdateAppearanceVisibility(bool bFirstPerson);
 	// 시점에 맞는 메시의 손에 손 카메라 부착 (1인칭: 1인칭 메시 / 3인칭: 3인칭 메시)
 	void AttachHeldCamera();
 	// 시점 / 손전등 상태에 맞게 손전등 팔, 모델 표시 갱신
@@ -474,7 +484,37 @@ protected:
 	// 1인칭 전용 몸 메시 (내 화면에서만 보임). ABP_FP_Copy로 3인칭 메시 포즈를 복사해서 팔이 보이게 함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh")
 	TObjectPtr<USkeletalMeshComponent> FirstPersonMesh;
-	
+
+	// ---------- 외형 (메타휴먼 등) ----------
+	// 원래 메시(Manny)는 애니메이션 / 소켓 / 카메라 계산용으로 숨겨 두고, 아래 외형 메시가 그 동작을 그대로 따라감
+	// Body에 스켈레탈 메시를 넣지 않으면 외형 기능은 꺼지고 기존 Manny가 그대로 보임
+
+	// 외형 몸 (예: SKM_EricRead_BodyMesh). 원래 메시 동작을 그대로 따라감 (Leader Pose)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	TObjectPtr<USkeletalMeshComponent> AppearanceBody;
+
+	// 외형 얼굴 (예: SKM_EricRead_FaceMesh). Anim Class에 ABP_Face를 넣으면 얼굴 애니메이션 사용, 비우면 원래 메시 동작만 따라감
+	// 머리카락 / 눈썹 / 속눈썹 등 Groom은 BP에서 이 컴포넌트 아래에 붙이면 됨
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	TObjectPtr<USkeletalMeshComponent> AppearanceFace;
+
+	// 외형 옷 (예: EricRead_Outfits). 원래 메시 동작을 그대로 따라감 (Leader Pose)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	TObjectPtr<USkeletalMeshComponent> AppearanceOutfit;
+
+	// 1인칭용 외형 몸 / 옷 (내 화면에서만 보임). 메시는 위 Body / Outfit을 시작할 때 자동으로 복사하므로 BP에서 넣을 필요 없음
+	// 1인칭 메시(Manny) 동작을 따라가고, 1인칭 메시에서 숨긴 뼈(머리 / 팔 / 손전등 팔)도 그대로 숨겨짐
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	TObjectPtr<USkeletalMeshComponent> FirstPersonAppearanceBody;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	TObjectPtr<USkeletalMeshComponent> FirstPersonAppearanceOutfit;
+
+	// 외형 얼굴 / 몸 아래 붙은 머리카락 / 눈썹 등(Groom)의 디테일 단계 고정 (0 = 가장 높은 단계, -1 = 거리에 따라 자동)
+	// 메타휴먼 원본 BP의 LODSync가 없어서 자동으로 두면 조금만 멀어져도 머리카락이 사라짐
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
+	int32 AppearanceGroomForcedLOD = 0;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UStaticMeshComponent> HeldCameraMesh;
 

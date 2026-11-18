@@ -40,6 +40,31 @@ void ULCOMonologueWidget::EnqueueMonologue(const FText& Text, float Duration)
 	}
 }
 
+void ULCOMonologueWidget::ShowImmediately(const FText& Text, float Duration)
+{
+	if (Text.IsEmpty())
+	{
+		return;
+	}
+
+	Queue.Reset();
+
+	// 표시 중이던 독백은 페이드 아웃 없이 바로 끊음
+	if (Phase != EPhase::Idle)
+	{
+		HideImmediately();
+		OnMonologueHidden();
+	}
+
+	FLCOMonologueRequest Request;
+	Request.Text = Text;
+	Request.Duration = Duration;
+	Queue.Add(Request);
+
+	// 투명도 0에서 페이드 인 시작
+	StartNext();
+}
+
 void ULCOMonologueWidget::ClearAll()
 {
 	Queue.Reset();

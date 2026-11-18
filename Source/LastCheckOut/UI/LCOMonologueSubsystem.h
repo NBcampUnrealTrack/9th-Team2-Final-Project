@@ -41,6 +41,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Monologue", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = "Duration"))
 	static bool ShowMonologueByKey(const UObject* WorldContextObject, FName TextKey, float Duration = -1.0f);
 
+	// 현재 독백을 즉시 끊고 이 문장을 바로 표시 (추리 결과처럼 매번 즉시 반응해야 하는 곳용)
+	// - 대기 중인 독백은 버림, 같은 문장 쿨다운(RepeatCooldown) 무시
+	// - 새 문장은 페이드 인, 직전 독백의 페이드 아웃은 기다리지 않음
+	UFUNCTION(BlueprintCallable, Category = "LCO|Monologue", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = "Duration"))
+	static bool ShowMonologueImmediate(const UObject* WorldContextObject, const FText& Text, float Duration = -1.0f);
+
 	// 표시 중인 독백과 대기 중인 독백 모두 지우기 (컷신 시작 등)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Monologue", meta = (WorldContext = "WorldContextObject"))
 	static void ClearMonologues(const UObject* WorldContextObject);
@@ -48,6 +54,7 @@ public:
 	static ULCOMonologueSubsystem* Get(const UObject* WorldContextObject);
 
 	bool Show(const FText& Text, float Duration = -1.0f);
+	bool ShowImmediate(const FText& Text, float Duration = -1.0f);
 	void Clear();
 
 private:

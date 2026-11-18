@@ -30,11 +30,28 @@
 #include "Item/LCOFieldItem.h"
 #include "Animation/AnimInstance.h"
 #include "NPC/LCONPCBase.h"
+#include "LODSyncInterface.h"
+#include "UI/LCOMonologueSubsystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 ALCOPlayerCharacter::ALCOPlayerCharacter()
 {
 	// 달리기 상태, 시야각 갱신용
 	PrimaryActorTick.bCanEverTick = true;
+
+	// 감각 발동 사운드 기본값 (BP Class Defaults에서 덮어쓸 수 있음)
+	static ConstructorHelpers::FObjectFinder<USoundBase> SenseActivateSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Activate.SFX_Sense_Activate"));
+	if (SenseActivateSoundFinder.Succeeded())
+	{
+		SenseActivateSound = SenseActivateSoundFinder.Object;
+	}
+
+	// 감각 거부 사운드 기본값 (횟수 0 / 스태미나 부족)
+	static ConstructorHelpers::FObjectFinder<USoundBase> SenseDeniedSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Denied.SFX_Sense_Denied"));
+	if (SenseDeniedSoundFinder.Succeeded())
+	{
+		SenseDeniedSound = SenseDeniedSoundFinder.Object;
+	}
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 	// 스프링암: 3인칭일 때 거리 확보, 1인칭일 때는 길이 0
@@ -106,6 +123,35 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 	// 1인칭에서 메시를 숨겨도 그림자는 보이도록
 	GetMesh()->bCastHiddenShadow = true;
 
+	// 외형 메시 (메타휴먼 등). 메시는 BP에서 지정, 지정 안 하면 아무것도 안 그려짐
+	AppearanceBody = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AppearanceBody"));
+	AppearanceBody->SetupAttachment(GetMesh());
+	AppearanceBody->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	AppearanceBody->bCastHiddenShadow = true;
+
+	// 얼굴은 원래 메시에 바로 붙임 (ABP_Face가 붙어 있는 부모 메시에서 머리 / 목 자세를 복사하기 때문)
+	AppearanceFace = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AppearanceFace"));
+	AppearanceFace->SetupAttachment(GetMesh());
+	AppearanceFace->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	AppearanceFace->bCastHiddenShadow = true;
+
+	AppearanceOutfit = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AppearanceOutfit"));
+	AppearanceOutfit->SetupAttachment(GetMesh());
+	AppearanceOutfit->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	AppearanceOutfit->bCastHiddenShadow = true;
+
+	// 1인칭용 외형 (1인칭 메시와 같은 방식: 내 화면에서만, 1인칭 시야각 / 크기로 그림, 그림자 없음)
+	FirstPersonAppearanceBody = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonAppearanceBody"));
+	FirstPersonAppearanceOutfit = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonAppearanceOutfit"));
+	for (USkeletalMeshComponent* FirstPersonPart : { FirstPersonAppearanceBody.Get(), FirstPersonAppearanceOutfit.Get() })
+	{
+		FirstPersonPart->SetupAttachment(FirstPersonMesh);
+		FirstPersonPart->SetOnlyOwnerSee(true);
+		FirstPersonPart->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+		FirstPersonPart->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		FirstPersonPart->CastShadow = false;
+	}
+
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
 }
@@ -136,6 +182,8 @@ void ALCOPlayerCharacter::BeginPlay()
 	// 좌클릭 촬영 결과 → 찍는 몽타주 (퀵슬롯이 Capture를 호출하면 결과 델리게이트로 받음)
 	CameraCaptureComponent->OnPhotoCaptured.AddDynamic(this, &ALCOPlayerCharacter::HandlePhotoCaptured);
 	CameraCaptureComponent->OnCaptureFailed.AddDynamic(this, &ALCOPlayerCharacter::HandleCaptureFailed);
+	// 외형 메시 연결 (시점 설정 전에 해야 1인칭 표시 처리가 같이 적용됨)
+	SetupAppearanceMeshes();
 	SetViewMode(DefaultViewMode);
 	
 	CurrentSenseCharges = MaxSenseCharges;
@@ -389,6 +437,7 @@ void ALCOPlayerCharacter::SetViewMode(ELCOViewMode NewMode)
 	// 1인칭: 1인칭 메시(팔)만 내 화면에 보이고, 3인칭 메시는 숨김 (그림자는 3인칭 메시가 계속 담당)
 	GetMesh()->SetOwnerNoSee(bFirstPerson);
 	FirstPersonMesh->SetVisibility(bFirstPerson);
+	UpdateAppearanceVisibility(bFirstPerson);
 
 	// 손 카메라를 시점에 맞는 손에 부착
 	AttachHeldCamera();
@@ -1006,6 +1055,138 @@ void ALCOPlayerCharacter::ApplyCameraHeight()
 	SpringArm->SetRelativeLocation(CameraLocation);
 }
 
+// ---------- 외형 (메타휴먼 등) ----------
+
+bool ALCOPlayerCharacter::HasAppearanceMesh() const
+{
+	return AppearanceBody && AppearanceBody->GetSkeletalMeshAsset() != nullptr;
+}
+
+void ALCOPlayerCharacter::SetupAppearanceMeshes()
+{
+	// 외형 몸이 비어 있으면 기존 Manny를 그대로 보여줌
+	if (!HasAppearanceMesh())
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* SourceMesh = GetMesh();
+
+	// 원래 메시(Manny)는 화면 / 그림자에서 숨기고, 애니메이션은 계속 계산
+	// (외형 메시 / 1인칭 메시 / 손 소켓 / 카메라 머리 따라가기가 전부 이 메시의 동작을 씀)
+	SourceMesh->SetVisibility(false);
+	SourceMesh->bCastHiddenShadow = false;
+	SourceMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	// 몸 / 옷: 원래 메시의 동작을 뼈 이름 기준으로 그대로 따라감
+	AppearanceBody->SetLeaderPoseComponent(SourceMesh);
+	if (AppearanceOutfit->GetSkeletalMeshAsset())
+	{
+		AppearanceOutfit->SetLeaderPoseComponent(SourceMesh);
+	}
+
+	// 얼굴: ABP_Face 같은 애니메이션 BP가 있으면 그걸 사용 (붙어 있는 원래 메시에서 머리 / 목 자세를 복사하고 표정 재생)
+	// 없으면 몸과 같이 원래 메시 동작만 따라감
+	if (AppearanceFace->GetSkeletalMeshAsset())
+	{
+		const bool bHasFaceAnim = AppearanceFace->GetAnimationMode() == EAnimationMode::AnimationBlueprint && AppearanceFace->GetAnimClass();
+		if (!bHasFaceAnim)
+		{
+			AppearanceFace->SetLeaderPoseComponent(SourceMesh);
+		}
+	}
+
+	// 머리카락 / 눈썹 등(Groom)의 디테일 단계 고정
+	// (Groom 플러그인 모듈 없이 쓰려고 엔진의 LOD 동기화 인터페이스로 호출, 스켈레탈 메시는 제외)
+	for (USkeletalMeshComponent* AppearanceRoot : { AppearanceFace.Get(), AppearanceBody.Get() })
+	{
+		TArray<USceneComponent*> AttachedComponents;
+		AppearanceRoot->GetChildrenComponents(true, AttachedComponents);
+		for (USceneComponent* Attached : AttachedComponents)
+		{
+			if (Attached->IsA<USkinnedMeshComponent>())
+			{
+				continue;
+			}
+			if (ILODSyncInterface* LODSync = Cast<ILODSyncInterface>(Attached))
+			{
+				LODSync->SetForceStreamedLOD(AppearanceGroomForcedLOD);
+				LODSync->SetForceRenderedLOD(AppearanceGroomForcedLOD);
+			}
+		}
+	}
+
+	// 1인칭: 1인칭 메시(Manny)도 동작 계산용으로만 쓰고 숨김, 대신 같은 외형 몸 / 옷이 그 동작을 따라감
+	// (보이고 숨기는 건 시점에 따라 UpdateAppearanceVisibility에서 처리)
+	FirstPersonMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	FirstPersonMesh->SetVisibility(false);
+	SetupFirstPersonAppearance(FirstPersonAppearanceBody, AppearanceBody);
+	SetupFirstPersonAppearance(FirstPersonAppearanceOutfit, AppearanceOutfit);
+}
+
+void ALCOPlayerCharacter::SetupFirstPersonAppearance(USkeletalMeshComponent* Target, USkeletalMeshComponent* Source)
+{
+	// 원본이 비어 있으면 1인칭도 비움
+	USkeletalMesh* SourceAsset = Source->GetSkeletalMeshAsset();
+	if (!SourceAsset)
+	{
+		Target->SetSkeletalMeshAsset(nullptr);
+		Target->SetVisibility(false);
+		return;
+	}
+
+	// 같은 메시 / 같은 재질 (BP에서 재질을 바꿨으면 그것도 같이)
+	Target->SetSkeletalMeshAsset(SourceAsset);
+	for (int32 MaterialIndex = 0; MaterialIndex < Source->GetNumMaterials(); ++MaterialIndex)
+	{
+		Target->SetMaterial(MaterialIndex, Source->GetMaterial(MaterialIndex));
+	}
+
+	// 1인칭 메시 동작을 따라감 (1인칭 메시에서 숨긴 뼈도 그대로 숨겨짐)
+	Target->SetLeaderPoseComponent(FirstPersonMesh);
+	Target->SetVisibility(false);
+}
+
+void ALCOPlayerCharacter::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	// 에디터 뷰포트 / 레벨에 배치했을 때도 외형이 원래 메시와 겹쳐 보이지 않게
+	SetupAppearanceMeshes();
+}
+
+void ALCOPlayerCharacter::UpdateAppearanceVisibility(bool bFirstPerson)
+{
+	if (!HasAppearanceMesh())
+	{
+		return;
+	}
+
+	// 외형 메시와 그 아래 붙은 것(머리카락 등 Groom 포함) 전부
+	TArray<USceneComponent*> AppearanceComponents = { AppearanceBody, AppearanceFace, AppearanceOutfit };
+	for (USceneComponent* Root : TArray<USceneComponent*>(AppearanceComponents))
+	{
+		TArray<USceneComponent*> AttachedComponents;
+		Root->GetChildrenComponents(true, AttachedComponents);
+		AppearanceComponents.Append(AttachedComponents);
+	}
+
+	// 1인칭: 내 화면에서 숨김 (팔 / 몸은 1인칭 외형이 보여줌), 그림자는 계속 보이게
+	for (USceneComponent* Component : AppearanceComponents)
+	{
+		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
+		{
+			Primitive->SetOwnerNoSee(bFirstPerson);
+			Primitive->bCastHiddenShadow = true;
+		}
+	}
+
+	// 1인칭 메시(Manny)는 그리지 않고, 1인칭일 때만 1인칭 외형 몸 / 옷을 보여줌
+	FirstPersonMesh->SetVisibility(false);
+	FirstPersonAppearanceBody->SetVisibility(bFirstPerson && FirstPersonAppearanceBody->GetSkeletalMeshAsset());
+	FirstPersonAppearanceOutfit->SetVisibility(bFirstPerson && FirstPersonAppearanceOutfit->GetSkeletalMeshAsset());
+}
+
 // ---------- 감각(가칭) ----------
 
 void ALCOPlayerCharacter::SetSenseCharges(int32 NewCharges)
@@ -1064,6 +1245,7 @@ void ALCOPlayerCharacter::SensePressed()
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense unavailable (Charges %d, Stamina %d / Base %d)"),
 			CurrentSenseCharges, StaminaComponent->GetCurrentStamina(), GetBaseMaxStamina());
+		NotifySenseDenied();
 		return;
 	}
 
@@ -1093,6 +1275,11 @@ void ALCOPlayerCharacter::ActivateSense()
 	SetSenseCharges(CurrentSenseCharges - 1);
 	StaminaComponent->ConsumeStamina(GetBaseMaxStamina());
 
+	if (SenseActivateSound)
+	{
+		UGameplayStatics::PlaySound2D(this, SenseActivateSound);
+	}
+
 	ALCOSenseVolume* Volume = FindSenseVolume();
 	const bool bSuccess = (Volume != nullptr);
 
@@ -1105,6 +1292,30 @@ void ALCOPlayerCharacter::ActivateSense()
 	}
 
 	OnSenseUsed.Broadcast(bSuccess);
+}
+
+void ALCOPlayerCharacter::NotifySenseDenied()
+{
+	// CanUseSense가 false인 이유: 횟수 0 또는 스태미나 부족
+	const bool bNoCharges = CurrentSenseCharges < 1;
+
+	if (SenseDeniedSound)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastSenseDeniedSoundTime >= SenseDeniedSoundInterval)
+		{
+			LastSenseDeniedSoundTime = Now;
+			UGameplayStatics::PlaySound2D(this, SenseDeniedSound);
+		}
+	}
+
+	// 스태미나 부족일 때만 독백 (기존 큐 / 반복 쿨다운 그대로 사용). 횟수 0은 HUD 강조로 대신함
+	if (!bNoCharges)
+	{
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, SenseNotReadyMonologueKey);
+	}
+
+	OnSenseDenied.Broadcast(bNoCharges);
 }
 
 ALCOSenseVolume* ALCOPlayerCharacter::FindSenseVolume() const

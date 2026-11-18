@@ -84,6 +84,12 @@ bool ULCOMonologueSubsystem::ShowMonologueByKey(const UObject* WorldContextObjec
 	return Subsystem->Show(Text, Duration);
 }
 
+bool ULCOMonologueSubsystem::ShowMonologueImmediate(const UObject* WorldContextObject, const FText& Text, float Duration)
+{
+	ULCOMonologueSubsystem* Subsystem = Get(WorldContextObject);
+	return Subsystem ? Subsystem->ShowImmediate(Text, Duration) : false;
+}
+
 void ULCOMonologueSubsystem::ClearMonologues(const UObject* WorldContextObject)
 {
 	if (ULCOMonologueSubsystem* Subsystem = Get(WorldContextObject))
@@ -122,6 +128,26 @@ bool ULCOMonologueSubsystem::Show(const FText& Text, float Duration)
 	LastShownTimes.Add(Key, Now);
 
 	Widget->EnqueueMonologue(Text, Duration);
+	return true;
+}
+
+bool ULCOMonologueSubsystem::ShowImmediate(const FText& Text, float Duration)
+{
+	if (Text.IsEmpty())
+	{
+		return false;
+	}
+
+	ULCOMonologueWidget* Widget = GetOrCreateWidget();
+	if (!Widget)
+	{
+		return false;
+	}
+
+	// 쿨다운 검사는 하지 않지만 표시 시각은 기록 (직후 같은 문장이 일반 Show로 들어오면 중복 방지)
+	LastShownTimes.Add(Text.ToString(), FPlatformTime::Seconds());
+
+	Widget->ShowImmediately(Text, Duration);
 	return true;
 }
 

@@ -36,6 +36,8 @@ class LASTCHECKOUT_API ULCOMonologueWidget : public UUserWidget
 
 public:
 	void EnqueueMonologue(const FText& Text, float Duration);
+	// 대기열을 비우고 현재 독백을 바로 끊은 뒤 새 문장 표시 (직전 독백의 페이드 아웃을 기다리지 않음, 새 문장은 페이드 인)
+	void ShowImmediately(const FText& Text, float Duration);
 	void ClearAll();
 	bool IsShowingOrQueued(const FText& Text) const;
 

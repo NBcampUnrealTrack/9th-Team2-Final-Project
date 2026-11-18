@@ -78,10 +78,17 @@ void ALCOTaxiIntroDirector::BeginPlay()
 		PlayerController->PlayerCameraManager->SetManualCameraFade(1.f, FLinearColor::Black, false);
 	}
 
-	// 택시 출발 사운드 (대사 확인 시점)
+	// 택시 출발 사운드 (대사 확인 시점) / 터널 등장 (대사 표시 시점)
 	if (ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem(this))
 	{
 		DialogueSubsystem->OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeConfirmed);
+		DialogueSubsystem->OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeEntered);
+	}
+
+	// 터널은 대사가 나올 때까지 숨김
+	if (bHideTunnelUntilTriggered && !TunnelNodeID.IsNone() && IsValid(TunnelActor))
+	{
+		TunnelActor->SetActorHiddenInGame(true);
 	}
 
 	ULCOLoadingSubsystem* LoadingSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>() : nullptr;
@@ -263,6 +270,68 @@ void ALCOTaxiIntroDirector::HandleDialogueNodeConfirmed(FName ConfirmedDialogueI
 	{
 		bDepartureSoundPlayed = true;
 		PlayTaxiDepartureSound();
+	}
+}
+
+void ALCOTaxiIntroDirector::HandleDialogueNodeEntered(FName EnteredDialogueID, FName NodeID)
+{
+	if (EnteredDialogueID != DialogueID || bTunnelStarted || TunnelNodeID.IsNone() || NodeID != TunnelNodeID)
+	{
+		return;
+	}
+
+	StartTunnelApproach();
+}
+
+void ALCOTaxiIntroDirector::StartTunnelApproach()
+{
+	if (!IsValid(TunnelActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] StartTunnelApproach: TunnelActor is not set"));
+		return;
+	}
+
+	bTunnelStarted = true;
+	TunnelActor->SetActorHiddenInGame(false);
+
+	if (TunnelMoveSpeed <= 0.f || TunnelMoveDirection.IsNearlyZero())
+	{
+		return;
+	}
+
+	TunnelMovedDistance = 0.f;
+	TunnelLastMoveTime = GetWorld()->GetTimeSeconds();
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Tunnel approach start (%.0f cm/s)"), TunnelMoveSpeed);
+
+	GetWorldTimerManager().SetTimer(TunnelMoveTimerHandle, this, &ThisClass::TickTunnelApproach, 0.01f, true);
+}
+
+void ALCOTaxiIntroDirector::TickTunnelApproach()
+{
+	if (!IsValid(TunnelActor))
+	{
+		GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
+		return;
+	}
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float DeltaSeconds = Now - TunnelLastMoveTime;
+	TunnelLastMoveTime = Now;
+
+	float Step = TunnelMoveSpeed * DeltaSeconds;
+	if (TunnelMoveDistance > 0.f)
+	{
+		Step = FMath::Min(Step, TunnelMoveDistance - TunnelMovedDistance);
+	}
+
+	TunnelActor->AddActorWorldOffset(TunnelMoveDirection.GetSafeNormal() * Step);
+	TunnelMovedDistance += Step;
+
+	if (TunnelMoveDistance > 0.f && TunnelMovedDistance >= TunnelMoveDistance)
+	{
+		GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
 	}
 }
 
@@ -481,6 +550,7 @@ void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(ArrivalBGMTimerHandle);
 	GetWorldTimerManager().ClearTimer(LockInputTimerHandle);
 	GetWorldTimerManager().ClearTimer(LookAtDriverTimerHandle);
+	GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
 	RestoreSeatedLookLimit();
 
 	if (LocationCaptionWidget)
@@ -499,6 +569,7 @@ void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleDialogueFinished);
 		DialogueSubsystem->OnDialogueNodeConfirmed.RemoveDynamic(this, &ThisClass::HandleDialogueNodeConfirmed);
+		DialogueSubsystem->OnDialogueNodeEntered.RemoveDynamic(this, &ThisClass::HandleDialogueNodeEntered);
 	}
 
 	Super::EndPlay(EndPlayReason);

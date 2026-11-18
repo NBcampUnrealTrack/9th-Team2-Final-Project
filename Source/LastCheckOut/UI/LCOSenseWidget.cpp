@@ -1,5 +1,6 @@
 #include "UI/LCOSenseWidget.h"
 
+#include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
@@ -26,6 +27,7 @@ void ULCOSenseWidget::NativeOnInitialized()
 void ULCOSenseWidget::NativeDestruct()
 {
 	UnbindFromCharacter();
+	StopNoChargeFlash();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -38,6 +40,8 @@ void ULCOSenseWidget::NativeDestruct()
 void ULCOSenseWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	UpdateNoChargeFlash(InDeltaTime);
 
 	if (!bHoldVisible)
 	{
@@ -74,6 +78,10 @@ void ULCOSenseWidget::BindToCharacter(ALCOPlayerCharacter* Character)
 
 		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
 		Character->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
+
+		// TODO(SenseDenied): 캐릭터에 OnSenseDenied 델리게이트가 다시 추가되면 주석 해제
+		// Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
+		// Character->OnSenseDenied.AddDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	SyncChargesFromCharacter();
@@ -86,14 +94,22 @@ void ULCOSenseWidget::UnbindFromCharacter()
 	{
 		Character->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
 		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		// TODO(SenseDenied): 캐릭터에 OnSenseDenied 델리게이트가 다시 추가되면 주석 해제
+		// Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	BoundCharacter.Reset();
+	StopNoChargeFlash();
 	SetHoldVisible(false);
 	UpdateHoldProgress(0.f);
 }
 
 void ULCOSenseWidget::NotifySenseInputStarted()
+{
+	ShowChargesTemporarily();
+}
+
+void ULCOSenseWidget::ShowChargesTemporarily()
 {
 	SyncChargesFromCharacter();
 	SetChargesVisible(true);
@@ -102,6 +118,120 @@ void ULCOSenseWidget::NotifySenseInputStarted()
 	{
 		World->GetTimerManager().ClearTimer(ChargesVisibilityTimer);
 		World->GetTimerManager().SetTimer(ChargesVisibilityTimer, this, &ThisClass::HideCharges, ChargesVisibleDuration, false);
+	}
+}
+
+void ULCOSenseWidget::HandleSenseDenied(bool bNoCharges)
+{
+	if (bNoCharges)
+	{
+		// 입력 바인딩 처리 순서와 관계없이 패널이 보이도록 직접 표시
+		ShowChargesTemporarily();
+		StartNoChargeFlash();
+	}
+
+	BP_OnSenseDenied(bNoCharges);
+}
+
+void ULCOSenseWidget::StartNoChargeFlash()
+{
+	// 깜빡이는 중에 다시 누르면 시간만 처음부터 (빨간색이 원래 색으로 저장되지 않도록)
+	if (!bNoChargeFlashActive)
+	{
+		FlashOriginalIconColors.Reset();
+		if (ChargeIconContainer)
+		{
+			const int32 ChildCount = ChargeIconContainer->GetChildrenCount();
+			for (int32 Index = 0; Index < ChildCount; ++Index)
+			{
+				const UImage* Icon = Cast<UImage>(ChargeIconContainer->GetChildAt(Index));
+				FlashOriginalIconColors.Add(Icon ? Icon->GetColorAndOpacity() : FLinearColor::White);
+			}
+		}
+
+		if (Txt_SenseCharges)
+		{
+			FlashOriginalTextColor = Txt_SenseCharges->GetColorAndOpacity();
+		}
+	}
+
+	bNoChargeFlashActive = true;
+	NoChargeFlashElapsed = 0.f;
+	ApplyNoChargeFlashTint(0.f);
+}
+
+void ULCOSenseWidget::StopNoChargeFlash()
+{
+	if (!bNoChargeFlashActive)
+	{
+		return;
+	}
+
+	bNoChargeFlashActive = false;
+	NoChargeFlashElapsed = 0.f;
+
+	// 원래 색 복구
+	if (ChargeIconContainer)
+	{
+		const int32 ChildCount = ChargeIconContainer->GetChildrenCount();
+		for (int32 Index = 0; Index < ChildCount; ++Index)
+		{
+			if (UImage* Icon = Cast<UImage>(ChargeIconContainer->GetChildAt(Index)))
+			{
+				if (FlashOriginalIconColors.IsValidIndex(Index))
+				{
+					Icon->SetColorAndOpacity(FlashOriginalIconColors[Index]);
+				}
+			}
+		}
+	}
+
+	if (Txt_SenseCharges)
+	{
+		Txt_SenseCharges->SetColorAndOpacity(FlashOriginalTextColor);
+	}
+}
+
+void ULCOSenseWidget::UpdateNoChargeFlash(float DeltaTime)
+{
+	if (!bNoChargeFlashActive)
+	{
+		return;
+	}
+
+	NoChargeFlashElapsed += DeltaTime;
+	const float Duration = FMath::Max(NoChargeFlashDuration, KINDA_SMALL_NUMBER);
+	if (NoChargeFlashElapsed >= Duration)
+	{
+		StopNoChargeFlash();
+		return;
+	}
+
+	// 0 → 1 → 0 을 NoChargeFlashCount번 반복
+	const float T = NoChargeFlashElapsed / Duration;
+	const float Alpha = 0.5f - 0.5f * FMath::Cos(2.f * PI * FMath::Max(1, NoChargeFlashCount) * T);
+	ApplyNoChargeFlashTint(Alpha);
+}
+
+void ULCOSenseWidget::ApplyNoChargeFlashTint(float Alpha)
+{
+	if (ChargeIconContainer)
+	{
+		const int32 ChildCount = ChargeIconContainer->GetChildrenCount();
+		for (int32 Index = 0; Index < ChildCount; ++Index)
+		{
+			if (UImage* Icon = Cast<UImage>(ChargeIconContainer->GetChildAt(Index)))
+			{
+				const FLinearColor Original = FlashOriginalIconColors.IsValidIndex(Index) ? FlashOriginalIconColors[Index] : FLinearColor::White;
+				Icon->SetColorAndOpacity(FMath::Lerp(Original, NoChargeFlashColor, Alpha));
+			}
+		}
+	}
+
+	if (Txt_SenseCharges)
+	{
+		const FLinearColor Original = FlashOriginalTextColor.IsColorSpecified() ? FlashOriginalTextColor.GetSpecifiedColor() : FLinearColor::White;
+		Txt_SenseCharges->SetColorAndOpacity(FSlateColor(FMath::Lerp(Original, NoChargeFlashColor, Alpha)));
 	}
 }
 

@@ -210,6 +210,9 @@ void ULCONotebookWidget::OpenNotebook()
 	// 마지막으로 보던 탭으로 열기 (힌트 독백은 추리 탭에서만 - SelectTab 참고)
 	SelectTab(CurrentTab);
 	OnNotebookOpened();
+
+	// 위의 열기 조건을 모두 통과해 실제로 열렸을 때만 소리
+	PlayNotebookSound(NotebookOpenSound);
 }
 
 void ULCONotebookWidget::CloseNotebook()
@@ -236,7 +239,8 @@ void ULCONotebookWidget::ToggleNotebook()
 {
 	if (IsInViewport())
 	{
-		CloseNotebook();
+		// 토글(J 키)로 닫는 건 플레이어가 직접 닫는 경우 → 닫는 소리
+		CloseNotebookByPlayer();
 	}
 	else
 	{
@@ -251,7 +255,39 @@ void ULCONotebookWidget::HandleNotebookRequested()
 
 void ULCONotebookWidget::HandleCloseClicked()
 {
+	CloseNotebookByPlayer();
+}
+
+void ULCONotebookWidget::CloseNotebookByPlayer()
+{
+	if (!IsInViewport())
+	{
+		return;
+	}
+
+	// CloseNotebook 자체는 소리 없음 (ESC 메뉴 / 압수 / 서브시스템 정리 등 다른 호출부 동작 유지)
 	CloseNotebook();
+	PlayNotebookSound(NotebookCloseSound);
+}
+
+void ULCONotebookWidget::PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound)
+{
+	if (Sound.IsNull())
+	{
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	if (Now - LastNotebookSoundTime < NotebookSoundMinInterval)
+	{
+		return;
+	}
+
+	if (USoundBase* LoadedSound = Sound.LoadSynchronous())
+	{
+		LastNotebookSoundTime = Now;
+		UGameplayStatics::PlaySound2D(this, LoadedSound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
 }
 
 void ULCONotebookWidget::SetPlayerUIMode(bool bEnable)
@@ -1696,10 +1732,11 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 	{
 		// 실패해도 선택은 유지 (하나만 바꿔서 다시 시도할 수 있게)
 		// 실패 문구는 주인공 반응이므로 독백 UI로 띄우고 결과 칸은 비움. 독백 UI를 못 쓰면 기존처럼 결과 칸에 표시
+		// 연속으로 실패해도 매번 바로 반응이 보이도록 큐를 거치지 않고 즉시 교체
 		if (DeductionFailTextKeys.Num() > 0)
 		{
 			const FText FailText = GetUIText(DeductionFailTextKeys[FMath::RandRange(0, DeductionFailTextKeys.Num() - 1)]);
-			if (!ULCOMonologueSubsystem::ShowMonologue(this, FailText))
+			if (!ULCOMonologueSubsystem::ShowMonologueImmediate(this, FailText))
 			{
 				ResultText = FailText;
 			}
@@ -1719,7 +1756,8 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 		const int32 NumKeys = DeductionSuccessMonologueKeys.Num();
 		if (NumKeys > 0)
 		{
-			// 직전 문구는 빼고 고름 (같은 문장 반복 방지 쿨다운에 걸려 독백이 생략되는 것 방지). 1개뿐이면 그대로
+			// 직전 문구는 빼고 고름 (연속 성공 때 같은 문장 반복 방지). 1개뿐이면 그대로
+			// 표시는 큐를 거치지 않고 즉시 교체 (쿨다운 무시)
 			int32 PickIndex = FMath::RandRange(0, NumKeys - 1);
 			if (NumKeys > 1 && LastSuccessMonologueIndex >= 0 && LastSuccessMonologueIndex < NumKeys)
 			{
@@ -1730,7 +1768,7 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 				}
 			}
 			LastSuccessMonologueIndex = PickIndex;
-			ULCOMonologueSubsystem::ShowMonologueByKey(this, DeductionSuccessMonologueKeys[PickIndex]);
+			ULCOMonologueSubsystem::ShowMonologueImmediate(this, GetUIText(DeductionSuccessMonologueKeys[PickIndex]));
 		}
 	}
 	else if (Result == ELCODeductionResult::NoMatch)

@@ -149,6 +149,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	bool bPauseGameWhileOpen = false;
 
+	// 수첩 여는 소리 (열기에 성공했을 때만, 비워두면 소리 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound")
+	TSoftObjectPtr<USoundBase> NotebookOpenSound;
+
+	// 수첩 닫는 소리 (플레이어가 직접 닫을 때만: 토글 키, Btn_Close. ESC 메뉴 / 압수 / 정리로 닫힐 때는 소리 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound")
+	TSoftObjectPtr<USoundBase> NotebookCloseSound;
+
+	// 여닫는 소리를 마지막 재생 후 이 시간(초) 안에는 다시 재생하지 않음 (빠르게 여닫을 때 겹침 방지, 0 = 제한 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound", meta = (ClampMin = "0.0"))
+	float NotebookSoundMinInterval = 0.15f;
+
 	// 처음 열 때 테스트 항목을 수첩에 넣음 (데이터 연결 전 UI 확인용, 다 되면 끄기)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Debug")
 	bool bAddDebugEntries = false;
@@ -506,6 +518,15 @@ private:
 
 	// 추리 결과 효과음 재생 (bIsUISound = true, 일시정지 중에도 들림)
 	void PlayDeductionSound(const TSoftObjectPtr<USoundBase>& Sound);
+
+	// 플레이어가 직접 닫을 때 (토글 키, Btn_Close). CloseNotebook + 닫는 소리
+	void CloseNotebookByPlayer();
+
+	// 여닫는 소리 재생 (bIsUISound = true, NotebookSoundMinInterval 안에 다시 요청하면 무시)
+	void PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound);
+
+	// 마지막으로 여닫는 소리를 재생한 시각 (FPlatformTime 기준)
+	double LastNotebookSoundTime = -1.0e9;
 
 	// 직전에 띄운 성공 독백 인덱스 (다음 성공 때 제외)
 	int32 LastSuccessMonologueIndex = INDEX_NONE;

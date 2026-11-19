@@ -153,6 +153,78 @@ void ULCODialogueWidget::NativeConstruct()
 
 	BindLocalizationEvents();
 	RefreshVisibleText();
+	ApplyContinueHintStyle();
+}
+
+void ULCODialogueWidget::ApplyContinueHintStyle()
+{
+	if (!Text_ContinueHint)
+	{
+		return;
+	}
+
+	Text_ContinueHint->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	if (bOverrideContinueHintStyle)
+	{
+		FSlateFontInfo Font = Text_ContinueHint->GetFont();
+		Font.Size = ContinueHintFontSize;
+		Text_ContinueHint->SetFont(Font);
+		Text_ContinueHint->SetColorAndOpacity(FSlateColor(ContinueHintColor));
+	}
+}
+
+void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
+{
+	if (!Text_ContinueHint)
+	{
+		return;
+	}
+
+	// 대사가 다 출력된 뒤에만: 타이핑 중 / 자동 진행 / 선택지 / 전화 연출 중에는 숨김
+	const bool bChoicesShown = Border_Choices && Border_Choices->GetVisibility() != ESlateVisibility::Collapsed
+		&& Border_Choices->GetVisibility() != ESlateVisibility::Hidden;
+	const bool bShouldShow = !ActiveNodeID.IsNone() && !bIsTypewriting && !bAutoAdvanceActive && !bChoicesShown && !IsPhoneProgressBlocked();
+
+	if (bShouldShow != bContinueHintShown)
+	{
+		bContinueHintShown = bShouldShow;
+		ContinueHintElapsed = 0.f;
+
+		if (bShouldShow)
+		{
+			FText NextText;
+			if (const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+			{
+				NextText = LocalizationSubsystem->GetUIText(ContinueHintTextKey);
+			}
+
+			FString HintString = FString::Printf(TEXT("[%s] %s"), *ContinueHintKeyLabel, *NextText.ToString());
+			if (!ContinueHintArrow.IsEmpty())
+			{
+				HintString += TEXT(" ") + ContinueHintArrow;
+			}
+			Text_ContinueHint->SetText(FText::FromString(HintString));
+		}
+	}
+
+	// 기존 코드가 대사 표시 시점에 직접 보이게 바꾸므로, 매 프레임 실제 상태를 원하는 상태로 맞춤
+	const ESlateVisibility WantedVisibility = bShouldShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	if (Text_ContinueHint->GetVisibility() != WantedVisibility)
+	{
+		Text_ContinueHint->SetVisibility(WantedVisibility);
+	}
+
+	if (!bContinueHintShown)
+	{
+		return;
+	}
+
+	// 은은한 깜빡임 + 살짝 위아래
+	ContinueHintElapsed += DeltaSeconds;
+	const float Wave = FMath::Sin(ContinueHintElapsed * ContinueHintPulseSpeed * UE_TWO_PI);
+	const float Pulse = ContinueHintPulseSpeed > 0.f ? FMath::Lerp(ContinueHintMinOpacity, 1.f, 0.5f + 0.5f * Wave) : 1.f;
+	Text_ContinueHint->SetRenderOpacity(Pulse);
+	Text_ContinueHint->SetRenderTranslation(FVector2D(0.f, ContinueHintPulseSpeed > 0.f ? -ContinueHintBobAmplitude * Wave : 0.f));
 }
 
 void ULCODialogueWidget::NativeDestruct()
@@ -355,6 +427,7 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	TickFastForward(InDeltaTime);
+	UpdateContinueHint(InDeltaTime);
 	if (bTutorialOpen && bTutorialHolding)
 	{
 		if (!HasKeyboardFocus() || UGameplayStatics::IsGamePaused(this))

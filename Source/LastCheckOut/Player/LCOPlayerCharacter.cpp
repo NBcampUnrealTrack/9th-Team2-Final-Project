@@ -112,6 +112,13 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 	HeldCameraMesh->SetupAttachment(GetMesh());
 	HeldCameraMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeldCameraMesh->SetVisibility(false);
+	// 1인칭용 카메라 그림자 (내 화면에서는 숨기고 그림자만, 기본 숨김)
+	HeldCameraShadowMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldCameraShadowMesh"));
+	HeldCameraShadowMesh->SetupAttachment(GetMesh());
+	HeldCameraShadowMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldCameraShadowMesh->SetOwnerNoSee(true);
+	HeldCameraShadowMesh->bCastHiddenShadow = true;
+	HeldCameraShadowMesh->SetVisibility(false);
 	// 손전등 모델 (손 카메라와 같은 방식으로 손에 부착, 기본 숨김)
 	FlashlightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlashlightMesh"));
 	FlashlightMesh->SetupAttachment(GetMesh());
@@ -218,6 +225,8 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateCameraHeight(DeltaSeconds);
 	UpdateContainerCrouch();
 	UpdateFirstPersonArms();
+	// 카메라 위치가 다 정해진 뒤에 손에 든 카메라 쪽으로 옮기는 연출을 덧붙임
+	UpdateViewfinderZoomIn(DeltaSeconds);
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -456,7 +465,8 @@ void ALCOPlayerCharacter::UpdateCameraFOV(float DeltaSeconds)
 	const float SenseZoomAlpha = FMath::InterpEaseInOut(0.f, 1.f, GetSenseHoldProgress(), 2.f);
 	TargetFOV -= SenseZoomFOV * SenseZoomAlpha;
 	// 카메라 뷰파인더: 들면 서서히 줌인 (카메라 안으로 들어가는 느낌), 내리면 원래대로
-	ViewfinderAlpha = FMath::FInterpTo(ViewfinderAlpha, bInViewfinder ? 1.f : 0.f, DeltaSeconds, ViewfinderZoomSpeed);
+	// 손에 든 카메라 쪽으로 다가가는 동안에도 같이 줌인 (빨려 들어가는 느낌)
+	ViewfinderAlpha = FMath::FInterpTo(ViewfinderAlpha, (bInViewfinder || bEnteringViewfinder) ? 1.f : 0.f, DeltaSeconds, ViewfinderZoomSpeed);
 	TargetFOV -= ViewfinderZoomFOV * ViewfinderAlpha;
 	
 	// 대화 중 살짝 줌인, 끝나면 원래대로
@@ -704,6 +714,7 @@ void ALCOPlayerCharacter::HandleCameraEquipChanged(bool bEquipped)
 {
 	bCameraEquipped = bEquipped;
 	HeldCameraMesh->SetVisibility(bEquipped);
+	UpdateHeldCameraShadow();
 
 	// 뷰파인더는 눈에 대는 화면이라 1인칭으로 들어가고, 내리면 원래 시점으로 복귀
 	if (bEquipped)
@@ -731,6 +742,8 @@ void ALCOPlayerCharacter::HandleCameraEquipChanged(bool bEquipped)
 	}
 	else
 	{
+		// 다가가는 연출 도중에 내려도 바로 멈추고 원래 눈 위치로 빠짐
+		bEnteringViewfinder = false;
 		SetInViewfinder(false);
 	}
 
@@ -1372,10 +1385,34 @@ void ALCOPlayerCharacter::AttachHeldCamera()
 	// 1인칭에서는 팔과 같은 방식으로 그려야 손에 붙어 보임 (시야각 / 크기 동일)
 	HeldCameraMesh->SetFirstPersonPrimitiveType(bFirstPerson ? EFirstPersonPrimitiveType::FirstPerson : EFirstPersonPrimitiveType::None);
 	HeldCameraMesh->SetOwnerNoSee(false);
+	// 1인칭 카메라 메시는 그림자를 그림자용 메시에 맡김 (3인칭에서는 원래대로 직접 그림자)
+	HeldCameraMesh->SetCastShadow(!bFirstPerson);
+	UpdateHeldCameraShadow();
 
 	// 전신용 손전등 모델은 항상 3인칭 몸 손에 부착 (1인칭에서는 카메라에 붙은 손전등 팔이 대신 보여줌)
 	FlashlightMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, FlashlightSocket);
 	FlashlightMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+}
+
+void ALCOPlayerCharacter::UpdateHeldCameraShadow()
+{
+	// 1인칭으로 카메라를 들고 있을 때만 (3인칭에서는 실제 카메라 메시가 직접 그림자를 그림)
+	const bool bShow = bCameraEquipped && ViewMode == ELCOViewMode::FirstPerson;
+	if (bShow)
+	{
+		// 메시 / 재질 / 손 기준 위치를 실제 카메라 메시와 똑같이 (BP에서 메시나 위치를 바꿔도 자동 반영)
+		HeldCameraShadowMesh->SetStaticMesh(HeldCameraMesh->GetStaticMesh());
+		for (int32 MaterialIndex = 0; MaterialIndex < HeldCameraMesh->GetNumMaterials(); ++MaterialIndex)
+		{
+			HeldCameraShadowMesh->SetMaterial(MaterialIndex, HeldCameraMesh->GetMaterial(MaterialIndex));
+		}
+
+		// 3인칭 몸의 같은 손 소켓에 붙임 (그림자는 실제 몸 위치 기준이라 3인칭 몸 손이 맞음)
+		HeldCameraShadowMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, HeldCameraSocket);
+		HeldCameraShadowMesh->SetRelativeTransform(HeldCameraMesh->GetRelativeTransform());
+	}
+
+	HeldCameraShadowMesh->SetVisibility(bShow);
 }
 // ---------- 헤드밥 ----------
 
@@ -1499,8 +1536,11 @@ void ALCOPlayerCharacter::UpdateFirstPersonArms()
 	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
 	const bool bPlayingMontage = AnimInstance && AnimInstance->IsAnyMontagePlaying();
 
-	// 숨기는 경우: 뷰파인더 화면 / 1인칭으로 웅크리고 가만히 있을 때 (줍기·여는 동작 중에는 보임)
-	const bool bHide = bInViewfinder || (bHideArmsWhileCrouched && bFirstPerson && bIsCrouched && !bPlayingMontage);
+	// 손에 든 카메라 쪽으로 어느 정도 다가가면 (들어갈 때 / 빠질 때 모두) 손가락이 화면 앞으로 튀어나와 보여서 숨김
+	const bool bZoomedIntoCamera = bFirstPerson && ViewfinderZoomInAlpha >= ViewfinderHideArmsAlpha;
+
+	// 숨기는 경우: 뷰파인더 화면 / 카메라 쪽으로 다가간 중 / 1인칭으로 웅크리고 가만히 있을 때 (줍기·여는 동작 중에는 보임)
+	const bool bHide = bInViewfinder || bZoomedIntoCamera || (bHideArmsWhileCrouched && bFirstPerson && bIsCrouched && !bPlayingMontage);
 
 	// 상태가 바뀔 때만 처리
 	if (bHide == bFirstPersonArmsHidden)
@@ -1602,6 +1642,27 @@ void ALCOPlayerCharacter::EnterViewfinder()
 		return;
 	}
 
+	// 손에 든 카메라 쪽으로 다가가는 연출부터 (끝나면 UpdateViewfinderZoomIn에서 FinishEnterViewfinder 호출)
+	// 1인칭에서만 (카메라를 들면 항상 1인칭으로 바뀌지만 혹시 모를 경우 대비)
+	if (bZoomIntoHeldCamera && ViewMode == ELCOViewMode::FirstPerson)
+	{
+		bEnteringViewfinder = true;
+		return;
+	}
+
+	FinishEnterViewfinder();
+}
+
+void ALCOPlayerCharacter::FinishEnterViewfinder()
+{
+	bEnteringViewfinder = false;
+
+	// 타이머 / 연출 도중 카메라를 내렸으면 무시
+	if (!bCameraEquipped)
+	{
+		return;
+	}
+
 	// 팔이 사라지는 순간을 짧은 암전으로 가림 (카메라에 눈을 대는 느낌)
 	if (ViewfinderFadeTime > 0.f)
 	{
@@ -1625,4 +1686,34 @@ void ALCOPlayerCharacter::SetInViewfinder(bool bNewInViewfinder)
 	bInViewfinder = bNewInViewfinder;
 	UpdateViewfinderVisuals();
 	OnViewfinderChanged.Broadcast(bInViewfinder);
+}
+
+void ALCOPlayerCharacter::UpdateViewfinderZoomIn(float DeltaSeconds)
+{
+	// 들어가는 중이거나 뷰파인더 안이면 카메라에 눈을 댄 쪽(1), 아니면 원래 눈 위치(0)
+	const bool bTowardCamera = bEnteringViewfinder || bInViewfinder;
+	const float Step = DeltaSeconds / (bTowardCamera ? ViewfinderZoomInTime : ViewfinderZoomOutTime);
+	ViewfinderZoomInAlpha = FMath::Clamp(ViewfinderZoomInAlpha + (bTowardCamera ? Step : -Step), 0.f, 1.f);
+
+	// 다 다가갔으면 뷰파인더 화면으로
+	if (bEnteringViewfinder && ViewfinderZoomInAlpha >= 1.f)
+	{
+		FinishEnterViewfinder();
+	}
+
+	if (ViewfinderZoomInAlpha <= 0.f || ViewMode != ELCOViewMode::FirstPerson || !Camera->GetAttachParent())
+	{
+		return;
+	}
+
+	// 눈을 갖다 댈 위치: 손에 든 카메라 메시 기준 위치에서 바라보는 방향으로 조금 뒤
+	const FVector EyeTarget = HeldCameraMesh->GetComponentTransform().TransformPosition(ViewfinderEyeOffset)
+		- Camera->GetForwardVector() * ViewfinderEyeDistance;
+
+	// 이번 프레임에 계산된 원래 눈 위치(머리 높이 + 헤드밥)에서 그쪽으로 부드럽게 이동
+	// (헤드밥이 매 프레임 카메라 상대 위치를 다시 정하므로 누적되지 않음)
+	const float EasedAlpha = FMath::SmoothStep(0.f, 1.f, ViewfinderZoomInAlpha);
+	const FVector WorldDelta = (EyeTarget - Camera->GetComponentLocation()) * EasedAlpha;
+	const FTransform ParentTransform = Camera->GetAttachParent()->GetSocketTransform(Camera->GetAttachSocketName());
+	Camera->SetRelativeLocation(Camera->GetRelativeLocation() + ParentTransform.InverseTransformVectorNoScale(WorldDelta));
 }

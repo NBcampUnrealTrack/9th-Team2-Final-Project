@@ -174,6 +174,43 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Dialogue|Typewriter", meta = (ClampMin = "0.0"))
 	float TypewriterInterval = 0.035f;
 
+	// ---------- 대사 넘기기 안내 (Text_ContinueHint, "[F] 다음 ▶") ----------
+	// 대사가 다 출력된 뒤에만 표시. 타이핑 중 / 선택지 / 자동 진행 / 전화 연출 중에는 숨김 (표시만 담당, 진행 로직과 무관)
+
+	// 넘기기 키 글자. 대사 넘기기는 F 고정(NativeOnKeyDown)이라 키 설정과 연동하지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint")
+	FString ContinueHintKeyLabel = TEXT("F");
+
+	// "다음" 글자 (UI.csv 키)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint")
+	FName ContinueHintTextKey = TEXT("DIALOGUE_HINT_NEXT");
+
+	// 끝에 붙는 표시 (비우면 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint")
+	FString ContinueHintArrow = TEXT("▶");
+
+	// 끄면 WBP_Dialogue에 지정한 글꼴 크기 / 색을 그대로 사용
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint")
+	bool bOverrideContinueHintStyle = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint", meta = (EditCondition = "bOverrideContinueHintStyle", ClampMin = "6"))
+	int32 ContinueHintFontSize = 14;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint", meta = (EditCondition = "bOverrideContinueHintStyle"))
+	FLinearColor ContinueHintColor = FLinearColor(0.86f, 0.83f, 0.76f, 0.85f);
+
+	// 은은하게 깜빡이는 속도 (초당 왕복 횟수). 0이면 깜빡이지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint", meta = (ClampMin = "0.0"))
+	float ContinueHintPulseSpeed = 0.8f;
+
+	// 깜빡일 때 가장 흐린 투명도
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ContinueHintMinOpacity = 0.45f;
+
+	// 위아래로 움직이는 폭 (px). 0이면 움직이지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue|ContinueHint", meta = (ClampMin = "0.0"))
+	float ContinueHintBobAmplitude = 2.f;
+
 	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Dialogue|Typewriter")
 	void OnDialogueCharacterRevealed(const FString& RevealedCharacter);
 
@@ -211,6 +248,12 @@ protected:
 	TObjectPtr<UTextBlock> Text_ContinueHint;
 
 private:
+	// 대사 넘기기 안내 표시 / 깜빡임 (매 프레임, 표시만)
+	void ApplyContinueHintStyle();
+	void UpdateContinueHint(float DeltaSeconds);
+	bool bContinueHintShown = false;
+	float ContinueHintElapsed = 0.f;
+
 	void StopFastForward();
 	void TickFastForward(float DeltaSeconds);
 	bool bLeftControlHeld = false;

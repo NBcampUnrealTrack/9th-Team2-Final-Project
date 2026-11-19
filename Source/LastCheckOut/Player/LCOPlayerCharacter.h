@@ -404,14 +404,20 @@ protected:
 	void UpdateAppearanceVisibility(bool bFirstPerson);
 	// 시점에 맞는 메시의 손에 손 카메라 부착 (1인칭: 1인칭 메시 / 3인칭: 3인칭 메시)
 	void AttachHeldCamera();
+	// 1인칭일 때 손에 든 카메라 그림자용 메시 표시 갱신 (메시 / 위치를 HeldCameraMesh와 맞춤)
+	void UpdateHeldCameraShadow();
 	// 시점 / 손전등 상태에 맞게 손전등 팔, 모델 표시 갱신
 	void UpdateFlashlightVisuals();
 	// 카메라를 들고 1인칭이면(뷰파인더) 내 화면에서 팔 / 손 카메라 숨김
 	void UpdateViewfinderVisuals();
 	// 1인칭 팔 숨김 (뷰파인더 화면 / 웅크리고 가만히 있을 때 숨김, 줍기·여는 동작 중에는 보임)
 	void UpdateFirstPersonArms();
-	// 카메라를 다 들었을 때 뷰파인더로 들어감 (타이머로 호출)
+	// 카메라를 다 들었을 때 뷰파인더로 들어감 (타이머로 호출). 손에 든 카메라로 다가가는 연출이 켜져 있으면 연출부터 시작
 	void EnterViewfinder();
+	// 다가가는 연출이 끝났을 때 실제로 뷰파인더 화면에 들어감 (짧은 암전 + 상태 변경)
+	void FinishEnterViewfinder();
+	// 손에 든 카메라 쪽으로 시점이 다가가고 / 빠지는 연출 (Tick 마지막에 호출)
+	void UpdateViewfinderZoomIn(float DeltaSeconds);
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
 	void SetInViewfinder(bool bNewInViewfinder);
 	// 대화를 시작한 NPC를 찾아서 시점 고정, 대화가 끝나면 해제
@@ -525,6 +531,11 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UStaticMeshComponent> HeldCameraMesh;
+
+	// 1인칭에서 손에 든 카메라 그림자용 (3인칭 몸 손에 붙음, 내 화면에는 안 보이고 그림자만)
+	// 1인칭 카메라 메시는 1인칭 전용 방식으로 그려서 그림자가 안 생김. 메시 / 위치는 HeldCameraMesh를 자동으로 따라감
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<UStaticMeshComponent> HeldCameraShadowMesh;
 
 	// ---------- 입력 에셋 (BP에서 지정) ----------
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
@@ -684,7 +695,31 @@ protected:
 	// 카메라를 눈앞으로 드는 동작을 보여주는 시간 (이후 뷰파인더로 들어감, 0이면 바로 들어감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
 	float CameraRaiseTime = 0.35f;
-	
+
+	// 카메라를 다 든 뒤, 시점이 손에 든 카메라 쪽으로 다가가면서 뷰파인더로 들어가는 연출 사용
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
+	bool bZoomIntoHeldCamera = true;
+
+	// 손에 든 카메라 쪽으로 다가가는 시간 (뷰파인더에 들어갈 때)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.01"))
+	float ViewfinderZoomInTime = 0.35f;
+
+	// 카메라를 내릴 때 원래 눈 위치로 빠지는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.01"))
+	float ViewfinderZoomOutTime = 0.25f;
+
+	// 눈을 갖다 댈 위치 (손에 든 카메라 메시 기준, 0이면 카메라 메시 기준점 = 카메라 소켓 위치)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
+	FVector ViewfinderEyeOffset = FVector::ZeroVector;
+
+	// 눈을 갖다 댈 위치에서 이만큼 뒤에서 멈춤 (cm, 카메라 메시 안으로 파고들지 않게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
+	float ViewfinderEyeDistance = 8.f;
+
+	// 카메라 쪽으로 이만큼 다가가면 팔(손가락)을 숨김 (0 ~ 1, 0이면 다가가기 시작하자마자 / 1이면 다 다가갔을 때)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ViewfinderHideArmsAlpha = 0.4f;
+
 	// 대화 시 시점이 NPC 쪽으로 돌아가는 속도 (작을수록 천천히)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
 	float ConversationTurnSpeed = 5.f;
@@ -903,6 +938,10 @@ private:
 	float ViewfinderAlpha = 0.f;
 	// 뷰파인더 화면에 들어가 있는지 (카메라를 다 든 뒤 true)
 	bool bInViewfinder = false;
+	// 손에 든 카메라 쪽으로 다가가는 연출 중인지 (끝나면 뷰파인더로 들어감)
+	bool bEnteringViewfinder = false;
+	// 손에 든 카메라 쪽으로 다가간 정도 0 ~ 1 (1이면 카메라에 눈을 댄 위치)
+	float ViewfinderZoomInAlpha = 0.f;
 	FTimerHandle ViewfinderTimerHandle;
 
 	// 카메라를 들기 전 시점 (내리면 이 시점으로 복귀)

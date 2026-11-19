@@ -15,6 +15,7 @@ class UAudioComponent;
 // - 호텔 도착 맵: bStartScreenBlack이면 검은 화면 → 페이드 인 → 대화 시작, DepartureSoundNodeID 확인 시 택시 출발 사운드
 // - NextLevel이 비어 있으면 대화가 끝날 때 이동 · 시점 잠금 해제
 // - DriverLookTarget이 있으면 대사 전에 카메라를 그쪽으로 돌리고 시점 고정 (택시 뒷자리 → 기사)
+// - TunnelNodeID 대사가 나오면 TunnelActor를 보이게 하고 택시 쪽으로 이동 (택시가 터널로 들어가는 연출)
 UCLASS()
 class LASTCHECKOUT_API ALCOTaxiIntroDirector : public AActor
 {
@@ -158,6 +159,32 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|LookAtDriver", meta = (ClampMin = "0.0", Units = "s"))
 	float LookAtDriverDuration = 1.f;
 
+	// ---------- 터널 진입 ----------
+
+	// 이 대사가 화면에 나오면 터널 등장 (비우면 사용 안 함)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel")
+	FName TunnelNodeID;
+
+	// 택시 앞쪽(안개 속)에 배치한 터널 액터. Mobility는 Movable이어야 움직임
+	UPROPERTY(EditInstanceOnly, Category = "LCO|TaxiIntro|Tunnel")
+	TObjectPtr<AActor> TunnelActor;
+
+	// 대사가 나오기 전까지 터널 숨김
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel")
+	bool bHideTunnelUntilTriggered = true;
+
+	// 터널이 움직이는 방향 (월드 기준, 택시 앞 → 뒤)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel")
+	FVector TunnelMoveDirection = FVector(-1.f, 0.f, 0.f);
+
+	// 터널 이동 속도 (cm/s)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float TunnelMoveSpeed = 1500.f;
+
+	// 이만큼 움직이면 멈춤 (택시가 터널 안에 들어간 위치). 0이면 맵을 떠날 때까지 계속 이동
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel", meta = (ClampMin = "0.0", Units = "cm"))
+	float TunnelMoveDistance = 0.f;
+
 private:
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);
@@ -167,6 +194,13 @@ private:
 
 	UFUNCTION()
 	void HandleDialogueNodeConfirmed(FName ConfirmedDialogueID, FName NodeID);
+
+	UFUNCTION()
+	void HandleDialogueNodeEntered(FName EnteredDialogueID, FName NodeID);
+
+	// 터널 보이기 + 이동 시작 / 매 프레임 이동
+	void StartTunnelApproach();
+	void TickTunnelApproach();
 
 	// 검은 화면이면 (자막 →) 페이드 인 후, 아니면 바로 대화 시작
 	void BeginIntroSequence();
@@ -203,6 +237,10 @@ private:
 	FTimerHandle ArrivalBGMTimerHandle;
 	FTimerHandle LockInputTimerHandle;
 	FTimerHandle LookAtDriverTimerHandle;
+	FTimerHandle TunnelMoveTimerHandle;
+
+	float TunnelMovedDistance = 0.f;
+	float TunnelLastMoveTime = 0.f;
 
 	FRotator LookAtStartRotation = FRotator::ZeroRotator;
 	float LookAtStartTime = 0.f;
@@ -232,4 +270,5 @@ private:
 	bool bLookLockedByDriver = false;
 	bool bSeatedLookLimited = false;
 	bool bCharacterFrozen = false;
+	bool bTunnelStarted = false;
 };

@@ -132,6 +132,7 @@ KEYBIND_MOVE_FORWARD,앞으로 이동,Move Forward,前進,向前移动,向前移
 KEYBIND_MOVE_BACKWARD,뒤로 이동,Move Backward,後退,向后移动,向後移動,Retroceder,Reculer,Rückwärts,Mover para trás,Liiku taaksepäin
 KEYBIND_MOVE_LEFT,왼쪽 이동,Move Left,左移動,向左移动,向左移動,Mover a la izquierda,Aller à gauche,Nach links,Mover para a esquerda,Liiku vasemmalle
 KEYBIND_MOVE_RIGHT,오른쪽 이동,Move Right,右移動,向右移动,向右移動,Mover a la derecha,Aller à droite,Nach rechts,Mover para a direita,Liiku oikealle
+KEYBIND_MOVE,이동,Move,移動,移动,移動,Moverse,Se déplacer,Bewegen,Mover,Liiku
 KEYBIND_SPRINT,달리기,Sprint,ダッシュ,冲刺,衝刺,Correr,Courir,Sprinten,Correr,Juokse
 KEYBIND_CROUCH,앉기,Crouch,しゃがむ,蹲下,蹲下,Agacharse,S'accroupir,Ducken,Agachar,Kyykisty
 KEYBIND_INTERACT,상호작용,Interact,インタラクト,互动,互動,Interactuar,Interagir,Interagieren,Interagir,Vuorovaikuta
@@ -155,3 +156,7 @@ CAPTION_ARRIVAL_PERSON,"에릭 리드, 로열 패스넷 생명보험 조사관",
 CAPTION_ARRIVAL_PLACE,호스티아 호텔 정문,"Hotel Hostia, Main Entrance",ホテル・ホスティア 正門,霍斯蒂亚酒店 正门,霍斯蒂亞飯店 正門,"Hotel Hostia, entrada principal","Hôtel Hostia, entrée principale","Hotel Hostia, Haupteingang","Hotel Hostia, entrada principal","Hotel Hostia, pääsisäänkäynti"
 PHONE_CALL_SENIOR,선배에게 전화한다,Call my senior colleague,先輩に電話する,给前辈打电话,打電話給前輩,Llamar a mi compañero veterano,Appeler mon collègue expérimenté,Den erfahrenen Kollegen anrufen,Ligar para meu colega mais experiente,Soita vanhemmalle kollegalle
 PHONE_REPORT_COMPANY,회사에 진행 상황을 보고한다,Report my progress to the office,会社に進捗を報告する,向公司汇报调查进展,向公司報告調查進度,Informar a la oficina de mis avances,Faire mon rapport au bureau,Der Firma den Ermittlungsstand melden,Relatar o andamento à empresa,Raportoi edistymisestä toimistolle
+OBJECTIVE_LABEL,목표,Objective,目標,目标,目標,Objetivo,Objectif,Ziel,Objetivo,Tavoite
+OBJECTIVE_C1_ENTER_HOTEL,호텔로 들어가자,Enter the hotel,ホテルに入ろう,进入酒店,進入飯店,Entra en el hotel,Entrer dans l'hôtel,Das Hotel betreten,Entre no hotel,Mene hotelliin
+OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に会おう,去见经理,去見經理,Reúnete con el gerente,Rencontrer le directeur,Den Direktor treffen,Encontre o gerente,Tapaa johtaja
+DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava

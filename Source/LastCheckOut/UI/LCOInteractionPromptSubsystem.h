@@ -30,6 +30,10 @@ public:
 	void NotifyBlockingWidgetVisibilityChanged(UUserWidget* Widget, bool bIsVisible);
 	void RefreshInteractionPrompt();
 
+	// 상호작용 문구를 숨겨야 하는 상태인지 (대화 / 인벤토리 등 BlockingWidget, 일시정지, 마우스 커서 표시)
+	// 이정표 UI 등 다른 HUD가 같은 기준으로 숨김 처리할 때 사용
+	bool IsHUDSuppressed() const { return IsInteractionPromptSuppressed(); }
+
 private:
 	UFUNCTION()
 	void HandleFocusChanged(ULCOInteractComponent* NewFocus);

@@ -1,6 +1,9 @@
 #include "Game/LCOScareEventVolume.h"
 #include "LastCheckOut.h"
 #include "Game/LCOScareDoor.h"
+#include "Interaction/LCOOpenableBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
@@ -26,9 +29,9 @@ void ALCOScareEventVolume::BeginPlay()
 	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
 
 	// 대상 미설정 경고 (배치 실수 확인용)
-	if (TargetDoors.IsEmpty())
+	if (TargetDoors.IsEmpty() && TargetOpenableDoors.IsEmpty() && DoorsToUnlock.IsEmpty())
 	{
-		UE_LOG(LogLCOCore, Warning, TEXT("[LCOScareEventVolume] %s: TargetDoors is empty"), *GetName());
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOScareEventVolume] %s: TargetDoors / TargetOpenableDoors are empty"), *GetName());
 	}
 
 	for (ALCOScareDoor* Door : TargetDoors)
@@ -61,9 +64,9 @@ void ALCOScareEventVolume::HandleBeginOverlap(UPrimitiveComponent* OverlappedCom
 	bHasTriggered = true;
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Triggered (Type = %s, Doors = %d, Delay = %.2f)"),
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Triggered (Type = %s, Doors = %d, OpenableDoors = %d, Action = %s, Delay = %.2f)"),
 		*GetName(), ScareType == ELCOScareType::SlamFromAjar ? TEXT("SlamFromAjar") : TEXT("PeekAndSlam"),
-		TargetDoors.Num(), StartDelay);
+		TargetDoors.Num(), TargetOpenableDoors.Num(), *UEnum::GetValueAsString(OpenableAction), StartDelay);
 
 	if (StartDelay > 0.f)
 	{
@@ -94,7 +97,138 @@ void ALCOScareEventVolume::PlayScareOnDoors()
 		}
 	}
 
+	PlayOpenableAction();
+
 	OnScareTriggered();
+}
+
+void ALCOScareEventVolume::PlayOpenableAction()
+{
+	// 잠금만 풀 문
+	for (ALCOOpenableBase* Door : DoorsToUnlock)
+	{
+		if (IsValid(Door))
+		{
+			Door->Unlock();
+
+			// Log Test
+			UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Unlock %s"), *GetName(), *Door->GetName());
+		}
+	}
+
+	if (TargetOpenableDoors.IsEmpty())
+	{
+		return;
+	}
+
+	switch (OpenableAction)
+	{
+	case ELCOOpenableScareAction::Open:
+		OpenOpenableDoors();
+		break;
+
+	case ELCOOpenableScareAction::Close:
+		CloseOpenableDoors();
+		break;
+
+	case ELCOOpenableScareAction::OpenThenClose:
+		OpenOpenableDoors();
+		if (OpenableHoldTime > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(OpenableHoldTimer, this, &ThisClass::CloseOpenableDoors, OpenableHoldTime, false);
+		}
+		else
+		{
+			CloseOpenableDoors();
+		}
+		break;
+
+	case ELCOOpenableScareAction::CloseAndLock:
+		CloseOpenableDoors();
+		for (ALCOOpenableBase* Door : TargetOpenableDoors)
+		{
+			if (IsValid(Door))
+			{
+				Door->Lock();
+			}
+		}
+		break;
+
+	case ELCOOpenableScareAction::UnlockAndOpen:
+		for (ALCOOpenableBase* Door : TargetOpenableDoors)
+		{
+			if (IsValid(Door))
+			{
+				Door->Unlock();
+			}
+		}
+		OpenOpenableDoors();
+		break;
+	}
+}
+
+void ALCOScareEventVolume::OpenOpenableDoors()
+{
+	for (ALCOOpenableBase* Door : TargetOpenableDoors)
+	{
+		if (!IsValid(Door))
+		{
+			continue;
+		}
+
+		if (Door->IsOpen())
+		{
+			continue;
+		}
+
+		if (Door->IsLocked())
+		{
+			// Log Test
+			UE_LOG(LogLCOCore, Warning, TEXT("[LCOScareEventVolume] %s: %s is locked, cannot open"), *GetName(), *Door->GetName());
+			continue;
+		}
+
+		Door->Open();
+
+		if (DoorOpenSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DoorOpenSound, Door->GetActorLocation());
+		}
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Open %s"), *GetName(), *Door->GetName());
+	}
+
+	OnOpenableDoorsOpened();
+}
+
+void ALCOScareEventVolume::CloseOpenableDoors()
+{
+	for (ALCOOpenableBase* Door : TargetOpenableDoors)
+	{
+		if (!IsValid(Door))
+		{
+			continue;
+		}
+
+		if (!Door->IsOpen())
+		{
+			continue;
+		}
+
+		Door->Close();
+
+		if (DoorCloseSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DoorCloseSound, Door->GetActorLocation());
+		}
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Close %s"), *GetName(), *Door->GetName());
+	}
+
+	OnOpenableDoorsClosed();
+	HideActorsAfter();
 }
 
 void ALCOScareEventVolume::HandleDoorSlammed(ALCOScareDoor* Door)

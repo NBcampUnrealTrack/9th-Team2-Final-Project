@@ -1619,13 +1619,35 @@ void ALCOPlayerCharacter::UpdateConversationFocus(float DeltaSeconds)
 
 	// 바라볼 위치: NPC 머리 뼈 (없으면 NPC 위치 + 높이)
 	FVector FocusLocation = Target->GetActorLocation() + FVector(0.f, 0.f, ConversationFocusHeight);
-	if (const ACharacter* TargetCharacter = Cast<ACharacter>(Target))
+
+	// 메타휴먼 NPC는 기본 Mesh(숨겨진 Manny)와 실제로 보이는 몸(Body / Face)이 따로 움직임
+	// → 실제로 화면에 보이는 메시 중 머리 뼈가 있는 것을 우선 사용, 없으면 기본 Mesh
+	const USkeletalMeshComponent* HeadMesh = nullptr;
+	TArray<USkeletalMeshComponent*> TargetMeshes;
+	Target->GetComponents<USkeletalMeshComponent>(TargetMeshes);
+	for (const USkeletalMeshComponent* TargetMesh : TargetMeshes)
 	{
-		const USkeletalMeshComponent* TargetMesh = TargetCharacter->GetMesh();
-		if (TargetMesh && TargetMesh->DoesSocketExist(ConversationFocusBone))
+		if (TargetMesh->IsVisible() && TargetMesh->GetSkeletalMeshAsset() && TargetMesh->DoesSocketExist(ConversationFocusBone))
 		{
-			FocusLocation = TargetMesh->GetSocketLocation(ConversationFocusBone);
+			HeadMesh = TargetMesh;
+			break;
 		}
+	}
+	if (!HeadMesh)
+	{
+		if (const ACharacter* TargetCharacter = Cast<ACharacter>(Target))
+		{
+			const USkeletalMeshComponent* DefaultMesh = TargetCharacter->GetMesh();
+			if (DefaultMesh && DefaultMesh->DoesSocketExist(ConversationFocusBone))
+			{
+				HeadMesh = DefaultMesh;
+			}
+		}
+	}
+	if (HeadMesh)
+	{
+		// 머리 뼈는 목 위쪽(뒤통수 아래)이라 얼굴 높이로 살짝 올림
+		FocusLocation = HeadMesh->GetSocketLocation(ConversationFocusBone) + FVector(0.f, 0.f, ConversationFocusBoneOffset);
 	}
 
 	// 카메라에서 NPC 얼굴을 바라보는 방향으로 천천히 회전 (몸은 PUBG식 회전으로 자동으로 따라 돎)

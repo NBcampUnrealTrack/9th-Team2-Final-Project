@@ -728,6 +728,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
 	FName ConversationFocusBone = TEXT("head");
 
+	// 머리 뼈 위치에서 위로 올려 볼 높이 (cm, 머리 뼈는 목 위쪽이라 얼굴 높이에 맞춤)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
+	float ConversationFocusBoneOffset = 8.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Conversation")
 	float ConversationFocusHeight = 60.f;
 	

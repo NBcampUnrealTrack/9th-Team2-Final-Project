@@ -1,5 +1,6 @@
 #include "Game/LCOTaxiIntroDirector.h"
 #include "Game/LCOGameMode.h"
+#include "Game/LCOTaxiScrollSegment.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
@@ -13,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
+#include "Camera/CameraShakeBase.h"
 #include "TimerManager.h"
 
 namespace
@@ -56,6 +58,9 @@ void ALCOTaxiIntroDirector::BeginPlay()
 	}
 
 	SetQuickSlotHUDHidden(this, true);
+
+	// 창밖 배경 조각 (로딩 화면 동안 미리 배치)
+	SpawnScrollSegments();
 
 	// 좌석: 캐릭터 움직임 끄기 (중력으로 떨어지지 않게)
 	if (bFreezeCharacter)
@@ -117,6 +122,9 @@ void ALCOTaxiIntroDirector::HandleLoadingFinished(bool bSuccess)
 
 void ALCOTaxiIntroDirector::ScheduleIntroDialogue()
 {
+	// 화면이 보이는 시점부터 달리는 중
+	StartDrivingEffects();
+
 	GetWorldTimerManager().SetTimer(StartDialogueTimerHandle, this, &ThisClass::BeginIntroSequence, StartDelay, false);
 }
 
@@ -294,6 +302,19 @@ void ALCOTaxiIntroDirector::StartTunnelApproach()
 	bTunnelStarted = true;
 	TunnelActor->SetActorHiddenInGame(false);
 
+	// 이동 거리가 없으면 시간으로 터널 진입 판단
+	if (TunnelMoveDistance <= 0.f)
+	{
+		if (TunnelEnterDelay > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(TunnelEnterTimerHandle, this, &ThisClass::HandleTaxiEnteredTunnel, TunnelEnterDelay, false);
+		}
+		else
+		{
+			HandleTaxiEnteredTunnel();
+		}
+	}
+
 	if (TunnelMoveSpeed <= 0.f || TunnelMoveDirection.IsNearlyZero())
 	{
 		return;
@@ -332,6 +353,7 @@ void ALCOTaxiIntroDirector::TickTunnelApproach()
 	if (TunnelMoveDistance > 0.f && TunnelMovedDistance >= TunnelMoveDistance)
 	{
 		GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
+		HandleTaxiEnteredTunnel();
 	}
 }
 
@@ -551,6 +573,9 @@ void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(LockInputTimerHandle);
 	GetWorldTimerManager().ClearTimer(LookAtDriverTimerHandle);
 	GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
+	GetWorldTimerManager().ClearTimer(TunnelEnterTimerHandle);
+	GetWorldTimerManager().ClearTimer(DrivingTimerHandle);
+	GetWorldTimerManager().ClearTimer(TravelFadeTimerHandle);
 	RestoreSeatedLookLimit();
 
 	if (LocationCaptionWidget)
@@ -637,11 +662,23 @@ void ALCOTaxiIntroDirector::HandleDialogueFinished(FName FinishedDialogueID, boo
 	// 다음 맵이 없으면 (호텔 도착 맵) 여기서 잠금 해제
 	if (NextLevel.IsNull())
 	{
+		StopDrivingEffects(TravelFadeOutDuration);
 		UnlockPlayerInput();
 		return;
 	}
 
-	if (bCompletedNormally)
+	if (!bCompletedNormally)
+	{
+		return;
+	}
+	bDialogueCompleted = true;
+
+	// 터널 진입으로 이미 페이드 아웃했으면 끝난 뒤 바로 이동, 아니면 지금 페이드 아웃
+	if (!bFadeOutStarted)
+	{
+		BeginFadeOut();
+	}
+	else if (bFadeOutFinished)
 	{
 		TravelToNextLevel();
 	}
@@ -672,4 +709,237 @@ void ALCOTaxiIntroDirector::TravelToNextLevel()
 	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Travel: %s (Entry = %s)"),
 		*NextLevel.ToString(), *NextPlayerStartTag.ToString());
 	GameMode->TravelToLevel(NextLevel, NextPlayerStartTag, bAutoSaveOnArrival);
+}
+
+void ALCOTaxiIntroDirector::StartDrivingEffects()
+{
+	if (bDrivingStarted)
+	{
+		return;
+	}
+	bDrivingStarted = true;
+
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+
+	// 카메라 흔들림 (멈출 때까지 반복)
+	if (DrivingCameraShake && PlayerController && PlayerController->PlayerCameraManager)
+	{
+		ActiveDrivingShake = PlayerController->PlayerCameraManager->StartCameraShake(DrivingCameraShake, DrivingShakeScale);
+	}
+
+	// 엔진 루프 사운드
+	if (EngineLoopSound)
+	{
+		EngineLoopComponent = UGameplayStatics::CreateSound2D(this, EngineLoopSound, EngineLoopVolume,
+			1.f, 0.f, nullptr, false, true);
+		if (EngineLoopComponent)
+		{
+			if (EngineFadeInTime > 0.f)
+			{
+				EngineLoopComponent->FadeIn(EngineFadeInTime, 1.f);
+			}
+			else
+			{
+				EngineLoopComponent->Play();
+			}
+		}
+	}
+
+	// 배경 스크롤
+	bScrollingActive = ScrollSpeed > 0.f && !ScrollDirection.IsNearlyZero() && (ScrollingActors.Num() > 0 || SpawnedSegments.Num() > 0);
+	if (bScrollingActive)
+	{
+		DrivingLastTickTime = GetWorld()->GetTimeSeconds();
+		GetWorldTimerManager().SetTimer(DrivingTimerHandle, this, &ThisClass::TickDriving, 0.01f, true);
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Driving effects start (Scroll = %d actors, Shake = %s, Engine = %s)"),
+		bScrollingActive ? ScrollingActors.Num() + SpawnedSegments.Num() : 0,
+		ActiveDrivingShake ? TEXT("true") : TEXT("false"),
+		EngineLoopComponent ? TEXT("true") : TEXT("false"));
+}
+
+void ALCOTaxiIntroDirector::TickDriving()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float DeltaSeconds = Now - DrivingLastTickTime;
+	DrivingLastTickTime = Now;
+
+	// 창밖 배경: 직접 배치한 액터 / 스폰한 조각 (반복 구간이 다름)
+	if (bScrollingActive)
+	{
+		ScrollActorGroup(ScrollingActors, ScrollLoopLength, DeltaSeconds);
+		ScrollActorGroup(SpawnedSegments, SegmentLoopLength, DeltaSeconds);
+	}
+}
+
+void ALCOTaxiIntroDirector::ScrollActorGroup(const TArray<TObjectPtr<AActor>>& Actors, float LoopLength, float DeltaSeconds) const
+{
+	if (Actors.Num() == 0 || LoopLength <= 0.f)
+	{
+		return;
+	}
+
+	const FVector Direction = ScrollDirection.GetSafeNormal();
+	const FVector Step = Direction * ScrollSpeed * DeltaSeconds;
+	const FVector Center = GetActorLocation();
+	const float HalfLoop = LoopLength * 0.5f;
+
+	for (AActor* ScrollActor : Actors)
+	{
+		if (!IsValid(ScrollActor))
+		{
+			continue;
+		}
+
+		ScrollActor->AddActorWorldOffset(Step);
+
+		// 액터마다 따로 되돌림 → 조각끼리 간격이 항상 유지됨
+		const float Along = FVector::DotProduct(ScrollActor->GetActorLocation() - Center, Direction);
+		if (Along > HalfLoop)
+		{
+			ScrollActor->AddActorWorldOffset(-Direction * LoopLength);
+		}
+	}
+}
+
+void ALCOTaxiIntroDirector::SpawnScrollSegments()
+{
+	if (!ScrollSegmentClass || ScrollSegmentCount <= 0 || ScrollDirection.IsNearlyZero() || SpawnedSegments.Num() > 0)
+	{
+		return;
+	}
+
+	const float SegmentLength = GetDefault<ALCOTaxiScrollSegment>(ScrollSegmentClass)->GetSegmentLength();
+	if (SegmentLength <= 0.f)
+	{
+		return;
+	}
+
+	// 조각 +X = 택시 앞쪽
+	const FVector Forward = -ScrollDirection.GetSafeNormal();
+	const FRotator SegmentRotation = Forward.Rotation();
+	SegmentLoopLength = SegmentLength * ScrollSegmentCount;
+
+	// 거울 반전은 짝수 개여야 마지막 조각 → 첫 조각 이음매도 맞음
+	if (bMirrorAlternateSegments && ScrollSegmentCount % 2 == 1)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] ScrollSegmentCount should be even when mirroring (%d)"), ScrollSegmentCount);
+	}
+
+	for (int32 Index = 0; Index < ScrollSegmentCount; ++Index)
+	{
+		// 택시 뒤쪽 끝부터 앞쪽으로 이어 붙임 (디렉터가 전체 구간 가운데)
+		const float AlongForward = -SegmentLoopLength * 0.5f + SegmentLength * (Index + 0.5f);
+		const FVector Location = GetActorLocation() + ScrollSegmentOffset + Forward * AlongForward;
+
+		const bool bMirror = bMirrorAlternateSegments && (Index % 2 == 1);
+		const FTransform SpawnTransform(SegmentRotation, Location, FVector(bMirror ? -1.f : 1.f, 1.f, 1.f));
+
+		ALCOTaxiScrollSegment* Segment = GetWorld()->SpawnActorDeferred<ALCOTaxiScrollSegment>(
+			ScrollSegmentClass, SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Segment)
+		{
+			continue;
+		}
+
+		// 나무 배치가 조각마다 다르게 (컨스트럭션 전에 시드 설정)
+		Segment->SetScatterSeed(ScrollSegmentBaseSeed + Index);
+		Segment->FinishSpawning(SpawnTransform);
+		SpawnedSegments.Add(Segment);
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Spawned %d scroll segments (Length = %.0f, Loop = %.0f)"),
+		SpawnedSegments.Num(), SegmentLength, SegmentLoopLength);
+}
+
+void ALCOTaxiIntroDirector::HandleTaxiEnteredTunnel()
+{
+	if (bTaxiInTunnel)
+	{
+		return;
+	}
+	bTaxiInTunnel = true;
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Taxi entered tunnel"));
+
+	// 터널 들어가는 장면까지만 보여 주고 페이드 아웃 (다음 맵이 있을 때만)
+	if (bFadeOutOnTunnelEnter && !NextLevel.IsNull())
+	{
+		BeginFadeOut();
+	}
+}
+
+void ALCOTaxiIntroDirector::StopDrivingEffects(float FadeOutTime)
+{
+	if (EngineLoopComponent)
+	{
+		if (FadeOutTime > 0.f)
+		{
+			EngineLoopComponent->FadeOut(FadeOutTime, 0.f);
+		}
+		else
+		{
+			EngineLoopComponent->Stop();
+		}
+		EngineLoopComponent = nullptr;
+	}
+
+	if (ActiveDrivingShake)
+	{
+		APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+		if (PlayerController && PlayerController->PlayerCameraManager)
+		{
+			PlayerController->PlayerCameraManager->StopCameraShake(ActiveDrivingShake, false);
+		}
+		ActiveDrivingShake = nullptr;
+	}
+}
+
+void ALCOTaxiIntroDirector::BeginFadeOut()
+{
+	if (bFadeOutStarted)
+	{
+		return;
+	}
+	bFadeOutStarted = true;
+
+	// Log Test
+	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Fade out (%.1fs)"), TravelFadeOutDuration);
+
+	// 화면은 검은색으로 유지 (대사 UI는 그 위에 계속 표시, 로딩 화면 / 도착 맵 검은 화면으로 이어짐)
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (PlayerController && PlayerController->PlayerCameraManager)
+	{
+		PlayerController->PlayerCameraManager->StartCameraFade(0.f, 1.f, TravelFadeOutDuration, FLinearColor::Black, false, true);
+	}
+
+	StopDrivingEffects(TravelFadeOutDuration);
+
+	if (TravelFadeOutDuration > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(TravelFadeTimerHandle, this, &ThisClass::HandleFadeOutFinished, TravelFadeOutDuration, false);
+	}
+	else
+	{
+		HandleFadeOutFinished();
+	}
+}
+
+void ALCOTaxiIntroDirector::HandleFadeOutFinished()
+{
+	bFadeOutFinished = true;
+
+	// 스크롤 정지 (화면이 이미 검음)
+	bScrollingActive = false;
+	GetWorldTimerManager().ClearTimer(DrivingTimerHandle);
+
+	// 대화가 끝났으면 이동, 아니면 대화가 끝날 때 이동
+	if (bDialogueCompleted)
+	{
+		TravelToNextLevel();
+	}
 }

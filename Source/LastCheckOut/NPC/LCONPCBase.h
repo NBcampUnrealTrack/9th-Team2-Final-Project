@@ -249,7 +249,25 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Routine")
 	bool bRoutineEnabled = true;
 
+public:
+	// NPC를 보이게 하고 루틴을 켠다. (구역 트리거가 호출한다)
+	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
+	void ActivateNPC();
+
+	// NPC를 숨기고 충돌과 루틴을 끈다. 들고 있는 물건(카트)도 같이 숨긴다.
+	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
+	void DeactivateNPC();
+
+	UFUNCTION(BlueprintPure, Category = "NPC|Routine")
+	bool IsNPCActive() const { return bNPCActive; }
+
+protected:
+	// 켜면 시작할 때 숨겨지고 루틴이 꺼진다. 트리거가 ActivateNPC를 부를 때 나타나 일을 시작한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Routine")
+	bool bStartInactive = false;
+
 private:
+	bool bNPCActive = true;
 	int32 RoutineIndex = 0;
 #pragma endregion
 

@@ -83,6 +83,12 @@ void ALCONPCBase::BeginPlay()
 	{
 		SetActorTickEnabled(true);
 	}
+
+	// 시작할 때 숨겨 두는 NPC (트리거가 켤 때까지 보이지도 움직이지도 않는다)
+	if (bStartInactive)
+	{
+		DeactivateNPC();
+	}
 }
 
 void ALCONPCBase::PossessedBy(AController* NewController)
@@ -369,6 +375,53 @@ bool ALCONPCBase::IsPlayerBeingChased() const
 #pragma endregion
 
 #pragma region 루틴 (활동 지점)
+
+void ALCONPCBase::ActivateNPC()
+{
+	if (bNPCActive)
+	{
+		return;
+	}
+	bNPCActive = true;
+
+	SetActorHiddenInGame(false);
+	SetActorEnableCollision(true);
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->SetMovementMode(MOVE_Walking);
+	}
+	if (AActor* Prop = CarriedProp.Get())
+	{
+		Prop->SetActorHiddenInGame(false);
+	}
+	bRoutineEnabled = true;
+}
+
+void ALCONPCBase::DeactivateNPC()
+{
+	bNPCActive = false;
+
+	bRoutineEnabled = false;
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
+	{
+		AIController->StopMovement();
+	}
+
+	// 들고 있는 물건(카트)도 함께 사라진다.
+	if (AActor* Prop = CarriedProp.Get())
+	{
+		Prop->SetActorHiddenInGame(true);
+	}
+	SetActorHiddenInGame(true);
+
+	// 충돌을 끄면 바닥이 사라져 캐릭터가 아래로 떨어진다. 이동을 먼저 멈춘 뒤 충돌을 끈다.
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+		Movement->DisableMovement();
+	}
+	SetActorEnableCollision(false);
+}
 
 ALCOActivitySpot* ALCONPCBase::GetNextRoutineSpot()
 {

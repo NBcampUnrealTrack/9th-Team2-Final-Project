@@ -157,11 +157,13 @@ void ALCONPCBase::Tick(float DeltaSeconds)
 	}
 #endif
 
+	const bool bHeadActive = UpdateHeadLook(DeltaSeconds);
+
 	const AActor* Partner = ConversationPartner.Get();
 	if (!Partner)
 	{
-		// 대화 상대가 없으면 회전할 필요가 없으므로, 디버그 표시가 꺼져 있을 때만 Tick을 끈다.
-		if (!bDrawDebugStatus)
+		// 대화 상대가 없으면 회전할 필요가 없으므로, 디버그 표시와 머리 움직임이 모두 없을 때만 Tick을 끈다.
+		if (!bDrawDebugStatus && !bHeadActive)
 		{
 			SetActorTickEnabled(false);
 		}
@@ -183,6 +185,65 @@ void ALCONPCBase::Tick(float DeltaSeconds)
 	}
 
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), ToPartner.Rotation(), DeltaSeconds, TurnInterpSpeed));
+}
+
+void ALCONPCBase::SetHeadLookTarget(AActor* Target)
+{
+	HeadLookTarget = Target;
+	SetActorTickEnabled(true);
+}
+
+void ALCONPCBase::ClearHeadLookTarget()
+{
+	HeadLookTarget.Reset();
+}
+
+bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
+{
+	// 지정한 대상을 우선하고, 없으면 대화 상대를 바라본다.
+	const AActor* Target = HeadLookTarget.Get();
+	if (!Target)
+	{
+		Target = ConversationPartner.Get();
+	}
+
+	float TargetYaw = 0.f;
+	float TargetPitch = 0.f;
+	if (Target)
+	{
+		// 눈 위치는 머리뼈의 월드 위치를 쓴다. 뼈를 찾지 못하면 캡슐 크기로 추정한다.
+		FVector Eye = GetActorLocation() + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() * 0.8f);
+		if (const USkeletalMeshComponent* MeshComp = GetMesh())
+		{
+			static const FName HeadBoneName(TEXT("head"));
+			if (MeshComp->GetBoneIndex(HeadBoneName) != INDEX_NONE)
+			{
+				Eye = MeshComp->GetSocketLocation(HeadBoneName);
+			}
+		}
+		const APawn* TargetPawn = Cast<APawn>(Target);
+		const FVector Aim = TargetPawn ? TargetPawn->GetPawnViewLocation() : Target->GetActorLocation();
+		const FVector ToTarget = Aim - Eye;
+		if (!ToTarget.IsNearlyZero())
+		{
+			const FRotator ToTargetRot = ToTarget.Rotation();
+			TargetYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, ToTargetRot.Yaw), -MaxHeadYaw, MaxHeadYaw);
+			TargetPitch = FMath::Clamp(ToTargetRot.Pitch, -MaxHeadPitch, MaxHeadPitch);
+		}
+	}
+
+	HeadLookYaw = FMath::FInterpTo(HeadLookYaw, TargetYaw, DeltaSeconds, HeadLookInterpSpeed);
+	HeadLookPitch = FMath::FInterpTo(HeadLookPitch, TargetPitch, DeltaSeconds, HeadLookInterpSpeed);
+
+	// 대상이 없고 정면에 거의 돌아왔으면 정확히 맞추고 끝낸다.
+	if (!Target && FMath::Abs(HeadLookYaw) < 0.1f && FMath::Abs(HeadLookPitch) < 0.1f)
+	{
+		HeadLookYaw = 0.f;
+		HeadLookPitch = 0.f;
+		return false;
+	}
+
+	return true;
 }
 
 void ALCONPCBase::BeginConversation(AActor* Partner)
@@ -215,7 +276,7 @@ void ALCONPCBase::EndConversation()
 
 	bInConversation = false;
 	ConversationPartner.Reset();
-	SetActorTickEnabled(bDrawDebugStatus);
+	// Tick은 머리가 정면으로 돌아오면 스스로 꺼진다.
 
 	// BT를 재개한다.
 	if (const AAIController* AIController = Cast<AAIController>(GetController()))

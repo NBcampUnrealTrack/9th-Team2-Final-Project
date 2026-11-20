@@ -8,6 +8,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/PrimitiveComponent.h"
 #include "Sound/SoundBase.h"
+#include "Game/LCOViewFocusComponent.h"
+#include "UI/LCOMonologueSubsystem.h"
+#include "TimerManager.h"
 
 ALCOGlitchApparitionVolume::ALCOGlitchApparitionVolume()
 {
@@ -36,6 +39,12 @@ ALCOGlitchApparitionVolume::ALCOGlitchApparitionVolume()
 	AppearPostProcess->bEnabled = false;
 	AppearPostProcess->BlendWeight = 1.f;
 	AppearPostProcess->Priority = 11.f;
+
+	// 얼어붙기 + 살짝 줌인 (회전 없음)
+	ViewFocus = CreateDefaultSubobject<ULCOViewFocusComponent>(TEXT("ViewFocus"));
+	ViewFocus->bTurnToTarget = false;
+	ViewFocus->ZoomFOV = 10.f;
+	ViewFocus->ZoomSpeed = 2.f;
 }
 
 void ALCOGlitchApparitionVolume::BeginPlay()
@@ -103,6 +112,12 @@ void ALCOGlitchApparitionVolume::ShowApparition()
 
 	StartAppearEffect();
 
+	// 보는 것과 상관없이 시간을 세면 나타난 순간을 본 순간으로 처리
+	if (bSeen)
+	{
+		HandleSeen();
+	}
+
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition shown (WaitUntilSeen = %s, AppearEffect = %.2f s)"),
 		*GetName(), bWaitUntilSeen ? TEXT("true") : TEXT("false"), bAppearEffectActive ? AppearEffectDuration : 0.f);
@@ -137,6 +152,7 @@ void ALCOGlitchApparitionVolume::Tick(float DeltaSeconds)
 
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Apparition seen"), *GetName());
+			HandleSeen();
 			OnApparitionSeen();
 		}
 
@@ -225,10 +241,60 @@ void ALCOGlitchApparitionVolume::FinishGlitch()
 	SetApparitionStencil(false);
 	LCOScare::SetActorsVisible(ApparitionActors, false);
 
+	ViewFocus->StopFocus();
+
+	if (bMonologueAfterVanish)
+	{
+		ScheduleMonologue();
+	}
+
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Glitch finished, apparition hidden"), *GetName());
 
 	OnGlitchFinished();
+}
+
+void ALCOGlitchApparitionVolume::HandleSeen()
+{
+	if (bFreezeOnSeen)
+	{
+		// 사라질 때(FinishGlitch)까지 유지
+		ViewFocus->StartFocus(nullptr, 0.f);
+	}
+
+	if (!bMonologueAfterVanish)
+	{
+		ScheduleMonologue();
+	}
+}
+
+void ALCOGlitchApparitionVolume::ScheduleMonologue()
+{
+	if (MonologueKeys.IsEmpty())
+	{
+		return;
+	}
+
+	if (MonologueDelay > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(MonologueTimer, this, &ThisClass::ShowMonologue, MonologueDelay, false);
+	}
+	else
+	{
+		ShowMonologue();
+	}
+}
+
+void ALCOGlitchApparitionVolume::ShowMonologue()
+{
+	// 여러 줄이면 독백 UI가 순서대로 이어서 표시
+	for (const FName& MonologueKey : MonologueKeys)
+	{
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, MonologueKey);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGlitchApparition] %s: Monologue (Keys = %d)"), *GetName(), MonologueKeys.Num());
 }
 
 bool ALCOGlitchApparitionVolume::IsAnyApparitionInView() const

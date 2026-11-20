@@ -14,6 +14,7 @@ INTERACT_OPEN_DOOR,문 열기,Open Door,ドアを開ける,开门,開門,Abrir p
 INTERACT_CLOSE_DOOR,문 닫기,Close Door,ドアを閉める,关门,關門,Cerrar puerta,Fermer la porte,Tür schließen,Fechar porta,Sulje ovi
 INTERACT_EXAMINE,조사하기,Examine,調べる,调查,調查,Examinar,Examiner,Untersuchen,Examinar,Tutki
 INTERACT_PICKUP,줍기,Pick Up,拾う,拾取,拾取,Recoger,Ramasser,Aufheben,Pegar,Poimi
+INTERACT_PICKUP_FORMAT,{0} 줍기,Pick Up {0},{0}を拾う,拾取{0},拾取{0},Recoger {0},Ramasser {0},{0} aufheben,Pegar {0},Poimi: {0}
 INTERACT_TALK,대화하기,Talk,話す,交谈,交談,Hablar,Parler,Sprechen,Falar,Puhu
 INTERACT_USE,사용하기,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
 MENU_NEW_GAME,새 게임,New Game,ニューゲーム,新游戏,新遊戲,Nueva partida,Nouvelle partie,Neues Spiel,Novo jogo,Uusi peli
@@ -80,6 +81,7 @@ NOTIFICATION_ITEM_ACQUIRED_FORMAT,{0} 획득,Acquired {0},{0}を入手,获得{0}
 MONOLOGUE_SENSE_SUCCESS,여기... 뭔가 중요한 단서가 있는 것 같다.,There's something important here...,ここに...何か重要な手がかりがある気がする。,这里...好像有什么重要的线索。,這裡...好像有什麼重要的線索。,Aquí... hay algo importante.,Il y a quelque chose d'important ici...,Hier... ist etwas Wichtiges.,Aqui... há algo importante.,Täällä... on jotain tärkeää.
 MONOLOGUE_SENSE_FAIL,...아무것도 느껴지지 않는다.,...I don't sense anything.,...何も感じない。,...什么也感觉不到。,...什麼也感覺不到。,...No siento nada.,...Je ne ressens rien.,...Ich spüre nichts.,...Não sinto nada.,...En tunne mitään.
 MONOLOGUE_SENSE_NOT_READY,숨부터 고르자.,I need to catch my breath first.,まずは息を整えないと。,先喘口气吧。,先喘口氣吧。,Primero necesito recuperar el aliento.,Je dois d'abord reprendre mon souffle.,Ich muss erst zu Atem kommen.,Preciso recuperar o fôlego primeiro.,Minun täytyy ensin vetää henkeä.
+MONOLOGUE_ITEM_ALREADY_OWNED,...이건 이미 가지고 있다.,...I already have this.,...これはもう持っている。,...这个我已经有了。,...這個我已經有了。,...Ya tengo esto.,...J'ai déjà ça.,...Das habe ich schon.,...Já tenho isso.,...Minulla on jo tämä.
 NOTEBOOK_DEDUCTION_HINT,흠... 뭔가 이어 볼 만한 단서가 있을 것 같은데.,Hmm... I feel like some of these clues connect.,うーん...結びつけられそうな手がかりがある気がする。,嗯...感觉有些线索可以联系起来。,嗯...感覺有些線索可以聯繫起來。,Mmm... creo que algunas pistas encajan.,Hmm... certains indices pourraient se relier.,Hm... einige Hinweise könnten zusammenpassen.,Hmm... acho que algumas pistas se conectam.,Hmm... jotkin vihjeet saattavat liittyä toisiinsa.
 NOTEBOOK_DEDUCTION_SUCCESS_TITLE,새로운 추리 — {0},New Deduction — {0},新たな推理 — {0},新的推理 — {0},新的推理 — {0},Nueva deducción — {0},Nouvelle déduction — {0},Neue Schlussfolgerung — {0},Nova dedução — {0},Uusi päätelmä — {0}
 NOTEBOOK_DEDUCTION_HEADER_CLUE,증거,Evidence,証拠,证据,證據,Pruebas,Preuves,Beweise,Provas,Todisteet

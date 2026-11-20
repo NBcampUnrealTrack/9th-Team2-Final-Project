@@ -51,7 +51,7 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Waypoint")
 	TObjectPtr<AActor> TargetActor;
 
-	// 우측 하단 조작키 안내를 같이 표시할지 (도착 직후 튜토리얼 단계에서만 켬)
+	// 우측 중단 조작키 안내를 같이 표시할지 (도착 직후 튜토리얼 단계에서만 켬)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Waypoint")
 	bool bShowControlHints = true;
 

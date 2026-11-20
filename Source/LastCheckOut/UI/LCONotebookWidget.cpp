@@ -25,6 +25,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "Sound/SoundBase.h"
 
 namespace LCONotebookWidgetPrivate
@@ -495,7 +497,10 @@ void ULCONotebookWidget::RebuildEntryList()
 		{
 			ApplyEntryTags(Item, CurrentEntries[i]);
 		}
-		Item->SetDone(IsEntryDone(CurrentEntries[i]));
+		const bool bDone = IsEntryDone(CurrentEntries[i]);
+		Item->SetDone(bDone);
+		// 목표 탭의 완료 항목만 제목에 취소선 (다른 탭 / 지도 버튼은 기존 모양 그대로)
+		Item->SetStrikethrough(bDone && TabCategory == ELCONotebookCategory::Objective);
 		Panel_EntryList->AddChild(Item);
 		EntryItemWidgets.Add(Item);
 
@@ -1169,6 +1174,21 @@ bool ULCONotebookWidget::IsEntryDone(const FLCONotebookEntry& Entry) const
 
 	const FString ActPrefix(TEXT("ACT:"));
 	const FString EventPrefix(TEXT("EVENT:"));
+	const FString GuidePrefix(TEXT("GUIDE:"));
+
+	// GUIDE:목표문구키 → 이정표 목표를 달성함 (LCOObjectiveGuideSubsystem 달성 기록, 세이브에 저장됨)
+	if (DoneWhen.StartsWith(GuidePrefix, ESearchCase::CaseSensitive))
+	{
+		const FString ObjectiveKey = DoneWhen.RightChop(GuidePrefix.Len()).TrimStartAndEnd();
+		if (!IsIdentifier(ObjectiveKey))
+		{
+			return WarnInvalid();
+		}
+
+		const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+		const ULCOObjectiveGuideSubsystem* Guide = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+		return Guide && Guide->IsGuideObjectiveCompleted(FName(*ObjectiveKey));
+	}
 
 	// ACT:n → 현재 챕터 번호가 n 이상
 	if (DoneWhen.StartsWith(ActPrefix, ESearchCase::CaseSensitive))

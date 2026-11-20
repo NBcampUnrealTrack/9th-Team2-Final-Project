@@ -15,6 +15,7 @@
 #include "Save/LCOWorldStateSubsystem.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "Core/LCOGameSettingsSubsystem.h"
@@ -194,13 +195,19 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 		{
 			DialogueSubsystem->ResetDialogueProgress();
 		}
+
+		// 6-1) 달성한 이정표 목표 기록 삭제 (이정표 서브시스템도 LocalPlayer 단위)
+		if (ULCOObjectiveGuideSubsystem* GuideSubsystem = LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>())
+		{
+			GuideSubsystem->ResetCompletedGuideObjectives();
+		}
 	}
 
 	// 7) 시간대 초기화 (정오 이후부터 다시 시작)
 	LCOGameInstance->SetCurrentTimeOfDay(ELCOTimeOfDay::Noon);
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartNewGameProgress: Notebook / Carry / WorldState / Puzzle / Story / Dialogue / TimeOfDay reset"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartNewGameProgress: Notebook / Carry / WorldState / Puzzle / Story / Dialogue / Guide / TimeOfDay reset"));
 }
 
 void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStartTag, bool bAutoSaveOnArrival)

@@ -13,7 +13,10 @@
 #include "HAL/PlatformTime.h"
 #include "Inventory/InventoryComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Notebook/LCONotebookSubsystem.h"
 #include "Story/LCOStorySubsystem.h"
+#include "UI/LCOCameraUISubsystem.h"
+#include "UI/LCOCameraUIWidget.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "UI/LCOLocationCaptionWidget.h"
@@ -192,6 +195,9 @@ void ULCOObjectiveGuideSubsystem::HandleStateFlagChanged(FName FlagName, bool bI
 
 void ULCOObjectiveGuideSubsystem::HandleLoadingFinished(bool bSuccess)
 {
+	// 이어하기: 수첩 복원이 끝난 뒤 달성한 목표 중 수첩에 없는 것 보충 (이 기능 이전 세이브 등)
+	SyncNotebookObjectives();
+
 	if (bWaitingForLoading)
 	{
 		bWaitingForLoading = false;
@@ -222,8 +228,22 @@ void ULCOObjectiveGuideSubsystem::ShowGuide()
 		return;
 	}
 
-	// 달성 아이템이 있는 목표는 캐릭터의 인벤토리를 확인한 뒤 표시 (캐릭터가 아직 없으면 Tick에서 다시 시도)
 	const ALCOWaypointMarker* Marker = ActiveMarker.Get();
+
+	// 이미 달성한 목표면 표시하지 않음 (목표 문구 / 마커 / 조작키 안내 모두)
+	// 이어하기는 세이브 복원이 끝난 뒤(로딩 화면 종료 후) 이 함수가 불리므로 복원된 기록으로 판정됨
+	const FName ObjectiveKey = GetMarkerObjectiveKey(Marker);
+	if (!ObjectiveKey.IsNone() && IsGuideObjectiveCompleted(ObjectiveKey))
+	{
+		bWaitingForPawn = false;
+		bCompletedForWorld = true;
+		SyncNotebookObjectives();
+		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] %s already completed -> objective skipped (%s)"),
+			*ObjectiveKey.ToString(), *World->GetMapName());
+		return;
+	}
+
+	// 달성 아이템이 있는 목표는 캐릭터의 인벤토리를 확인한 뒤 표시 (캐릭터가 아직 없으면 Tick에서 다시 시도)
 	const bool bNeedsItemCheck = Marker && !Marker->GetCompleteWhenHasItem().IsNone();
 	APawn* Pawn = PlayerController->GetPawn();
 	if (bNeedsItemCheck && !Pawn)
@@ -237,6 +257,7 @@ void ULCOObjectiveGuideSubsystem::ShowGuide()
 	if (bNeedsItemCheck && HasCompleteItem(Pawn))
 	{
 		bCompletedForWorld = true;
+		RecordGuideObjectiveCompleted(Marker);
 		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Already has %s -> objective skipped (%s)"),
 			*Marker->GetCompleteWhenHasItem().ToString(), *World->GetMapName());
 		return;
@@ -259,6 +280,9 @@ void ULCOObjectiveGuideSubsystem::ShowGuide()
 	GuideWidget->AddToViewport(ViewportZOrder);
 	GuideWidget->SetSuppressed(IsGuideSuppressed());
 	GuideWidget->StartGuide(ActiveMarker.Get());
+
+	// 화면에 표시되는 목표를 수첩 목표 탭에도 추가
+	SyncNotebookObjectives(Marker);
 
 	if (bNeedsItemCheck)
 	{
@@ -314,6 +338,19 @@ bool ULCOObjectiveGuideSubsystem::IsGuideSuppressed()
 		}
 	}
 
+	// 카메라 모드(1번, 뷰파인더)가 켜져 있으면 이정표 전체를 숨김 (카메라 UI 쪽 상태를 읽기만 함)
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>())
+		{
+			const ULCOCameraUIWidget* CameraWidget = CameraUI->GetCameraUIWidget();
+			if (CameraWidget && CameraWidget->IsCameraMode())
+			{
+				return true;
+			}
+		}
+	}
+
 	// 장소 자막 (BlockingWidget에 등록되지 않으므로 직접 확인)
 	const double Now = FPlatformTime::Seconds();
 	if (Now >= NextCaptionCheckTime)
@@ -363,6 +400,18 @@ void ULCOObjectiveGuideSubsystem::Tick(float DeltaTime)
 	}
 
 	GuideWidget->SetSuppressed(IsGuideSuppressed());
+
+	// 카메라 사진 팝업(우측 중단)이 떠 있으면 같은 자리의 조작키 패널만 잠깐 숨김
+	bool bPhotoVisible = false;
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>())
+		{
+			const ULCOCameraUIWidget* CameraWidget = CameraUI->GetCameraUIWidget();
+			bPhotoVisible = CameraWidget && CameraWidget->IsPhotoVisible();
+		}
+	}
+	GuideWidget->SetControlsOccluded(bPhotoVisible);
 }
 
 bool ULCOObjectiveGuideSubsystem::HasCompleteItem(const APawn* Pawn) const
@@ -407,8 +456,118 @@ void ULCOObjectiveGuideSubsystem::HandleInventoryChanged()
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective complete (got %s)"), *ActiveMarker->GetCompleteWhenHasItem().ToString());
 		UnbindInventory();
+		RecordGuideObjectiveCompleted(ActiveMarker.Get());
 		GuideWidget->CompleteObjective();
 	}
+}
+
+FName ULCOObjectiveGuideSubsystem::GetMarkerObjectiveKey(const ALCOWaypointMarker* Marker)
+{
+	return Marker ? Marker->GetObjectiveTextKey() : NAME_None;
+}
+
+void ULCOObjectiveGuideSubsystem::RecordGuideObjectiveCompleted(const ALCOWaypointMarker* Marker)
+{
+	const FName ObjectiveKey = GetMarkerObjectiveKey(Marker);
+	if (ObjectiveKey.IsNone() || CompletedGuideObjectives.Contains(ObjectiveKey))
+	{
+		return;
+	}
+
+	CompletedGuideObjectives.Add(ObjectiveKey);
+	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective recorded as completed: %s"), *ObjectiveKey.ToString());
+
+	// 수첩 목표 탭 (처음 보는 목표면 여기서 추가, 이미 있으면 완료 판정만 바뀜)
+	SyncNotebookObjectives();
+}
+
+void ULCOObjectiveGuideSubsystem::SyncNotebookObjectives(const ALCOWaypointMarker* ShownMarker)
+{
+	for (const FName& ObjectiveKey : CompletedGuideObjectives)
+	{
+		AddNotebookObjective(ObjectiveKey, false);
+	}
+
+	const FName ShownKey = GetMarkerObjectiveKey(ShownMarker);
+	if (!ShownKey.IsNone())
+	{
+		AddNotebookObjective(ShownKey, true);
+	}
+}
+
+void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool bIsNew)
+{
+	UGameInstance* GameInstance = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	if (ObjectiveKey.IsNone() || !Notebook || Notebook->HasEntry(ObjectiveKey))
+	{
+		return;
+	}
+
+	FLCONotebookEntry Entry;
+	Entry.EntryID = ObjectiveKey;
+	Entry.Category = ELCONotebookCategory::Objective;
+	Entry.bIsNew = bIsNew;
+
+	// 제목 / 설명은 Notebook.csv의 <키>_TITLE / <키>_DESC를 수첩이 언어별로 찾음. 아래는 CSV에 없을 때의 대체 문구
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
+	{
+		const FText UIText = Localization->GetUIText(ObjectiveKey);
+		Entry.Title = UIText.ToString() == ObjectiveKey.ToString() ? FText::FromName(ObjectiveKey) : UIText;
+	}
+
+	Notebook->AddEntry(Entry);
+}
+
+void ULCOObjectiveGuideSubsystem::RestoreCompletedGuideObjectives(const TArray<FName>& InCompleted)
+{
+	CompletedGuideObjectives.Reset();
+	for (const FName& ObjectiveKey : InCompleted)
+	{
+		if (!ObjectiveKey.IsNone())
+		{
+			CompletedGuideObjectives.AddUnique(ObjectiveKey);
+		}
+	}
+	ReevaluateSkippedGuide();
+}
+
+void ULCOObjectiveGuideSubsystem::ResetCompletedGuideObjectives()
+{
+	CompletedGuideObjectives.Reset();
+	ReevaluateSkippedGuide();
+}
+
+void ULCOObjectiveGuideSubsystem::ReevaluateSkippedGuide()
+{
+	// 기록이 바뀌기 전(새 게임 / 이어하기 적용 전, 이전 플레이의 기록)으로 이 맵 목표를 건너뛰었으면 다시 판정
+	// 화면에 표시 중이거나 대기 중인 경우는 그대로 둠
+	UWorld* World = ActiveWorld.Get();
+	if (!World || GuideWidget || !bCompletedForWorld)
+	{
+		return;
+	}
+
+	CleanupGuide();
+	TryStartForWorld(World);
+}
+
+void ULCOObjectiveGuideSubsystem::NotifyLeavingMapByTransition()
+{
+	// 지금 화면에 목표가 표시되어 있을 때만 (플래그 대기 중 / 이미 달성 / 달성 연출 중은 제외)
+	const ALCOWaypointMarker* Marker = ActiveMarker.Get();
+	if (!Marker || !GuideWidget || bCompletedForWorld || GuideWidget->IsFinished())
+	{
+		return;
+	}
+
+	// 아이템으로 달성하는 목표(예: E01 → 지배인을 만나자)는 맵을 떠나도 달성이 아님
+	if (!Marker->GetCompleteWhenHasItem().IsNone())
+	{
+		return;
+	}
+
+	RecordGuideObjectiveCompleted(Marker);
 }
 
 TStatId ULCOObjectiveGuideSubsystem::GetStatId() const

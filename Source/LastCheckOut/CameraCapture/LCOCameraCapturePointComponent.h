@@ -42,4 +42,10 @@ public:
 	// 촬영 완료 처리
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	void MarkCaptured();
+
+	// ---------- 에디터 전용 배치 확인 (Map Check) ----------
+#if WITH_EDITOR
+	// 레벨에 놓인 촬영 지점에 CaptureID / PhotoImage가 비어 있으면 Map Check 경고 (런타임 동작과 무관)
+	virtual void CheckForErrors() override;
+#endif
 };

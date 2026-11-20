@@ -27,6 +27,22 @@ ALCOWaypointMarker::ALCOWaypointMarker()
 #endif
 }
 
+void ALCOWaypointMarker::PostLoad()
+{
+	Super::PostLoad();
+
+	// 이전 버전의 CompleteWhenHasItem 값을 새 달성 조건으로 옮김 (기존 맵의 2단계 E01 마커 등)
+	if (!CompleteWhenHasItem.IsNone())
+	{
+		if (CompleteCondition == ELCOWaypointCompleteCondition::None)
+		{
+			CompleteCondition = ELCOWaypointCompleteCondition::HasItem;
+			CompleteValue = CompleteWhenHasItem;
+		}
+		CompleteWhenHasItem = NAME_None;
+	}
+}
+
 FVector ALCOWaypointMarker::GetMarkerBaseLocation() const
 {
 	return IsValid(TargetActor) ? TargetActor->GetActorLocation() : GetActorLocation();

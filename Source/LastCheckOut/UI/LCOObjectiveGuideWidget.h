@@ -71,7 +71,7 @@ public:
 	// 언어 / 키 설정이 바뀌었을 때 글자 다시 채우기
 	void RefreshTexts();
 
-	// 목표 달성 (마커의 CompleteWhenHasItem 획득). 다른 UI에 가려져 있으면 다시 보일 때 취소선 → 페이드 아웃
+	// 목표 달성 (마커의 달성 조건 충족). 다른 UI에 가려져 있으면 다시 보일 때 취소선 → 페이드 아웃
 	void CompleteObjective();
 
 	// 달성 연출까지 끝나 완전히 사라졌는지

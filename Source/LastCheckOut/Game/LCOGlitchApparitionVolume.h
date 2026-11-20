@@ -12,6 +12,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 class USoundBase;
+class ULCOViewFocusComponent;
 
 // 공포 연출: 복도 끝에 서 있던 인물이 화면 글리치와 함께 사라짐
 // 1) 플레이어가 볼륨에 들어오면 화면이 AppearEffectDuration 동안 흔들리며(Tab 능력과 같은 효과) ApparitionActors가 나타남 (시작할 때 자동으로 숨김)
@@ -23,6 +24,8 @@ class USoundBase;
 // - bGlitchOnlyApparition: 형체 메시에 Custom Stencil(GlitchStencilValue)을 켜서 형체 부분에만 글리치
 //   (프로젝트 설정 r.CustomDepth = 3 필요, 머티리얼 파라미터 GlitchStencil / GlitchOnlyMask 사용)
 // - 한 번만 발생. 발생 여부는 맵 이동 / 세이브 시 유지
+// - bFreezeOnSeen: 인물을 본 순간부터 사라질 때까지 이동 / 시점 잠금 + 살짝 줌인 (설정은 ViewFocus 컴포넌트)
+// - MonologueKeys: 하단 자막 독백 (UI.csv 키). bMonologueAfterVanish로 본 순간 / 사라진 뒤 선택
 // - PlayerStart를 볼륨 안에 두지 말 것 (시작하자마자 발생함)
 UCLASS()
 class LASTCHECKOUT_API ALCOGlitchApparitionVolume : public AActor, public ILCOSaveableActor
@@ -126,9 +129,29 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<USoundBase> GlitchSound;
 
+	// 인물을 본 순간부터 사라질 때까지 이동 / 시점 잠금 + 살짝 줌인
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Focus")
+	bool bFreezeOnSeen = true;
+
+	// 띄울 독백 (UI.csv 키, 하단 자막). 비우면 없음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Monologue")
+	TArray<FName> MonologueKeys;
+
+	// 체크하면 인물이 사라진 뒤, 끄면 인물을 본 순간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Monologue")
+	bool bMonologueAfterVanish = false;
+
+	// 독백이 뜨기까지 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Monologue", meta = (ClampMin = "0.0", Units = "s"))
+	float MonologueDelay = 0.5f;
+
 	// 플레이어 감지 볼륨
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<UBoxComponent> TriggerBox;
+
+	// 시점 연출 (줌 정도 등은 여기서 조절)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Focus")
+	TObjectPtr<ULCOViewFocusComponent> ViewFocus;
 
 	// 화면 전체 글리치 (글리치 중에만 켜짐)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
@@ -154,6 +177,14 @@ private:
 	void ShowApparition();
 	void StartGlitch();
 	void FinishGlitch();
+
+	// 인물을 본 순간 (잠금 / 독백 시작)
+	void HandleSeen();
+
+	void ScheduleMonologue();
+	void ShowMonologue();
+
+	FTimerHandle MonologueTimer;
 
 	// 인물 중 하나라도 화면 안에 보이는지
 	bool IsAnyApparitionInView() const;

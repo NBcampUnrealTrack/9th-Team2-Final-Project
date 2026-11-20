@@ -79,6 +79,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|CorridorSwap", meta = (ClampMin = "0.0", Units = "s"))
 	float SeenDialogueDelay = 0.5f;
 
+	// 대화(SeenDialogueID)가 없을 때 시점 고정을 유지하는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|CorridorSwap", meta = (ClampMin = "0.0", Units = "s"))
+	float SeenFocusDuration = 2.f;
+
 	// 대상을 본 순간부터 대화가 끝날 때까지 이동 / 시점 입력 잠금
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|CorridorSwap")
 	bool bLockPlayerOnSeen = true;

@@ -7,7 +7,53 @@
 #include "DrawDebugHelpers.h"
 #include "BrainComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	// 캐릭터의 머리뼈 월드 위치를 구한다. 눈 높이로 약간 올린다. 실패하면 false.
+	// 메타휴먼 NPC는 GetMesh()가 숨겨 둔 Quinn/Manny라 머리뼈 위치가 실제 눈과 다르다. 그래서 "Body" 이름의 보이는 메시를 먼저 찾는다.
+	bool GetHeadEyeLocation(const ACharacter* Character, FVector& OutLocation)
+	{
+		if (!Character)
+		{
+			return false;
+		}
+
+		static const FName HeadBone(TEXT("head"));
+		static const FName BodyName(TEXT("Body"));
+
+		const USkeletalMeshComponent* Found = nullptr;
+		TArray<USkeletalMeshComponent*> Meshes;
+		Character->GetComponents<USkeletalMeshComponent>(Meshes);
+		for (const USkeletalMeshComponent* Mesh : Meshes)
+		{
+			if (Mesh && Mesh->GetFName() == BodyName && Mesh->GetBoneIndex(HeadBone) != INDEX_NONE)
+			{
+				Found = Mesh;
+				break;
+			}
+		}
+
+		if (!Found)
+		{
+			const USkeletalMeshComponent* Default = Character->GetMesh();
+			if (Default && Default->GetBoneIndex(HeadBone) != INDEX_NONE)
+			{
+				Found = Default;
+			}
+		}
+
+		if (!Found)
+		{
+			return false;
+		}
+
+		OutLocation = Found->GetSocketLocation(HeadBone) + FVector(0.f, 0.f, 10.f);
+		return true;
+	}
+}
 
 #pragma region 초기화와 이동 속도
 
@@ -213,17 +259,27 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 	{
 		// 눈 위치는 머리뼈의 월드 위치를 쓴다. 뼈를 찾지 못하면 캡슐 크기로 추정한다.
 		FVector Eye = GetActorLocation() + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() * 0.8f);
-		if (const USkeletalMeshComponent* MeshComp = GetMesh())
-		{
-			static const FName HeadBoneName(TEXT("head"));
-			if (MeshComp->GetBoneIndex(HeadBoneName) != INDEX_NONE)
-			{
-				Eye = MeshComp->GetSocketLocation(HeadBoneName);
-			}
-		}
+		GetHeadEyeLocation(this, Eye);
+
+		// 바라볼 위치: 캐릭터는 머리뼈(+눈 높이 보정), 머리뼈가 없는 폰은 눈 위치, 나머지는 액터 위치이다.
+		// 카메라 위치는 쓰지 않는다. (3인칭이나 카메라 오프셋이 있으면 상대의 눈이 아닌 엉뚱한 곳을 보게 된다)
 		const APawn* TargetPawn = Cast<APawn>(Target);
-		const FVector Aim = TargetPawn ? TargetPawn->GetPawnViewLocation() : Target->GetActorLocation();
-		const FVector ToTarget = Aim - Eye;
+		FVector Aim = TargetPawn ? TargetPawn->GetPawnViewLocation() : Target->GetActorLocation();
+		GetHeadEyeLocation(Cast<ACharacter>(Target), Aim);
+		#if ENABLE_DRAW_DEBUG
+			if (bDrawHeadLookDebug)
+			{
+				// 파랑 구 = NPC 눈 위치, 빨강 구 = 바라보는 목표, 초록 선 = 시선 방향. 글자는 현재 각도(목표 각도)이다.
+				DrawDebugLine(GetWorld(), Eye, Aim, FColor::Green, false, 0.f, 0, 1.5f);
+				DrawDebugSphere(GetWorld(), Eye, 5.f, 8, FColor::Blue, false, 0.f);
+				DrawDebugSphere(GetWorld(), Aim, 5.f, 8, FColor::Red, false, 0.f);
+				DrawDebugString(GetWorld(), Eye + FVector(0.f, 0.f, 25.f),
+					FString::Printf(TEXT("Yaw %.1f / Pitch %.1f  (Aim-Eye pitch %.1f)"), HeadLookYaw, HeadLookPitch, (Aim - Eye).Rotation().Pitch),
+					nullptr, FColor::White, 0.f, true);
+			}
+#endif
+
+			const FVector ToTarget = Aim - Eye;
 		if (!ToTarget.IsNearlyZero())
 		{
 			const FRotator ToTargetRot = ToTarget.Rotation();

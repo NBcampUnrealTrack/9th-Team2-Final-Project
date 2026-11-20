@@ -166,6 +166,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
 	float HeadLookInterpSpeed = 6.f;
 
+	// 머리 시선 확인용. 파랑 구(NPC 눈 위치), 빨강 구(바라보는 목표), 초록 선(시선)과 현재 각도를 그린다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Debug")
+	bool bDrawHeadLookDebug = false;
+
 private:
 	// 머리 각도를 목표로 한 프레임 진행한다. 아직 움직이는 중이거나 대상이 있으면 true를 돌려준다.
 	bool UpdateHeadLook(float DeltaSeconds);

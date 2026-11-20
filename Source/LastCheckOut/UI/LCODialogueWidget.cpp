@@ -571,6 +571,7 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 	LastLineSpeakerID = NAME_None;
 	bActiveDialogueStartedAsFirstConversation = bPlayFirstConversation;
 	bActiveDialogueCompletedNormally = false;
+	PendingGiveEvents.Reset();
 	bActiveDialogueIsPostT15 = false;
 	bActiveDialogueConfirms407 = false;
 	LastVoicePlaybackTime = -FLT_MAX;
@@ -684,6 +685,19 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	const bool bCompletedFirstConversation = bActiveDialogueStartedAsFirstConversation && bCompletedNormally
 		&& ActiveNodeID != NotebookConfiscatedNodeID;
 
+	// 모아 둔 GIVE_ 이벤트: 정상 완료면 닫은 뒤 지급, 아니면 버림
+	TArray<FName> GiveEventsToGrant;
+	if (bCompletedNormally)
+	{
+		GiveEventsToGrant = PendingGiveEvents;
+	}
+	else if (PendingGiveEvents.Num() > 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCODialogue] Dialogue %s closed before completion -> %d pending GIVE event(s) discarded"),
+			*ClosingDialogueID.ToString(), PendingGiveEvents.Num());
+	}
+	PendingGiveEvents.Reset();
+
 	ClearAutoAdvanceTimer();
 	ClearTypewriterTimer();
 
@@ -725,6 +739,13 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	ActiveNPC.Reset();
 	Interactor.Reset();
 	OnDialogueWidgetClosed.Broadcast(NPC, ClosingDialogueID, bCompletedNormally, bCompletedFirstConversation);
+
+	// 대화 진행 기록(첫 대화 완료 등)이 반영된 뒤 지급 → 이정표 달성 연출도 대화가 닫힌 뒤 나옴
+	// 이미 가지고 있으면 지급하지 않는 기존 확인은 HandleDefaultDialogueEvent 안에 그대로 있음
+	for (const FName& GiveEvent : GiveEventsToGrant)
+	{
+		HandleDefaultDialogueEvent(GiveEvent);
+	}
 }
 
 void ULCODialogueWidget::UnbindFromOptionsInput()
@@ -1150,7 +1171,16 @@ void ULCODialogueWidget::ShowCurrentLine()
 	{
 		// Mark before any inventory/delegate callback can refresh or replace the dialogue.
 		bActiveNodeEventDispatched = true;
-		HandleDefaultDialogueEvent(EventID);
+		// GIVE_ 아이템 지급은 대화가 정상 완료될 때까지 미룸 (CloseDialogue에서 지급 / 폐기)
+		// 그 외 이벤트와 OnDialogueEvent 알림은 지금처럼 이 대사에서 바로 처리
+		if (EventID.ToString().StartsWith(TEXT("GIVE_"), ESearchCase::CaseSensitive))
+		{
+			PendingGiveEvents.AddUnique(EventID);
+		}
+		else
+		{
+			HandleDefaultDialogueEvent(EventID);
+		}
 		OnDialogueEvent.Broadcast(DisplayDialogueID, DisplayNodeID, EventID);
 		if (NodeActivationSerial != DisplaySerial) return;
 	}

@@ -2,6 +2,44 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "Inventory/InventoryComponent.h" // FItemData 포함 (GetItemData 반환형)
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
+#include "Localization/LCOLocalizationSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
+
+namespace LCOFieldItemPrivate
+{
+	// 상호작용 문구 형식 (UI.csv, {0} = 아이템 이름)
+	static const FName PickupPromptFormatKey(TEXT("INTERACT_PICKUP_FORMAT"));
+
+	// 중복 획득이 불가능한 아이템을 이미 가지고 있을 때 독백 (UI.csv)
+	static const FName AlreadyOwnedMonologueKey(TEXT("MONOLOGUE_ITEM_ALREADY_OWNED"));
+
+	// 생성자 기본 문구 (이 값이면 UI.csv 형식을 우선 사용, 직접 바꾼 문구면 그대로 사용)
+	static const TCHAR* DefaultPickupPromptFormat = TEXT("{ItemName} 줍기");
+
+	// UInventoryComponent::AddItem이 중복 추가를 무시하는 조건과 동일하게 판정
+	// (같은 ItemID 슬롯이 이미 있고, ItemType이 Evidence / KeyItem / Equipment)
+	static bool IsDuplicateIgnoredByInventory(const UInventoryComponent& Inventory, const FItemData& ItemData, FName ItemID)
+	{
+		const bool bUniqueType =
+			ItemData.ItemType == EItemType::Evidence ||
+			ItemData.ItemType == EItemType::KeyItem ||
+			ItemData.ItemType == EItemType::Equipment;
+		if (!bUniqueType)
+		{
+			return false;
+		}
+
+		for (const FInventorySlot& Slot : Inventory.InventorySlots)
+		{
+			if (Slot.ItemID == ItemID)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
 
 ALCOFieldItem::ALCOFieldItem()
 {
@@ -36,13 +74,45 @@ FText ALCOFieldItem::GetInteractionPrompt_Implementation(ULCOInteractComponent* 
 		return FText::GetEmpty();
 	}
 
+	const FText ItemName = GetItemDisplayName();
+
+	// 기본 문구를 쓰는 경우에만 UI.csv의 언어별 형식으로 교체 (BP/인스턴스에서 직접 바꾼 문구는 존중)
+	if (PickupPromptFormat.ToString() == LCOFieldItemPrivate::DefaultPickupPromptFormat)
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+		{
+			// GetUIText는 키가 없으면 키 문자열 자체를 돌려주므로 비교해서 걸러냄
+			const FText LocalizedFormat = Localization->GetUIText(LCOFieldItemPrivate::PickupPromptFormatKey);
+			if (!LocalizedFormat.IsEmpty() && LocalizedFormat.ToString() != LCOFieldItemPrivate::PickupPromptFormatKey.ToString())
+			{
+				return FText::Format(LocalizedFormat, ItemName);
+			}
+		}
+	}
+
+	// CSV에 키가 없거나 문구를 직접 지정한 경우: 기존 {ItemName} 형식
 	FFormatNamedArguments Args;
-	Args.Add(TEXT("ItemName"), GetItemDisplayName());
+	Args.Add(TEXT("ItemName"), ItemName);
 	return FText::Format(PickupPromptFormat, Args);
 }
 
 FText ALCOFieldItem::GetItemDisplayName() const
 {
+	// Items.csv의 현재 언어 이름 우선 (인벤토리·퀵슬롯과 같은 키 = ItemID)
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
+		{
+			const FText LocalizedName = Localization->GetItemText(ItemID);
+			if (!LocalizedName.IsEmpty())
+			{
+				return LocalizedName;
+			}
+		}
+	}
+
+	// CSV에 없으면 DataTable의 ItemName
 	if (const UDataTable* Table = ItemDataTable.LoadSynchronous())
 	{
 		if (const FItemData* Data = Table->FindRow<FItemData>(ItemID, TEXT("LCOFieldItem"), false))
@@ -71,10 +141,21 @@ bool ALCOFieldItem::TryPickUp(AActor* Interactor)
 
 	// ALCOContainer::TakeItem과 같은 이유로 먼저 확인
 	// (AddItem은 DataTable에 없는 아이템을 무시하므로, 확인 없이 숨기면 아이템만 사라짐)
-	if (!Inventory->GetItemData(ItemID))
+	const FItemData* ItemData = Inventory->GetItemData(ItemID);
+	if (!ItemData)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOFieldItem] %s PickUp failed: %s is not in inventory ItemDataTable (or ItemDataTable is not set)"),
 			*GetName(), *ItemID.ToString());
+		return false;
+	}
+
+	// 증거품·열쇠·장비를 이미 가지고 있으면 AddItem이 조용히 무시하므로,
+	// 그 전에 막아서 필드에 그대로 남기고 독백으로 알려준다 (획득 알림·숨김 처리 없음)
+	if (LCOFieldItemPrivate::IsDuplicateIgnoredByInventory(*Inventory, *ItemData, ItemID))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOFieldItem] %s PickUp skipped: %s already owned"),
+			*GetName(), *ItemID.ToString());
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, LCOFieldItemPrivate::AlreadyOwnedMonologueKey);
 		return false;
 	}
 

@@ -4,7 +4,12 @@
 #include "Components/Button.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBoxSlot.h"
 #include "Engine/GameInstance.h"
@@ -117,6 +122,90 @@ void ULCONotebookListItemWidget::ApplyTitleText()
 	Txt_Title->SetText(Suffix.IsEmpty()
 		? BaseTitle
 		: FText::Format(FText::FromString(TEXT("{0} {1}")), BaseTitle, Suffix));
+
+	UpdateStrikeLine();
+}
+
+void ULCONotebookListItemWidget::SetStrikethrough(bool bInStrikethrough)
+{
+	bStrikethrough = bInStrikethrough;
+
+	// 끄는 경우엔 감싸기를 새로 만들 필요 없음 (한 번도 켠 적 없는 항목은 구조 그대로)
+	if (bStrikethrough)
+	{
+		EnsureStrikeLine();
+	}
+	UpdateStrikeLine();
+}
+
+bool ULCONotebookListItemWidget::EnsureStrikeLine()
+{
+	if (TitleStrikeLine)
+	{
+		return true;
+	}
+	if (!Txt_Title || !WidgetTree)
+	{
+		return false;
+	}
+
+	UPanelWidget* Parent = Txt_Title->GetParent();
+	const int32 ChildIndex = Parent ? Parent->GetChildIndex(Txt_Title) : INDEX_NONE;
+	if (ChildIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Txt_Title 자리(슬롯 설정 유지)에 겹침 패널을 넣고, 그 안에 [제목 글자 + 취소선]
+	UOverlay* TitleOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+	Parent->ReplaceChildAt(ChildIndex, TitleOverlay);
+	Txt_Title->Slot = nullptr;
+
+	if (UOverlaySlot* TextSlot = TitleOverlay->AddChildToOverlay(Txt_Title))
+	{
+		TextSlot->SetHorizontalAlignment(HAlign_Fill);
+		TextSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	TitleStrikeLine = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	TitleStrikeLine->SetColorAndOpacity(StrikeColor);
+	TitleStrikeLine->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* StrikeSlot = TitleOverlay->AddChildToOverlay(TitleStrikeLine))
+	{
+		// 목록 제목은 왼쪽 정렬 → 선도 왼쪽부터 제목 폭만큼
+		StrikeSlot->SetHorizontalAlignment(HAlign_Left);
+		StrikeSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	return true;
+}
+
+void ULCONotebookListItemWidget::UpdateStrikeLine()
+{
+	if (!TitleStrikeLine || !Txt_Title)
+	{
+		return;
+	}
+
+	if (!bStrikethrough || BaseTitle.IsEmpty())
+	{
+		TitleStrikeLine->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	// "(완료)" 앞의 제목 부분 길이만큼만 선을 그음
+	float TitleWidth = 0.f;
+	if (FSlateApplication::IsInitialized())
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		TitleWidth = FontMeasure->Measure(BaseTitle.ToString(), Txt_Title->GetFont()).X;
+	}
+
+	FSlateBrush StrikeBrush;
+	StrikeBrush.DrawAs = ESlateBrushDrawType::Image;
+	StrikeBrush.ImageSize = FVector2D(FMath::Max(TitleWidth, 1.f), StrikeThickness);
+	TitleStrikeLine->SetBrush(StrikeBrush);
+	TitleStrikeLine->SetColorAndOpacity(StrikeColor);
+	TitleStrikeLine->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void ULCONotebookListItemWidget::SetTags(const TArray<FName>& TagKeys, const TArray<FText>& TagNames)

@@ -2,8 +2,12 @@
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/GridPanel.h"
+#include "Components/GridSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
@@ -56,11 +60,12 @@ namespace
 ULCOObjectiveGuideWidget::ULCOObjectiveGuideWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	ObjectiveLabelFont = FCoreStyle::GetDefaultFontStyle("Bold", 16);
+	ObjectiveLabelFont = FCoreStyle::GetDefaultFontStyle("Bold", 13);
 	ObjectiveTextFont = FCoreStyle::GetDefaultFontStyle("Regular", 22);
+	ObjectiveDistanceFont = FCoreStyle::GetDefaultFontStyle("Regular", 13);
 	MarkerDistanceFont = FCoreStyle::GetDefaultFontStyle("Regular", 12);
-	ControlsLabelFont = FCoreStyle::GetDefaultFontStyle("Regular", 16);
-	ControlsKeyFont = FCoreStyle::GetDefaultFontStyle("Bold", 16);
+	ControlsLabelFont = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	ControlsKeyFont = FCoreStyle::GetDefaultFontStyle("Bold", 13);
 
 	// 임시 도형: 이미지 없이 단색 (아이콘 = 마름모, 화살표 = 방향을 가리키는 막대)
 	MarkerIconBrush.DrawAs = ESlateBrushDrawType::Image;
@@ -118,11 +123,37 @@ void ULCOObjectiveGuideWidget::BuildWidgetTree()
 		WidgetTree->RootWidget = RootCanvas;
 	}
 
-	// 목표 문구 (좌측 상단)
+	// 목표 패널 (좌측 상단): [목표 라벨] / [◆ 목표 문구] / [거리]
+	ObjectivePanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ObjectivePanel"));
+	ObjectivePanel->SetBrush(MakeRoundedBrush(PanelColor, PanelBorderColor, PanelBorderWidth, PanelCornerRadius));
+	ObjectivePanel->SetPadding(ObjectivePanelPadding);
+
 	ObjectiveBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ObjectiveBox"));
+	ObjectivePanel->SetContent(ObjectiveBox);
+
 	ObjectiveLabelText = MakeText(ObjectiveLabelFont, ObjectiveLabelColor, ETextJustify::Left);
 	ObjectiveText = MakeText(ObjectiveTextFont, ObjectiveTextColor, ETextJustify::Left);
 	ObjectiveBox->AddChildToVerticalBox(ObjectiveLabelText);
+
+	// ◆ (정사각형을 45도 돌림. 돌린 대각선 길이만큼 자리를 잡아 글자와 겹치지 않게)
+	ObjectiveDiamond = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ObjectiveDiamond"));
+	FSlateBrush DiamondBrush = MakeRoundedBrush(AccentColor, MarkerOutlineColor, 0.f, 1.f);
+	DiamondBrush.ImageSize = FVector2D(ObjectiveDiamondSize, ObjectiveDiamondSize);
+	ObjectiveDiamond->SetBrush(DiamondBrush);
+	ObjectiveDiamond->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	ObjectiveDiamond->SetRenderTransformAngle(45.f);
+	USizeBox* DiamondBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ObjectiveDiamondBox"));
+	const float DiamondExtent = ObjectiveDiamondSize * 1.42f;
+	DiamondBox->SetWidthOverride(DiamondExtent);
+	DiamondBox->SetHeightOverride(DiamondExtent);
+	DiamondBox->SetContent(ObjectiveDiamond);
+
+	UHorizontalBox* ObjectiveLine = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ObjectiveLine"));
+	if (UHorizontalBoxSlot* DiamondSlot = ObjectiveLine->AddChildToHorizontalBox(DiamondBox))
+	{
+		DiamondSlot->SetVerticalAlignment(VAlign_Center);
+		DiamondSlot->SetPadding(FMargin(0.f, 0.f, ObjectiveDiamondSpacing, 0.f));
+	}
 
 	// 목표 문구 위에 취소선 (달성 연출 때 왼쪽부터 그어짐)
 	UOverlay* ObjectiveOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ObjectiveOverlay"));
@@ -140,8 +171,18 @@ void ULCOObjectiveGuideWidget::BuildWidgetTree()
 		StrikeSlot->SetHorizontalAlignment(HAlign_Fill);
 		StrikeSlot->SetVerticalAlignment(VAlign_Center);
 	}
-	ObjectiveBox->AddChildToVerticalBox(ObjectiveOverlay)->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
-	if (UCanvasPanelSlot* CanvasSlot = RootCanvas->AddChildToCanvas(ObjectiveBox))
+	if (UHorizontalBoxSlot* TextSlot = ObjectiveLine->AddChildToHorizontalBox(ObjectiveOverlay))
+	{
+		TextSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	ObjectiveBox->AddChildToVerticalBox(ObjectiveLine)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+
+	// 거리 (목표 문구 글자 시작 위치에 맞춤)
+	ObjectiveDistanceText = MakeText(ObjectiveDistanceFont, ObjectiveDistanceColor, ETextJustify::Left);
+	ObjectiveDistanceText->SetVisibility(ESlateVisibility::Collapsed);
+	ObjectiveBox->AddChildToVerticalBox(ObjectiveDistanceText)->SetPadding(FMargin(DiamondExtent + ObjectiveDiamondSpacing, 2.f, 0.f, 0.f));
+
+	if (UCanvasPanelSlot* CanvasSlot = RootCanvas->AddChildToCanvas(ObjectivePanel))
 	{
 		CanvasSlot->SetAnchors(FAnchors(0.f, 0.f));
 		CanvasSlot->SetAlignment(FVector2D(0.f, 0.f));
@@ -168,54 +209,119 @@ void ULCOObjectiveGuideWidget::BuildWidgetTree()
 		Child->SetVisibility(ESlateVisibility::Collapsed);
 	};
 
+	// 이미지가 없으면 임시 도형을 금색 + 어두운 테두리로 (이미지를 넣었으면 브러시 그대로)
+	auto MakeMarkerBrush = [this](const FSlateBrush& Source, float CornerRadius)
+	{
+		if (!IsPlaceholderBrush(Source))
+		{
+			return Source;
+		}
+		FSlateBrush Brush = MakeRoundedBrush(AccentColor, MarkerOutlineColor, MarkerOutlineWidth, CornerRadius);
+		Brush.ImageSize = Source.ImageSize;
+		return Brush;
+	};
+
 	MarkerIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MarkerIcon"));
-	MarkerIcon->SetBrush(MarkerIconBrush);
+	MarkerIcon->SetBrush(MakeMarkerBrush(MarkerIconBrush, 2.f));
 	MarkerIcon->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 	AddMarkerChild(MarkerIcon, FVector2D(0.5f, 0.5f));
 
 	MarkerArrow = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MarkerArrow"));
-	MarkerArrow->SetBrush(MarkerArrowBrush);
+	MarkerArrow->SetBrush(MakeMarkerBrush(MarkerArrowBrush, MarkerArrowBrush.ImageSize.Y * 0.5f));
 	MarkerArrow->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 	AddMarkerChild(MarkerArrow, FVector2D(0.5f, 0.5f));
 
 	MarkerDistanceText = MakeText(MarkerDistanceFont, ObjectiveTextColor, ETextJustify::Center);
 	AddMarkerChild(MarkerDistanceText, FVector2D(0.5f, 0.f));
 
-	// 조작키 안내 (우측 하단, 오른쪽 정렬)
-	ControlsBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ControlsBox"));
-	if (UCanvasPanelSlot* CanvasSlot = RootCanvas->AddChildToCanvas(ControlsBox))
+	// 조작키 안내 패널 (우측 중단): 줄마다 [키캡들] [기능 이름]. 그리드라 키캡 열 / 이름 열이 세로로 맞춰짐
+	ControlsPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ControlsPanel"));
+	ControlsPanel->SetBrush(MakeRoundedBrush(PanelColor, PanelBorderColor, PanelBorderWidth, PanelCornerRadius));
+	ControlsPanel->SetPadding(ControlsPanelPadding);
+
+	ControlsGrid = WidgetTree->ConstructWidget<UGridPanel>(UGridPanel::StaticClass(), TEXT("ControlsGrid"));
+	ControlsPanel->SetContent(ControlsGrid);
+
+	if (UCanvasPanelSlot* CanvasSlot = RootCanvas->AddChildToCanvas(ControlsPanel))
 	{
-		CanvasSlot->SetAnchors(FAnchors(1.f, 1.f));
-		CanvasSlot->SetAlignment(FVector2D(1.f, 1.f));
-		CanvasSlot->SetPosition(FVector2D(-ControlsMargin.X, -ControlsMargin.Y));
+		CanvasSlot->SetAnchors(FAnchors(1.f, 0.5f));
+		CanvasSlot->SetAlignment(FVector2D(1.f, 0.5f));
+		CanvasSlot->SetPosition(FVector2D(-ControlsCenterOffset.X, ControlsCenterOffset.Y));
 		CanvasSlot->SetAutoSize(true);
 	}
 
-	for (const FLCOControlHintEntry& Entry : ControlHints)
+	for (int32 Index = 0; Index < ControlHints.Num(); ++Index)
 	{
 		FHintRow Row;
-		UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		Row.Row = RowBox;
-		Row.LabelText = MakeText(ControlsLabelFont, ControlsLabelColor, ETextJustify::Right);
-		Row.KeyText = MakeText(ControlsKeyFont, ControlsKeyColor, ETextJustify::Right);
+		Row.KeysBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		Row.LabelText = MakeText(ControlsLabelFont, ControlsLabelColor, ETextJustify::Left);
 
-		USpacer* Spacer = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass());
-		Spacer->SetSize(FVector2D(14.f, 1.f));
-
-		RowBox->AddChildToHorizontalBox(Row.LabelText)->SetVerticalAlignment(VAlign_Center);
-		RowBox->AddChildToHorizontalBox(Spacer);
-		RowBox->AddChildToHorizontalBox(Row.KeyText)->SetVerticalAlignment(VAlign_Center);
-
-		if (UVerticalBoxSlot* RowSlot = ControlsBox->AddChildToVerticalBox(RowBox))
+		if (UGridSlot* KeysSlot = ControlsGrid->AddChildToGrid(Row.KeysBox, Index, 0))
 		{
-			RowSlot->SetHorizontalAlignment(HAlign_Right);
-			RowSlot->SetPadding(FMargin(0.f, 3.f));
+			KeysSlot->SetVerticalAlignment(VAlign_Center);
+			KeysSlot->SetHorizontalAlignment(HAlign_Left);
+			KeysSlot->SetPadding(FMargin(0.f, ControlsRowSpacing, KeyLabelSpacing, ControlsRowSpacing));
+		}
+		if (UGridSlot* LabelSlot = ControlsGrid->AddChildToGrid(Row.LabelText, Index, 1))
+		{
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+			LabelSlot->SetHorizontalAlignment(HAlign_Left);
+			LabelSlot->SetPadding(FMargin(0.f, ControlsRowSpacing));
 		}
 
-		HintRowObjects.Add(RowBox);
+		HintRowObjects.Add(Row.KeysBox);
 		HintRowObjects.Add(Row.LabelText);
-		HintRowObjects.Add(Row.KeyText);
 		HintRows.Add(Row);
+	}
+}
+
+FSlateBrush ULCOObjectiveGuideWidget::MakeRoundedBrush(const FLinearColor& FillColor, const FLinearColor& OutlineColor, float OutlineWidth, float CornerRadius)
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(FillColor);
+	Brush.OutlineSettings.CornerRadii = FVector4(CornerRadius, CornerRadius, CornerRadius, CornerRadius);
+	Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
+	Brush.OutlineSettings.Width = OutlineWidth;
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	// 둥근 상자의 테두리 색은 이 값이 꺼져 있으면 위젯 투명도(SetRenderOpacity)를 무시하고 항상 그려짐
+	// → 켜서 테두리 투명도를 (배경 투명도 × 위젯 투명도)로 따라가게 함. 그래야 위젯 전체를 숨길 때 테두리·키캡 상자도 같이 사라짐
+	// (테두리 색의 A 값 대신 배경 A 값이 쓰임)
+	Brush.OutlineSettings.bUseBrushTransparency = true;
+	return Brush;
+}
+
+void ULCOObjectiveGuideWidget::RebuildKeycaps(FHintRow& Row, const TArray<FString>& KeyNames)
+{
+	if (!Row.KeysBox || !WidgetTree)
+	{
+		return;
+	}
+
+	Row.KeysBox->ClearChildren();
+
+	const FSlateBrush KeycapBrush = MakeRoundedBrush(KeycapColor, KeycapBorderColor, KeycapBorderWidth, KeycapCornerRadius);
+	for (int32 KeyIndex = 0; KeyIndex < KeyNames.Num(); ++KeyIndex)
+	{
+		UTextBlock* KeyText = MakeText(ControlsKeyFont, ControlsKeyColor, ETextJustify::Center);
+		KeyText->SetText(FText::FromString(KeyNames[KeyIndex]));
+
+		UBorder* Keycap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Keycap->SetBrush(KeycapBrush);
+		Keycap->SetPadding(KeycapPadding);
+		Keycap->SetHorizontalAlignment(HAlign_Center);
+		Keycap->SetVerticalAlignment(VAlign_Center);
+		Keycap->SetContent(KeyText);
+
+		USizeBox* KeycapSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		KeycapSize->SetMinDesiredWidth(KeycapMinWidth);
+		KeycapSize->SetContent(Keycap);
+
+		if (UHorizontalBoxSlot* KeySlot = Row.KeysBox->AddChildToHorizontalBox(KeycapSize))
+		{
+			KeySlot->SetVerticalAlignment(VAlign_Center);
+			KeySlot->SetPadding(FMargin(KeyIndex > 0 ? KeycapSpacing : 0.f, 0.f, 0.f, 0.f));
+		}
 	}
 }
 
@@ -238,30 +344,43 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker)
 	{
 		ObjectiveText->SetColorAndOpacity(ObjectiveTextColor);
 	}
+	if (ObjectiveDiamond)
+	{
+		ObjectiveDiamond->SetColorAndOpacity(FLinearColor::White);
+	}
 	if (StrikeLine)
 	{
 		StrikeLine->SetVisibility(ESlateVisibility::Collapsed);
 		StrikeLine->SetRenderScale(FVector2D(0.f, 1.f));
 	}
+	SetObjectiveDistance(-1.f);
+
 	for (int32 Index = 0; Index < HintRows.Num() && Index < ControlHints.Num(); ++Index)
 	{
-		HintRows[Index].Action = ControlHints[Index].Action.LoadSynchronous();
-		if (HintRows[Index].Action)
+		FHintRow& Row = HintRows[Index];
+		Row.Action = ControlHints[Index].Action.LoadSynchronous();
+		if (Row.Action)
 		{
-			HintRowObjects.AddUnique(HintRows[Index].Action);
+			HintRowObjects.AddUnique(Row.Action);
 		}
-		HintRows[Index].bDone = false;
-		if (HintRows[Index].Row)
+		Row.bDone = false;
+		if (Row.KeysBox)
 		{
-			HintRows[Index].Row->SetRenderOpacity(1.f);
+			Row.KeysBox->SetRenderOpacity(1.f);
+		}
+		if (Row.LabelText)
+		{
+			Row.LabelText->SetRenderOpacity(1.f);
 		}
 	}
 
-	if (ControlsBox)
+	if (ControlsPanel)
 	{
-		ControlsBox->SetVisibility(bControlsDisabled ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-		ControlsBox->SetRenderOpacity(1.f);
+		ControlsPanel->SetVisibility(bControlsDisabled ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		ControlsPanel->SetRenderOpacity(1.f);
 	}
+	bControlsOccluded = false;
+	ControlsOccludeAlpha = 1.f;
 
 	RefreshTexts();
 	SetRenderOpacity(0.f);
@@ -296,6 +415,12 @@ float ULCOObjectiveGuideWidget::UpdateComplete(float InDeltaTime)
 		{
 			ObjectiveText->SetColorAndOpacity(CompletedTextColor);
 		}
+		// ◆도 달성 색으로 흐리게, 거리 줄은 숨김 (패널 전체가 취소선 → 페이드 아웃)
+		if (ObjectiveDiamond)
+		{
+			ObjectiveDiamond->SetColorAndOpacity(CompletedTextColor.GetSpecifiedColor());
+		}
+		SetObjectiveDistance(-1.f);
 		if (StrikeLine)
 		{
 			StrikeLine->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -356,7 +481,7 @@ FText ULCOObjectiveGuideWidget::GetUIText(FName Key) const
 	return Text.ToString() == Key.ToString() ? FText::GetEmpty() : Text;
 }
 
-FText ULCOObjectiveGuideWidget::BuildKeyText(const FLCOControlHintEntry& Entry) const
+TArray<FString> ULCOObjectiveGuideWidget::BuildKeyNames(const FLCOControlHintEntry& Entry) const
 {
 	TMap<FName, FKey> CurrentKeys;
 	if (const UGameInstance* GameInstance = GetGameInstance())
@@ -400,7 +525,8 @@ FText ULCOObjectiveGuideWidget::BuildKeyText(const FLCOControlHintEntry& Entry) 
 		}
 	}
 
-	return FText::FromString(FString::Join(KeyNames, TEXT(" ")));
+	// 키 하나가 키캡 하나 (이동 = W A S D 네 개)
+	return KeyNames;
 }
 
 void ULCOObjectiveGuideWidget::RefreshTexts()
@@ -424,7 +550,7 @@ void ULCOObjectiveGuideWidget::RefreshTexts()
 		const FText Label = GetUIText(ControlHints[Index].LabelKey);
 		HintRows[Index].LabelText->SetText(Label);
 		HintRows[Index].LabelText->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-		HintRows[Index].KeyText->SetText(BuildKeyText(ControlHints[Index]));
+		RebuildKeycaps(HintRows[Index], BuildKeyNames(ControlHints[Index]));
 	}
 }
 
@@ -454,9 +580,9 @@ void ULCOObjectiveGuideWidget::NativeTick(const FGeometry& MyGeometry, float InD
 	{
 		ObjectiveAlpha = ObjectiveFadeInTime > 0.f ? FMath::Min(1.f, ObjectiveAlpha + InDeltaTime / ObjectiveFadeInTime) : 1.f;
 	}
-	if (ObjectiveBox)
+	if (ObjectivePanel)
 	{
-		ObjectiveBox->SetRenderOpacity(ObjectiveAlpha);
+		ObjectivePanel->SetRenderOpacity(ObjectiveAlpha);
 	}
 
 	UpdateMarker(InDeltaTime);
@@ -469,6 +595,12 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 {
 	APlayerController* PC = GetOwningPlayer();
 	const ALCOWaypointMarker* CurrentMarker = Marker.Get();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const float Distance = (Pawn && CurrentMarker) ? FVector::Dist(Pawn->GetActorLocation(), CurrentMarker->GetMarkerBaseLocation()) : TNumericLimits<float>::Max();
+
+	// 목표 패널의 거리 줄 (화면 마커를 꺼 둔 경우에도 표시, 달성 연출 중에는 숨김)
+	SetObjectiveDistance((Pawn && CurrentMarker && !bCompleting) ? Distance / 100.f : -1.f);
+
 	// 달성 연출이 시작되면 마커는 바로 사라짐
 	if (!PC || !CurrentMarker || !CurrentMarker->IsMarkerEnabled() || bCompleting)
 	{
@@ -477,8 +609,6 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	}
 
 	const FVector TargetLocation = CurrentMarker->GetMarkerWorldLocation();
-	const APawn* Pawn = PC->GetPawn();
-	const float Distance = Pawn ? FVector::Dist(Pawn->GetActorLocation(), CurrentMarker->GetMarkerBaseLocation()) : TNumericLimits<float>::Max();
 
 	// 가까워지면 서서히 사라짐
 	const float Opacity = FMath::Clamp((Distance - MarkerHideDistance) / FMath::Max(MarkerFadeRange, 1.f), 0.f, 1.f);
@@ -596,6 +726,23 @@ void ULCOObjectiveGuideWidget::SetMarkerMode(bool bOnScreen, const FVector2D& Po
 	}
 }
 
+void ULCOObjectiveGuideWidget::SetObjectiveDistance(float DistanceMeters)
+{
+	if (!ObjectiveDistanceText)
+	{
+		return;
+	}
+
+	if (!bShowObjectiveDistance || DistanceMeters < 0.f)
+	{
+		ObjectiveDistanceText->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	ObjectiveDistanceText->SetText(FText::Format(NSLOCTEXT("LCOObjectiveGuide", "DistanceFormat", "{0}m"), FText::AsNumber(FMath::RoundToInt(DistanceMeters))));
+	ObjectiveDistanceText->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
 float ULCOObjectiveGuideWidget::GetActionMagnitude(UInputAction* Action) const
 {
 	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
@@ -606,10 +753,15 @@ float ULCOObjectiveGuideWidget::GetActionMagnitude(UInputAction* Action) const
 
 void ULCOObjectiveGuideWidget::UpdateControls(float InDeltaTime)
 {
-	if (bControlsDisabled || !ControlsBox)
+	if (bControlsDisabled || !ControlsPanel)
 	{
 		return;
 	}
+
+	// 사진 팝업이 같은 자리에 떠 있는 동안 조작키 패널만 숨김 (다른 UI 숨김과 같은 속도로 페이드)
+	const float OccludeStep = SuppressFadeTime > 0.f ? InDeltaTime / SuppressFadeTime : 1.f;
+	ControlsOccludeAlpha = FMath::Clamp(ControlsOccludeAlpha + (bControlsOccluded ? -OccludeStep : OccludeStep), 0.f, 1.f);
+	ControlsPanel->SetRenderOpacity(ControlsOccludeAlpha);
 
 	// 가려져 있던 동안의 입력(대화 넘기기 등)은 세지 않음
 	// 직전 프레임까지 보이고 있었으면 셈 (수첩 키처럼 누르는 순간 UI가 열리는 경우)
@@ -625,9 +777,13 @@ void ULCOObjectiveGuideWidget::UpdateControls(float InDeltaTime)
 		if (!Row.bDone && GetActionMagnitude(Row.Action) > ActionDoneThreshold)
 		{
 			Row.bDone = true;
-			if (Row.Row)
+			if (Row.KeysBox)
 			{
-				Row.Row->SetRenderOpacity(DoneRowOpacity);
+				Row.KeysBox->SetRenderOpacity(DoneRowOpacity);
+			}
+			if (Row.LabelText)
+			{
+				Row.LabelText->SetRenderOpacity(DoneRowOpacity);
 			}
 		}
 	}

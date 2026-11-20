@@ -66,6 +66,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Notebook")
 	bool IsDone() const { return bIsDone; }
 
+	// 제목 글자에 취소선 (수첩 목표 탭의 완료 항목에서만 호출). "(완료)" 같은 꼬리 글자에는 긋지 않음
+	// 처음 켤 때만 Txt_Title을 겹침 패널로 감싸므로, 호출하지 않는 지도 버튼 등은 구조와 모양이 그대로
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
+	void SetStrikethrough(bool bInStrikethrough);
+
 	// 태그 표시 (TagKeys와 TagNames는 같은 순서. 비어 있으면 태그 줄을 접음)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook|Tag")
 	void SetTags(const TArray<FName>& TagKeys, const TArray<FText>& TagNames);
@@ -102,6 +107,13 @@ protected:
 	// 회색 항목 제목 뒤에 붙는 글자 (UI.csv 키, 예: "(완료)". 비우면 붙이지 않음)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Done")
 	FName DoneSuffixTextKey = TEXT("NOTEBOOK_DONE_SUFFIX");
+
+	// 취소선 색 (항목 전체 회색 처리 DoneTint가 함께 곱해짐) / 두께 (px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Done")
+	FLinearColor StrikeColor = FLinearColor(0.2f, 0.15f, 0.1f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Done", meta = (ClampMin = "1.0"))
+	float StrikeThickness = 2.f;
 
 	// ---------- 태그 모양 (WBP 클래스 디폴트) ----------
 
@@ -161,6 +173,17 @@ private:
 
 	// 회색 처리 전 원래 색 (해제 시 복원)
 	FLinearColor NormalColorAndOpacity = FLinearColor::White;
+
+	bool bStrikethrough = false;
+
+	// 처음 취소선을 켤 때 Txt_Title을 겹침 패널로 감싸고 그 위에 선을 얹음 (실패하면 false)
+	bool EnsureStrikeLine();
+
+	// 취소선 표시 / 길이(제목 글자 폭)를 현재 제목에 맞춤
+	void UpdateStrikeLine();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> TitleStrikeLine;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookTagClickProxy>> TagClickProxies;

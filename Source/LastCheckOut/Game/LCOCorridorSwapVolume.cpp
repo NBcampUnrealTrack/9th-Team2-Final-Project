@@ -115,9 +115,11 @@ void ALCOCorridorSwapVolume::Tick(float DeltaSeconds)
 			OnSwapTargetSeen();
 
 			// 대화가 없으면 Delay 뒤 잠금만 풀기
-			if (SeenDialogueDelay > 0.f)
+			// 대화가 없으면 SeenFocusDuration 동안 시점만 고정한 뒤 해제
+			const float NextDelay = SeenDialogueID.IsNone() ? SeenFocusDuration : SeenDialogueDelay;
+			if (NextDelay > 0.f)
 			{
-				GetWorldTimerManager().SetTimer(SeenDialogueTimer, this, &ThisClass::StartSeenDialogue, SeenDialogueDelay, false);
+				GetWorldTimerManager().SetTimer(SeenDialogueTimer, this, &ThisClass::StartSeenDialogue, NextDelay, false);
 			}
 			else
 			{

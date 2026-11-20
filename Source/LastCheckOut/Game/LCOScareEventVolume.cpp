@@ -8,6 +8,11 @@
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Game/LCOViewFocusComponent.h"
+#include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Interaction/LCOInteractComponent.h"
+#include "Engine/LocalPlayer.h"
 
 ALCOScareEventVolume::ALCOScareEventVolume()
 {
@@ -20,6 +25,11 @@ ALCOScareEventVolume::ALCOScareEventVolume()
 	TriggerBox->SetCollisionProfileName(TEXT("Trigger"));   // 막지 않고 겹침만 감지
 	TriggerBox->ShapeColor = FColor::Red;                    // 에디터에서 보이는 색 (맵 이동 트리거와 구분)
 	TriggerBox->SetHiddenInGame(true);                       // 게임 중에는 안 보임
+
+	// 문 쪽으로 천천히 회전 (줌 없음)
+	ViewFocus = CreateDefaultSubobject<ULCOViewFocusComponent>(TEXT("ViewFocus"));
+	ViewFocus->TurnSpeed = 3.f;
+	ViewFocus->ZoomFOV = 0.f;
 }
 
 void ALCOScareEventVolume::BeginPlay()
@@ -27,6 +37,28 @@ void ALCOScareEventVolume::BeginPlay()
 	Super::BeginPlay();
 
 	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
+
+	// 조건 액터가 있으면 상호작용할 때까지 꺼둠 (세이브에서 이미 켜졌으면 LoadActorState에서 켜짐)
+	if (!bArmed)
+	{
+		bool bHasRequired = false;
+		for (AActor* Actor : RequiredInteractedActors)
+		{
+			if (!IsValid(Actor))
+			{
+				continue;
+			}
+
+			TArray<ULCOInteractComponent*> InteractComponents;
+			Actor->GetComponents(InteractComponents);
+			for (ULCOInteractComponent* InteractComponent : InteractComponents)
+			{
+				InteractComponent->OnInteracted.AddUniqueDynamic(this, &ThisClass::HandleRequiredInteracted);
+				bHasRequired = true;
+			}
+		}
+		bArmed = !bHasRequired;
+	}
 
 	// 대상 미설정 경고 (배치 실수 확인용)
 	if (TargetDoors.IsEmpty() && TargetOpenableDoors.IsEmpty() && DoorsToUnlock.IsEmpty())
@@ -57,6 +89,68 @@ void ALCOScareEventVolume::HandleBeginOverlap(UPrimitiveComponent* OverlappedCom
 {
 	// 플레이어만 반응 (NPC, 물체 무시)
 	if (!Cast<ALCOPlayerCharacter>(OtherActor) || bHasTriggered)
+	{
+		return;
+	}
+
+	if (!bArmed)
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Not armed (interact with required actor first)"), *GetName());
+		return;
+	}
+
+	TriggerScare();
+}
+
+void ALCOScareEventVolume::HandleRequiredInteracted(ULCOInteractComponent* Component, AActor* Interactor)
+{
+	if (!Cast<ALCOPlayerCharacter>(Interactor))
+	{
+		return;
+	}
+
+	ArmVolume();
+}
+
+void ALCOScareEventVolume::ArmVolume(bool bTriggerIfInside)
+{
+	if (bArmed)
+	{
+		return;
+	}
+	bArmed = true;
+
+	// 한 번만 필요하므로 연결 해제
+	for (AActor* Actor : RequiredInteractedActors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		TArray<ULCOInteractComponent*> InteractComponents;
+		Actor->GetComponents(InteractComponents);
+		for (ULCOInteractComponent* InteractComponent : InteractComponents)
+		{
+			InteractComponent->OnInteracted.RemoveDynamic(this, &ThisClass::HandleRequiredInteracted);
+		}
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Armed"), *GetName());
+
+	// 이미 볼륨 안에 있으면 바로 발동
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (bTriggerIfInside && !bHasTriggered && PlayerPawn && TriggerBox->IsOverlappingActor(PlayerPawn))
+	{
+		TriggerScare();
+	}
+}
+
+void ALCOScareEventVolume::TriggerScare()
+{
+	if (bHasTriggered)
 	{
 		return;
 	}
@@ -99,7 +193,114 @@ void ALCOScareEventVolume::PlayScareOnDoors()
 
 	PlayOpenableAction();
 
+	if (bFocusOnDoor)
+	{
+		// 대화가 있으면 대화가 끝날 때까지 유지
+		ViewFocus->StartFocus(GetFirstTargetDoor(), DialogueID.IsNone() ? DoorFocusDuration : 0.f);
+	}
+
+	if (!DialogueID.IsNone())
+	{
+		if (DialogueDelay > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(DialogueTimer, this, &ThisClass::StartScareDialogue, DialogueDelay, false);
+		}
+		else
+		{
+			StartScareDialogue();
+		}
+	}
+
+	if (!MonologueKeys.IsEmpty())
+	{
+		if (MonologueDelay > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(MonologueTimer, this, &ThisClass::ShowMonologue, MonologueDelay, false);
+		}
+		else
+		{
+			ShowMonologue();
+		}
+	}
+
 	OnScareTriggered();
+}
+
+AActor* ALCOScareEventVolume::GetFirstTargetDoor() const
+{
+	for (ALCOOpenableBase* Door : TargetOpenableDoors)
+	{
+		if (IsValid(Door))
+		{
+			return Door;
+		}
+	}
+
+	for (ALCOScareDoor* Door : TargetDoors)
+	{
+		if (IsValid(Door))
+		{
+			return Door;
+		}
+	}
+
+	return nullptr;
+}
+
+void ALCOScareEventVolume::StartScareDialogue()
+{
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	ULCODialogueSubsystem* DialogueSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (!DialogueSubsystem)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOScareEventVolume] %s: Dialogue subsystem not found"), *GetName());
+		ViewFocus->StopFocus();
+		return;
+	}
+
+	DialogueSubsystem->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleScareDialogueFinished);
+	const bool bStarted = DialogueSubsystem->StartDialogue(DialogueID, DialogueStartNode, UGameplayStatics::GetPlayerPawn(this, 0));
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: StartDialogue %s / %s (Started = %s)"),
+		*GetName(), *DialogueID.ToString(), *DialogueStartNode.ToString(), bStarted ? TEXT("true") : TEXT("false"));
+
+	// 시작 실패 시 갇히지 않게 바로 풀기
+	if (!bStarted)
+	{
+		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleScareDialogueFinished);
+		ViewFocus->StopFocus();
+	}
+}
+
+void ALCOScareEventVolume::HandleScareDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally)
+{
+	if (FinishedDialogueID != DialogueID)
+	{
+		return;
+	}
+
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	if (ULCODialogueSubsystem* DialogueSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr)
+	{
+		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleScareDialogueFinished);
+	}
+
+	ViewFocus->StopFocus();
+}
+
+void ALCOScareEventVolume::ShowMonologue()
+{
+	// 여러 줄이면 독백 UI가 순서대로 이어서 표시
+	for (const FName& MonologueKey : MonologueKeys)
+	{
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, MonologueKey);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Monologue (Keys = %d)"), *GetName(), MonologueKeys.Num());
 }
 
 void ALCOScareEventVolume::PlayOpenableAction()
@@ -255,12 +456,19 @@ FLCOActorSaveState ALCOScareEventVolume::SaveActorState_Implementation() const
 {
 	FLCOActorSaveState State;
 	State.bIsEnabled = !bHasTriggered;
+	// bIsOpen 칸을 "조건 액터와 상호작용해서 켜졌는지" 저장용으로 사용
+	State.bIsOpen = bArmed;
 	return State;
 }
 
 void ALCOScareEventVolume::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
 	bHasTriggered = !State.bIsEnabled;
+
+	if (State.bIsOpen && !bArmed)
+	{
+		ArmVolume(false);
+	}
 
 	// 이미 발생한 연출이면 연출 없이 끝난 상태로 (문 닫힘 + 숨길 액터 숨김)
 	if (bHasTriggered)

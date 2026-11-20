@@ -4,6 +4,7 @@
 #include "AITypes.h"
 #include "BehaviorTree/BTTaskNode.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "AI/Activity/LCOActivitySpot.h"
 #include "LCOBTTask_DoActivity.generated.h"
 
 class AAIController;
@@ -65,9 +66,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Activity")
 	float FacePlayerInterpSpeed = 8.f;
 
+	// Mixed 방식에서 플레이어가 몸 정면에서 이 각도(도) 안에 있으면 머리만 돌리고, 넘으면 넘은 만큼 몸이 따라 돈다.
+	// 머리가 돌아갈 수 있는 최대 각도(NPC의 MaxHeadYaw, 기본 70)보다 작게 둔다.
+	UPROPERTY(EditAnywhere, Category = "Activity", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float MixedBodyTurnAngle = 45.f;
+
 private:
-	// FacePlayer 동작 중 0.03초마다 플레이어 쪽으로 몸을 돌린다.
+	// 플레이어 따라 보기를 시작한다. 방식에 따라 머리 시선을 켜고, 몸을 돌려야 하면 타이머를 켠다.
+	// 앉아 있는 NPC는 방식과 상관없이 머리만 돌린다.
+	void StartFollowingPlayer(ALCONPCBase* NPC, const APawn* PlayerPawn, ELCOFacePlayerMode Mode);
+
+	// FacePlayer 동작 중 0.03초마다 플레이어 쪽으로 몸을 돌린다. (Mixed는 많이 돌아가야 할 때만)
 	void UpdateFacePlayer();
+
+	ELCOFacePlayerMode ActiveFaceMode = ELCOFacePlayerMode::Body;
+
+	// Mixed에서 몸이 돌고 있는 중이면 true
+	bool bMixedBodyTurning = false;
 
 	// FaceSlotDirection 동작 중 0.03초마다 슬롯 방향으로 부드럽게 돌고, 맞춰지면 다음 동작으로 넘어간다.
 	void UpdateFaceSlot();

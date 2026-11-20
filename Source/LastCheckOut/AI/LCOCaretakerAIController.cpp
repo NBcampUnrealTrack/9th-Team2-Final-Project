@@ -10,6 +10,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "NPC/LCOCaretaker.h"
 #include "NPC/LCONPCBase.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -163,7 +164,9 @@ void ALCOCaretakerAIController::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 #if ENABLE_DRAW_DEBUG
-	if (bDrawDebug)
+	// 컨트롤러의 bDrawDebug나 관리인 Details의 bDrawChaseDebug 중 하나라도 켜져 있으면 그린다.
+	const ALCOCaretaker* CaretakerPawn = Cast<ALCOCaretaker>(GetPawn());
+	if (bDrawDebug || (CaretakerPawn && CaretakerPawn->IsChaseDebugEnabled()))
 	{
 		DrawDebugInfo();
 	}

@@ -14,7 +14,7 @@ class ALCOOpenableBase;
 UENUM(BlueprintType)
 enum class ELCOActivityStepType : uint8
 {
-	MoveToSlot,          // 슬롯 위치로 이동
+	MoveToSlot,          // 슬롯 위치로 이동하며 슬롯이 바라보는 방향을 몸을 돌림
 	FaceSlotDirection,   // 슬롯이 바라보는 방향으로 몸을 돌림
 	PlayMontage,         // 몽타주 재생
 	Wait,                // 지정한 시간 대기
@@ -27,6 +27,15 @@ enum class ELCOActivityStepType : uint8
 	ReleaseProp          // 들고 있던 물건을 그 자리에 놓는다. Duration초 기다린다.
 };
 
+// 플레이어를 바라볼 때 무엇을 돌릴지
+UENUM(BlueprintType)
+enum class ELCOFacePlayerMode : uint8
+{
+	Body,     // 몸 전체를 돌린다. (머리는 몸을 따라간다)
+	HeadOnly, // 머리(목)만 돌린다. 몸은 그대로이다. 머리가 돌아가는 각도에는 한계가 있다.
+	Mixed     // 머리를 먼저 돌리고, 많이 돌아가야 하면 몸이 따라 돈다. (가장 자연스럽다)
+};
+
 USTRUCT(BlueprintType)
 struct FLCOActivityStep
 {
@@ -35,44 +44,62 @@ struct FLCOActivityStep
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
 	ELCOActivityStepType Type = ELCOActivityStepType::Wait;
 
-	// Wait일 때 대기 시간(초), FacePlayer일 때 플레이어를 따라 보는 시간(초)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	// Wait일 때 대기 시간(초), FacePlayer일 때 플레이어를 따라 보는 시간(초, 0이면 한 번에 돈다)
+	// OpenDoor / CloseDoor일 때 문이 열리고 닫히는 연출을 기다리는 시간(초)
+	// GrabProp / ReleaseProp일 때 잡고 놓는 연출을 기다리는 시간(초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::Wait || Type == ELCOActivityStepType::FacePlayer || Type == ELCOActivityStepType::OpenDoor || Type == ELCOActivityStepType::CloseDoor || Type == ELCOActivityStepType::GrabProp || Type == ELCOActivityStepType::ReleaseProp"))
 	float Duration = 3.f;
 
 	// WaitUntilPlayerNear / WaitUntilPlayerFar일 때 플레이어와의 거리(cm)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::WaitUntilPlayerNear || Type == ELCOActivityStepType::WaitUntilPlayerFar"))
 	float Distance = 400.f;
 
 	// WaitUntilPlayerNear / WaitUntilPlayerFar일 때 기다리는 동안 플레이어를 부드럽게 따라 볼지
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::WaitUntilPlayerNear || Type == ELCOActivityStepType::WaitUntilPlayerFar"))
 	bool bFacePlayerWhileWaiting = false;
 
+	// FacePlayer / WaitUntilPlayerNear / WaitUntilPlayerFar(따라 보기를 켰을 때)에서 플레이어를 바라보는 방식.
+	// 앉아 있는 NPC는 몸을 돌리지 않고 항상 머리만 돌린다. 머리 시선은 다음 MoveToSlot 동작이나 활동이 끝날 때까지 유지된다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::FacePlayer || Type == ELCOActivityStepType::WaitUntilPlayerNear || Type == ELCOActivityStepType::WaitUntilPlayerFar"))
+	ELCOFacePlayerMode FacePlayerMode = ELCOFacePlayerMode::Mixed;
+
 	// OpenDoor일 때 문이 잠겨 있으면 먼저 잠금을 푼다. (직원이 열쇠를 가진 것으로 본다)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::OpenDoor"))
 	bool bUnlockIfLocked = true;
 
 	// PlayMontage일 때 재생할 몽타주
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
 	TObjectPtr<UAnimMontage> Montage;
 
 	// PlayMontage일 때 몽타주가 끝날 때까지 기다릴지
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
 	bool bWaitForMontage = true;
 
 	// GrabProp일 때 물건이 놓이는 위치. NPC 기준(앞 +X, 오른쪽 +Y)이고, Z는 발바닥 기준 높이(cm)이다.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))
 	FVector PropOffset = FVector(90.f, 0.f, 0.f);
 
 	// GrabProp일 때 물건이 NPC 정면에서 더 돌아가는 각도(도). 카트 손잡이 방향이 어긋날 때 맞춘다.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))
 	float PropYaw = 0.f;
 
 	// GrabProp일 때 물건을 붙일 메시 소켓/본 이름(예: hand_r). 비워 두면 NPC 앞에 붙는다(카트). 지정하면 PropOffset/PropYaw는 그 소켓 기준이다.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))
 	FName PropSocket = NAME_None;
 
 	// GrabProp일 때 잡는 동안 적용할 상체 동작. 카트는 PushCart, 손에 드는 가방은 CarryBag으로 지정한다.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))
 	ENPCUpperBodyState GrabState = ENPCUpperBodyState::PushCart;
 };
 
@@ -134,7 +161,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Activity")
 	FName ActivityName;
 
-	// NPC가 이 지점에서 위에서부터 순서대로 실행하는 동작 목록
+	// NPC가 이 지점에서 위에서부터 순서대로 실행하는 동작 목록 
 	UPROPERTY(EditAnywhere, Category = "Activity")
 	TArray<FLCOActivityStep> Steps;
 

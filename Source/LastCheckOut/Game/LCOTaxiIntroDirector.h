@@ -7,6 +7,8 @@
 
 class USoundBase;
 class UAudioComponent;
+class UCameraShakeBase;
+class ALCOTaxiScrollSegment;
 
 // 게임 인트로 (택시 맵) 진행 담당 (Taxi 맵에 1개 배치)
 // - 로딩 화면이 사라진 뒤 StartDelay 뒤에 택시 기사 대화를 자동으로 시작 (로딩이 없으면 맵 시작 기준)
@@ -16,6 +18,8 @@ class UAudioComponent;
 // - NextLevel이 비어 있으면 대화가 끝날 때 이동 · 시점 잠금 해제
 // - DriverLookTarget이 있으면 대사 전에 카메라를 그쪽으로 돌리고 시점 고정 (택시 뒷자리 → 기사)
 // - TunnelNodeID 대사가 나오면 TunnelActor를 보이게 하고 택시 쪽으로 이동 (택시가 터널로 들어가는 연출)
+// - 주행 연출: 창밖 배경 무한 스크롤 / 카메라 흔들림 / 엔진 루프 사운드
+// - 택시가 터널에 들어가면 (또는 대화가 먼저 끝나면) 화면 · 엔진음 페이드 아웃, 대화까지 끝나면 다음 맵 이동
 UCLASS()
 class LASTCHECKOUT_API ALCOTaxiIntroDirector : public AActor
 {
@@ -185,6 +189,74 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel", meta = (ClampMin = "0.0", Units = "cm"))
 	float TunnelMoveDistance = 0.f;
 
+	// TunnelMoveDistance가 0일 때: 터널 등장 후 택시가 터널 안에 들어간 것으로 볼 시간
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel", meta = (ClampMin = "0.0", Units = "s"))
+	float TunnelEnterDelay = 3.f;
+
+	// 택시가 터널에 들어가면 바로 페이드 아웃 (대사가 남아 있으면 검은 화면에서 계속, 끝나면 다음 맵 이동)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Tunnel")
+	bool bFadeOutOnTunnelEnter = true;
+
+	// ---------- 주행 연출 ----------
+
+	// 자동으로 이어 붙여 스폰할 배경 조각 (지형 + 도로 + 나무). 비우면 사용 안 함
+	// 조각 로컬 +X가 택시 앞쪽(ScrollDirection 반대)을 향하게 스폰, 반복 구간 = 조각 길이 × 개수
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving|Segments")
+	TSubclassOf<ALCOTaxiScrollSegment> ScrollSegmentClass;
+
+	// 이어 붙일 조각 수 (택시 앞뒤로 반씩)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving|Segments", meta = (ClampMin = "2", ClampMax = "32"))
+	int32 ScrollSegmentCount = 4;
+
+	// 조각 중심선이 이 액터(디렉터) 위치에서 얼마나 떨어져 있는지 (월드 기준, 예: 도로 높이까지 Z 내림)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving|Segments")
+	FVector ScrollSegmentOffset = FVector::ZeroVector;
+
+	// 홀수 번째 조각을 길이 방향으로 거울 반전 (지형 앞뒤 끝 높이가 달라도 이음매가 맞음)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving|Segments")
+	bool bMirrorAlternateSegments = true;
+
+	// 조각마다 나무 시드 = 이 값 + 조각 번호
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving|Segments")
+	int32 ScrollSegmentBaseSeed = 1;
+
+	// 창밖으로 지나갈 배경 액터 (나무 · 가로등 · 도로 조각 등, Mobility는 Movable)
+	// 이 액터(디렉터) 위치 기준 이동 방향 앞뒤 ScrollLoopLength / 2 범위에 나눠 배치
+	UPROPERTY(EditInstanceOnly, Category = "LCO|TaxiIntro|Driving")
+	TArray<TObjectPtr<AActor>> ScrollingActors;
+
+	// 배경이 움직이는 방향 (월드 기준, 택시 앞 → 뒤)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving")
+	FVector ScrollDirection = FVector(-1.f, 0.f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float ScrollSpeed = 1500.f;
+
+	// 반복 구간 길이. 뒤로 ScrollLoopLength / 2 넘게 지나간 액터는 앞쪽으로 되돌림
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "100.0", Units = "cm"))
+	float ScrollLoopLength = 8000.f;
+
+	// 주행 중 계속 재생할 카메라 흔들림 (Perlin Noise 셰이크 BP, Duration 0 = 무한)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving")
+	TSubclassOf<UCameraShakeBase> DrivingCameraShake;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "0.0"))
+	float DrivingShakeScale = 1.f;
+
+	// 엔진 루프 사운드 (반복은 사운드 에셋의 Looping)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving")
+	TObjectPtr<USoundBase> EngineLoopSound;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "0.0"))
+	float EngineLoopVolume = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "0.0", Units = "s"))
+	float EngineFadeInTime = 2.f;
+
+	// 다음 맵으로 가기 전 화면 · 엔진음 페이드 아웃 시간 (0이면 바로 검은 화면)
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Driving", meta = (ClampMin = "0.0", Units = "s"))
+	float TravelFadeOutDuration = 1.5f;
+
 private:
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);
@@ -232,12 +304,54 @@ private:
 	void StartIntroDialogue();
 	void TravelToNextLevel();
 
+	// 배경 조각 스폰 (BeginPlay)
+	void SpawnScrollSegments();
+
+	// 액터들을 뒤로 이동, LoopLength / 2 넘게 뒤로 간 액터는 앞쪽으로 되돌림
+	void ScrollActorGroup(const TArray<TObjectPtr<AActor>>& Actors, float LoopLength, float DeltaSeconds) const;
+
+	// 주행 연출 시작 (배경 스크롤 · 흔들림 · 엔진음) / 매 프레임 스크롤 / 정지
+	void StartDrivingEffects();
+	void TickDriving();
+	void StopDrivingEffects(float FadeOutTime);
+
+	// 택시가 터널 안에 들어감 → 페이드 아웃
+	void HandleTaxiEnteredTunnel();
+
+	// 화면 · 엔진음 페이드 아웃 (한 번만) / 끝나면 대화도 끝났을 때 TravelToNextLevel
+	void BeginFadeOut();
+	void HandleFadeOutFinished();
+
 	FTimerHandle StartDialogueTimerHandle;
 	FTimerHandle ArrivalFadeTimerHandle;
 	FTimerHandle ArrivalBGMTimerHandle;
 	FTimerHandle LockInputTimerHandle;
 	FTimerHandle LookAtDriverTimerHandle;
 	FTimerHandle TunnelMoveTimerHandle;
+	FTimerHandle TunnelEnterTimerHandle;
+	FTimerHandle DrivingTimerHandle;
+	FTimerHandle TravelFadeTimerHandle;
+
+	float DrivingLastTickTime = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> EngineLoopComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCameraShakeBase> ActiveDrivingShake;
+
+	bool bDrivingStarted = false;
+	bool bScrollingActive = false;
+
+	// 스폰한 배경 조각 / 반복 구간 길이
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> SpawnedSegments;
+
+	float SegmentLoopLength = 0.f;
+	bool bTaxiInTunnel = false;
+	bool bFadeOutStarted = false;
+	bool bFadeOutFinished = false;
+	bool bDialogueCompleted = false;
 
 	float TunnelMovedDistance = 0.f;
 	float TunnelLastMoveTime = 0.f;

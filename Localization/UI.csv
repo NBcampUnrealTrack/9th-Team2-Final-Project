@@ -161,4 +161,6 @@ PHONE_REPORT_COMPANY,회사에 진행 상황을 보고한다,Report my progress 
 OBJECTIVE_LABEL,목표,Objective,目標,目标,目標,Objetivo,Objectif,Ziel,Objetivo,Tavoite
 OBJECTIVE_C1_ENTER_HOTEL,호텔로 들어가자,Enter the hotel,ホテルに入ろう,进入酒店,進入飯店,Entra en el hotel,Entrer dans l'hôtel,Das Hotel betreten,Entre no hotel,Mene hotelliin
 OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に会おう,去见经理,去見經理,Reúnete con el gerente,Rencontrer le directeur,Den Direktor treffen,Encontre o gerente,Tapaa johtaja
+OBJECTIVE_C1_REPORT_COMPANY,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
+OBJECTIVE_C1_INVESTIGATE_TRAIL,산책로를 조사하자,Investigate the trail,遊歩道を調べよう,调查步道,調查步道,Investiga el sendero,Examiner le sentier,Den Wanderweg untersuchen,Investigue a trilha,Tutki polku
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava

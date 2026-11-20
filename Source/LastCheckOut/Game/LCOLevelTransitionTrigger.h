@@ -50,8 +50,9 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bCompleteChapterIfReady = false;
 
-	// 이 트리거로 맵을 떠날 때, 화면에 표시 중인 이정표 목표(달성 아이템 조건이 없는 목표, 예: 호텔로 들어가자)를 달성으로 기록
-	// 목표와 상관없는 출구(다른 건물 등)라면 끄기
+	// 켜져 있으면 이 트리거로 맵을 떠날 때, 화면에 표시 중인 이정표 마커가
+	// 달성 조건 None + bCompleteOnLeaveMap 켜짐이면 그 목표를 달성으로 기록 (예: 호텔로 들어가자)
+	// 목표와 상관없는 출구(다른 건물 등)라면 끄기. 예: Test_OutdoorSetting의 별관 출구
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bCompletesWaypointObjective = true;
 

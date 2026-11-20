@@ -405,6 +405,10 @@ private:
 	bool bActiveDialogueConfirms407 = false;
 	bool bActiveNodeConfirmed = false;
 	bool bActiveNodeEventDispatched = false;
+
+	// 대화 중 나온 GIVE_ 이벤트 (대사 표시 시점에 바로 지급하지 않고 모아 둠)
+	// 마지막 대사까지 정상 완료되면 대화가 닫힌 뒤 지급, 중간에 끊기면(ESC / 옵션 / EndConversation / 맵 이동 / 데이터 오류) 버림
+	TArray<FName> PendingGiveEvents;
 	// Also invalidates in-flight event callbacks when they close or replace the dialogue.
 	uint64 NodeActivationSerial = 0;
 };

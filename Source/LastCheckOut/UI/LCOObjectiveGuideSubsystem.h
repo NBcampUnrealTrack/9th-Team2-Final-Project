@@ -19,6 +19,8 @@ class UWorld;
  * - 마커의 RequiredStateFlag(기본 C1_TaxiArrivalPlayed)가 켜지는 순간 표시 (택시 도착 대화가 끝날 때)
  *   이어하기로 이미 켜진 상태에서 맵에 들어오면 로딩 화면이 사라진 뒤 바로 표시
  * - 마커에 CompleteWhenHasItem이 있으면: 이미 가지고 있으면 표시 안 함, 표시 중에 얻으면 달성 연출 후 제거
+ * - 달성한 목표는 문구 키로 기록(세이브 포함)하고, 기록에 있는 목표는 다시 표시하지 않음 (조작키 안내 포함)
+ *   CompleteWhenHasItem이 없는 목표는 맵 이동 트리거로 맵을 떠날 때 달성으로 기록 (메인 메뉴 복귀 등 다른 맵 변경은 기록 안 함)
  * - 맵이 바뀌면 위젯 제거
  * - 상호작용 문구와 같은 기준(대화 / 인벤토리 / 일시정지 / 마우스 커서 표시 등) + 로딩 화면 + 장소 자막이 있으면 숨김
  *
@@ -45,7 +47,41 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
 	ULCOObjectiveGuideWidget* GetGuideWidget() const { return GuideWidget; }
 
+	// ---------- 달성한 이정표 목표 (목표 문구 키 기준, 세이브에 저장) ----------
+
+	// 이 목표 문구 키를 이미 달성했는지 (달성한 목표는 다시 표시하지 않음)
+	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
+	bool IsGuideObjectiveCompleted(FName ObjectiveTextKey) const { return CompletedGuideObjectives.Contains(ObjectiveTextKey); }
+
+	// 세이브용 (LCOSaveManager 수집부)
+	const TArray<FName>& GetCompletedGuideObjectives() const { return CompletedGuideObjectives; }
+
+	// 이어하기 복원 (LCOSaveManager 복원부). 기존 기록을 교체
+	void RestoreCompletedGuideObjectives(const TArray<FName>& InCompleted);
+
+	// 새 게임 시작 시 초기화 (LCOGameMode::StartNewGameProgress)
+	void ResetCompletedGuideObjectives();
+
+	// 플레이어가 맵 이동 트리거로 이 맵을 떠날 때 (LCOLevelTransitionTrigger가 이동 직전에 호출)
+	// 표시 중인 목표가 달성 조건 아이템이 없는 목표(예: 호텔로 들어가자)면 달성으로 기록
+	void NotifyLeavingMapByTransition();
+
 private:
+	// 목표 문구 키를 달성 기록에 추가 (중복 무시)
+	void RecordGuideObjectiveCompleted(const ALCOWaypointMarker* Marker);
+
+	// 달성 기록이 교체 / 초기화된 뒤, 이전 기록 때문에 건너뛴 이 맵의 목표를 다시 판정
+	void ReevaluateSkippedGuide();
+
+	// 수첩 목표 탭에 이정표 목표 항목 추가 (ID = 목표 문구 키, 이미 있으면 무시)
+	// 달성 기록에 있는 목표를 모두 넣고(이어하기 / 이전 세이브 보충), ShownMarker가 있으면 지금 표시하는 목표도 넣음
+	// 완료 표시는 NotebookTags.csv의 DoneWhen "GUIDE:<키>"로 수첩이 판정
+	void SyncNotebookObjectives(const ALCOWaypointMarker* ShownMarker = nullptr);
+	void AddNotebookObjective(FName ObjectiveKey, bool bIsNew);
+
+	// 마커의 목표 문구 키 (비어 있으면 None → 달성 기록 / 확인 안 함)
+	static FName GetMarkerObjectiveKey(const ALCOWaypointMarker* Marker);
+
 	UFUNCTION()
 	void HandleStateFlagChanged(FName FlagName, bool bIsSet);
 
@@ -100,6 +136,9 @@ private:
 
 	// 이 맵의 목표를 이미 달성함 (다시 표시하지 않음)
 	bool bCompletedForWorld = false;
+
+	// 달성한 이정표 목표 문구 키 (맵을 오가도 유지, 세이브에 저장)
+	TArray<FName> CompletedGuideObjectives;
 
 	// 장소 자막 확인은 위젯 전체를 훑으므로 가끔만
 	double NextCaptionCheckTime = 0.0;

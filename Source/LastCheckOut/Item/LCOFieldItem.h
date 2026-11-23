@@ -40,7 +40,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FieldItem")
 	FName GetItemID() const { return ItemID; }
 
-	// 아이템 DataTable의 ItemName (DataTable에 없으면 ItemID 그대로)
+	// 아이템 표시 이름: Items.csv의 현재 언어 이름 → 없으면 아이템 DataTable의 ItemName → 그것도 없으면 ItemID 그대로
 	UFUNCTION(BlueprintPure, Category = "FieldItem")
 	FText GetItemDisplayName() const;
 
@@ -76,6 +76,7 @@ protected:
 	int32 Quantity = 1;
 
 	// 상호작용 안내 문구. {ItemName}이 아이템 이름으로 바뀐다. 비우면 InteractComponent의 기본 문구 사용
+	// 기본값("{ItemName} 줍기") 그대로면 UI.csv의 INTERACT_PICKUP_FORMAT({0} = 아이템 이름)을 언어별로 사용하고, 키가 없을 때만 이 문구 사용
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FieldItem")
 	FText PickupPromptFormat;
 

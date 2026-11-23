@@ -8,8 +8,11 @@
 #include "LCOObjectiveGuideWidget.generated.h"
 
 class ALCOWaypointMarker;
+class UBorder;
 class UCanvasPanel;
 class UCanvasPanelSlot;
+class UGridPanel;
+class UHorizontalBox;
 class UImage;
 class UInputAction;
 class UTextBlock;
@@ -38,9 +41,11 @@ struct FLCOControlHintEntry
 
 /**
  * 이정표 UI (도착 직후 튜토리얼)
- * - 좌측 상단: 목표 라벨 + 목표 문구 (맵이 바뀔 때까지 유지)
- * - 화면 마커: ALCOWaypointMarker 위치 위 아이콘, 화면 밖이면 가장자리 화살표. 가까워지면 사라짐
- * - 우측 하단: 조작키 안내. 한 번 한 조작은 흐려지고, 목표가 달성될 때 같이 사라짐 (달성 조건이 없으면 맵이 바뀔 때까지 유지)
+ * - 좌측 상단 패널: 목표 라벨 + ◆ 목표 문구 + 목표 지점까지 거리 (맵이 바뀔 때까지 유지)
+ * - 화면 마커: ALCOWaypointMarker 위치 위 금색 ◆ + 거리, 화면 밖이면 가장자리 화살표. 가까워지면 사라짐
+ * - 우측 중단 패널: 조작키 안내 (키캡 + 기능 이름). 한 번 한 조작은 흐려지고, 목표가 달성될 때 같이 사라짐
+ *   (우측 하단은 방송용 캠 자리라 비워 둠)
+ * - 패널은 이미지 에셋 없이 둥근 상자 브러시(반투명 배경 + 얇은 테두리). 색 / 투명도 / 테두리 / 둥글기 / 위치는 Class Defaults에서 조절
  * - 대화 / 수첩 / 장소 자막 등 다른 UI가 열려 있으면 전체를 숨기고 닫히면 다시 표시
  *
  * 위젯 구성은 C++에서 만든다 (WBP는 Class Defaults 조정용, 디자이너는 비워 둬도 됨)
@@ -60,10 +65,13 @@ public:
 	// 다른 UI 때문에 숨겨야 하는지 (서브시스템이 매 프레임 알려 줌)
 	void SetSuppressed(bool bInSuppressed);
 
+	// 조작키 패널만 잠깐 숨김 (카메라 사진 팝업이 같은 자리에 떠 있는 동안). 목표 패널 / 마커는 그대로
+	void SetControlsOccluded(bool bInOccluded) { bControlsOccluded = bInOccluded; }
+
 	// 언어 / 키 설정이 바뀌었을 때 글자 다시 채우기
 	void RefreshTexts();
 
-	// 목표 달성 (마커의 CompleteWhenHasItem 획득). 다른 UI에 가려져 있으면 다시 보일 때 취소선 → 페이드 아웃
+	// 목표 달성 (마커의 달성 조건 충족). 다른 UI에 가려져 있으면 다시 보일 때 취소선 → 페이드 아웃
 	void CompleteObjective();
 
 	// 달성 연출까지 끝나 완전히 사라졌는지
@@ -102,6 +110,50 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "0.0", Units = "s"))
 	float ObjectiveFadeInTime = 0.6f;
 
+	// 목표 문구 왼쪽 ◆ 크기 (정사각형을 45도 돌려 그림, px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "1.0"))
+	float ObjectiveDiamondSize = 9.f;
+
+	// ◆와 목표 문구 사이 간격 (px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "0.0"))
+	float ObjectiveDiamondSpacing = 10.f;
+
+	// 목표 문구 아래 줄에 목표 지점까지 거리(예: 12m) 표시
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
+	bool bShowObjectiveDistance = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
+	FSlateFontInfo ObjectiveDistanceFont;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
+	FSlateColor ObjectiveDistanceColor = FSlateColor(FLinearColor(0.78f, 0.72f, 0.6f, 1.f));
+
+	// 목표 패널 안쪽 여백 (왼, 위, 오른, 아래)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
+	FMargin ObjectivePanelPadding = FMargin(16.f, 10.f, 22.f, 12.f);
+
+	// ---------- 패널 공통 스타일 (목표 / 조작키 안내) ----------
+
+	// 패널 배경 (검정 계열 반투명, A = 투명도)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
+	FLinearColor PanelColor = FLinearColor(0.012f, 0.012f, 0.016f, 0.65f);
+
+	// 패널 테두리 색 (금색). A 값은 쓰이지 않고 테두리 투명도는 PanelColor의 A(배경 투명도)를 따름 (위젯을 숨길 때 테두리도 같이 사라지게)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
+	FLinearColor PanelBorderColor = FLinearColor(0.78f, 0.62f, 0.3f, 0.85f);
+
+	// 패널 테두리 두께 (px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel", meta = (ClampMin = "0.0"))
+	float PanelBorderWidth = 1.5f;
+
+	// 패널 모서리 둥글기 (px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel", meta = (ClampMin = "0.0"))
+	float PanelCornerRadius = 6.f;
+
+	// 강조색 (◆, 화면 마커, 가장자리 화살표)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
+	FLinearColor AccentColor = FLinearColor(0.95f, 0.76f, 0.36f, 1.f);
+
 	// ---------- 목표 달성 연출 ----------
 
 	// 달성 시 목표 문구 색
@@ -129,7 +181,7 @@ protected:
 
 	// ---------- 화면 마커 ----------
 
-	// 지점이 화면 안에 있을 때 아이콘. 이미지를 비우면 단색 사각형을 45도 돌려 마름모로 표시
+	// 지점이 화면 안에 있을 때 아이콘. 이미지를 비우면 금색(AccentColor) 사각형을 45도 돌려 ◆로 표시 (어두운 테두리로 밝은 배경에서도 보이게)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker")
 	FSlateBrush MarkerIconBrush;
 
@@ -148,6 +200,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker")
 	FSlateFontInfo MarkerDistanceFont;
 
+	// 임시 ◆ / 화살표의 어두운 테두리 (밝은 배경 대비용). 이미지를 넣으면 이미지 브러시 설정을 따름. 테두리 A 값은 AccentColor의 A를 따름
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker")
+	FLinearColor MarkerOutlineColor = FLinearColor(0.02f, 0.02f, 0.02f, 0.85f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "0.0"))
+	float MarkerOutlineWidth = 1.5f;
+
 	// 화면 가장자리에서 화살표까지 여백 (px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "0.0"))
 	float EdgeMargin = 60.f;
@@ -160,14 +219,54 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "1.0", Units = "cm"))
 	float MarkerFadeRange = 300.f;
 
-	// ---------- 조작키 안내 (우측 하단) ----------
+	// ---------- 조작키 안내 (우측 중단) ----------
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
 	TArray<FLCOControlHintEntry> ControlHints;
 
-	// 화면 우측 하단 기준 여백 (X = 오른쪽 여백, Y = 아래쪽 여백). 기본값은 직감 횟수 패널(아래쪽 약 145px까지) 위
+	// 화면 오른쪽 세로 중앙 기준 위치 (X = 오른쪽 여백, Y = 세로 중앙에서 아래로 이동량, 음수면 위로)
+	// 우측 하단은 방송용 캠 자리라 비워 둠
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
-	FVector2D ControlsMargin = FVector2D(60.f, 170.f);
+	FVector2D ControlsCenterOffset = FVector2D(40.f, 0.f);
+
+	// 조작키 패널 안쪽 여백
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
+	FMargin ControlsPanelPadding = FMargin(14.f, 12.f, 18.f, 12.f);
+
+	// 줄 사이 간격 (위아래 각각, px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls", meta = (ClampMin = "0.0"))
+	float ControlsRowSpacing = 3.f;
+
+	// 키캡 열과 기능 이름 사이 간격 (px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls", meta = (ClampMin = "0.0"))
+	float KeyLabelSpacing = 12.f;
+
+	// ---------- 키캡 ----------
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
+	FLinearColor KeycapColor = FLinearColor(0.06f, 0.06f, 0.07f, 0.9f);
+
+	// 키캡 테두리 색. A 값은 쓰이지 않고 KeycapColor의 A를 따름
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
+	FLinearColor KeycapBorderColor = FLinearColor(0.78f, 0.68f, 0.48f, 0.75f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
+	float KeycapBorderWidth = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
+	float KeycapCornerRadius = 4.f;
+
+	// 키캡 안쪽 여백 (글자 둘레)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
+	FMargin KeycapPadding = FMargin(7.f, 1.f);
+
+	// 키캡 최소 너비 (한 글자 키도 정사각형에 가깝게, px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
+	float KeycapMinWidth = 26.f;
+
+	// 키캡 사이 간격 (이동 W A S D, px)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
+	float KeycapSpacing = 4.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
 	FSlateFontInfo ControlsLabelFont;
@@ -199,9 +298,9 @@ protected:
 private:
 	struct FHintRow
 	{
-		TObjectPtr<UWidget> Row = nullptr;
+		// 키캡 묶음 (키 설정이 바뀌면 다시 채움)
+		TObjectPtr<UHorizontalBox> KeysBox = nullptr;
 		TObjectPtr<UTextBlock> LabelText = nullptr;
-		TObjectPtr<UTextBlock> KeyText = nullptr;
 		TObjectPtr<UInputAction> Action = nullptr;
 		bool bDone = false;
 	};
@@ -209,22 +308,49 @@ private:
 	void BuildWidgetTree();
 	UTextBlock* MakeText(const FSlateFontInfo& Font, const FSlateColor& Color, ETextJustify::Type Justify);
 
+	// 둥근 상자 브러시 (반투명 배경 + 테두리)
+	static FSlateBrush MakeRoundedBrush(const FLinearColor& FillColor, const FLinearColor& OutlineColor, float OutlineWidth, float CornerRadius);
+
+	// 한 줄의 키캡을 현재 키 설정으로 다시 채움
+	void RebuildKeycaps(FHintRow& Row, const TArray<FString>& KeyNames);
+
 	void UpdateMarker(float InDeltaTime);
 	void UpdateControls(float InDeltaTime);
+
+	// 목표 패널의 거리 줄 (음수면 숨김)
+	void SetObjectiveDistance(float DistanceMeters);
 
 	// 달성 연출 진행. 연출 중 전체 투명도(1 → 0) 반환
 	float UpdateComplete(float InDeltaTime);
 	void SetMarkerMode(bool bOnScreen, const FVector2D& Position, float AngleDegrees, float Opacity, float DistanceMeters);
 
 	FText GetUIText(FName Key) const;
-	FText BuildKeyText(const FLCOControlHintEntry& Entry) const;
+	TArray<FString> BuildKeyNames(const FLCOControlHintEntry& Entry) const;
 	float GetActionMagnitude(UInputAction* Action) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> RootCanvas;
 
+	// 목표 패널 (배경 + 테두리). 처음 나타날 때 페이드 인
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ObjectivePanel;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> ObjectiveBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ObjectiveDiamond;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ObjectiveDistanceText;
+
+	// 조작키 패널 (배경 + 테두리)
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ControlsPanel;
+
+	// 키캡 열 / 기능 이름 열 (열 너비가 맞춰지도록 그리드)
+	UPROPERTY(Transient)
+	TObjectPtr<UGridPanel> ControlsGrid;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ObjectiveLabelText;
@@ -247,9 +373,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> MarkerDistanceText;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UVerticalBox> ControlsBox;
-
 	// FHintRow 안의 위젯을 GC에서 지키기 위한 목록
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> HintRowObjects;
@@ -271,4 +394,8 @@ private:
 
 	// 조작키 안내를 쓰지 않는 상태 (줄이 없거나 마커에서 끔)
 	bool bControlsDisabled = false;
+
+	// 사진 팝업 등에 가려 조작키 패널만 숨기는 중 / 그 페이드 값 (1 = 보임)
+	bool bControlsOccluded = false;
+	float ControlsOccludeAlpha = 1.f;
 };

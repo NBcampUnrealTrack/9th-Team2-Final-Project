@@ -148,6 +148,7 @@ void ULCOBTTask_DoActivity::Cleanup()
 	if (ALCONPCBase* NPC = CachedNPC.Get())
 	{
 		NPC->SetDebugStatus(TEXT("Idle"));
+		NPC->ClearHeadLookTarget();
 	}
 }
 
@@ -216,6 +217,9 @@ void ULCOBTTask_DoActivity::RunNextStep()
 	{
 	case ELCOActivityStepType::MoveToSlot:
 	{
+		// 걸어가기 시작하면 머리는 정면으로 돌아온다.
+		NPC->ClearHeadLookTarget();
+
 		const EPathFollowingRequestResult::Type Request = AI->MoveToLocation(Spot->GetSlotLocation(), Spot->GetAcceptRadius(), true, true, true, false);
 		if (Request == EPathFollowingRequestResult::AlreadyAtGoal)
 		{
@@ -321,26 +325,40 @@ void ULCOBTTask_DoActivity::RunNextStep()
 	case ELCOActivityStepType::FacePlayer:
 	{
 		const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(NPC, 0);
-		if (PlayerPawn && Step.Duration <= 0.f)
+		if (!PlayerPawn)
 		{
-			// 한 번에 플레이어 쪽을 본다.
-			FVector ToPlayer = PlayerPawn->GetActorLocation() - NPC->GetActorLocation();
-			ToPlayer.Z = 0.f;
-			if (!ToPlayer.IsNearlyZero())
+			ScheduleNextStep(0.f);
+			break;
+		}
+
+		if (Step.Duration <= 0.f)
+		{
+			// 한 번에 플레이어 쪽을 본다. Body는 몸을 바로 돌리고, Mixed는 많이 벗어났을 때만 몸을 바로 돌리며, 머리는 부드럽게 따라온다.
+			const ELCOFacePlayerMode Mode = (NPC->GetPosture() == ENPCPosture::Sitting) ? ELCOFacePlayerMode::HeadOnly : Step.FacePlayerMode;
+			if (Mode != ELCOFacePlayerMode::HeadOnly)
 			{
-				NPC->SetActorRotation(ToPlayer.Rotation());
+				FVector ToPlayer = PlayerPawn->GetActorLocation() - NPC->GetActorLocation();
+				ToPlayer.Z = 0.f;
+				if (!ToPlayer.IsNearlyZero())
+				{
+					const bool bBigTurn = FMath::Abs(FMath::FindDeltaAngleDegrees(NPC->GetActorRotation().Yaw, ToPlayer.Rotation().Yaw)) > MixedBodyTurnAngle;
+					if (Mode == ELCOFacePlayerMode::Body || bBigTurn)
+					{
+						NPC->SetActorRotation(ToPlayer.Rotation());
+					}
+				}
+			}
+			if (Mode != ELCOFacePlayerMode::Body)
+			{
+				NPC->SetHeadLookTarget(const_cast<APawn*>(PlayerPawn));
 			}
 			ScheduleNextStep(0.f);
 		}
-		else if (PlayerPawn)
-		{
-			// Duration 동안 부드럽게 플레이어를 따라 본다.
-			NPC->GetWorldTimerManager().SetTimer(FaceTimer, FTimerDelegate::CreateUObject(this, &ULCOBTTask_DoActivity::UpdateFacePlayer), 0.03f, true);
-			ScheduleNextStep(Step.Duration);
-		}
 		else
 		{
-			ScheduleNextStep(0.f);
+			// Duration 동안 부드럽게 플레이어를 따라 본다.
+			StartFollowingPlayer(NPC, PlayerPawn, Step.FacePlayerMode);
+			ScheduleNextStep(Step.Duration);
 		}
 		break;
 	}
@@ -355,9 +373,9 @@ void ULCOBTTask_DoActivity::RunNextStep()
 		if (!bConditionMet)
 		{
 			// 기다리는 동안 플레이어를 따라 보게 설정했으면 따라 보기 타이머를 한 번만 시작한다.
-			if (Step.bFacePlayerWhileWaiting && !NPC->GetWorldTimerManager().IsTimerActive(FaceTimer))
+			if (Step.bFacePlayerWhileWaiting && PlayerPawn && !NPC->GetWorldTimerManager().IsTimerActive(FaceTimer))
 			{
-				NPC->GetWorldTimerManager().SetTimer(FaceTimer, FTimerDelegate::CreateUObject(this, &ULCOBTTask_DoActivity::UpdateFacePlayer), 0.03f, true);
+				StartFollowingPlayer(NPC, PlayerPawn, Step.FacePlayerMode);
 			}
 
 			bRepeatingStep = true;
@@ -401,6 +419,34 @@ void ULCOBTTask_DoActivity::OnMoveCompleted(FAIRequestID RequestID, EPathFollowi
 
 #pragma region 플레이어 바라보기와 회전
 
+void ULCOBTTask_DoActivity::StartFollowingPlayer(ALCONPCBase* NPC, const APawn* PlayerPawn, ELCOFacePlayerMode Mode)
+{
+	if (!NPC || !PlayerPawn)
+	{
+		return;
+	}
+
+	// 앉아 있으면 의자에서 몸이 틀어지지 않도록 머리만 돌린다.
+	ActiveFaceMode = (NPC->GetPosture() == ENPCPosture::Sitting) ? ELCOFacePlayerMode::HeadOnly : Mode;
+	bMixedBodyTurning = false;
+
+	if (ActiveFaceMode != ELCOFacePlayerMode::Body)
+	{
+		NPC->SetHeadLookTarget(const_cast<APawn*>(PlayerPawn));
+	}
+	else
+	{
+		// 몸 전체를 돌리는 방식이면 이전 동작에서 남은 머리 시선을 풀어 몸 방향을 따라가게 한다.
+		NPC->ClearHeadLookTarget();
+	}
+
+	// 머리만 돌릴 때는 몸을 돌릴 필요가 없으므로 타이머를 켜지 않는다. (머리는 NPC의 Tick이 돌린다)
+	if (ActiveFaceMode != ELCOFacePlayerMode::HeadOnly)
+	{
+		NPC->GetWorldTimerManager().SetTimer(FaceTimer, FTimerDelegate::CreateUObject(this, &ULCOBTTask_DoActivity::UpdateFacePlayer), 0.03f, true);
+	}
+}
+
 void ULCOBTTask_DoActivity::UpdateFacePlayer()
 {
 	ALCONPCBase* NPC = CachedNPC.Get();
@@ -417,7 +463,24 @@ void ULCOBTTask_DoActivity::UpdateFacePlayer()
 		return;
 	}
 
-	NPC->SetActorRotation(FMath::RInterpTo(NPC->GetActorRotation(), ToPlayer.Rotation(), 0.03f, FacePlayerInterpSpeed));
+	const FRotator TargetRot = ToPlayer.Rotation();
+
+	if (ActiveFaceMode == ELCOFacePlayerMode::Mixed)
+	{
+		// 플레이어가 MixedBodyTurnAngle 안에 있으면 몸은 가만히 두고 머리만 본다.
+		// 그 각도를 넘으면 넘은 만큼만 몸이 부드럽게 따라 돌아, 머리가 돌아간 각도가 MixedBodyTurnAngle을 넘지 않게 한다.
+		const float DeltaYaw = FMath::FindDeltaAngleDegrees(NPC->GetActorRotation().Yaw, TargetRot.Yaw);
+		if (FMath::Abs(DeltaYaw) <= MixedBodyTurnAngle)
+		{
+			return;
+		}
+
+		const FRotator BodyTarget(0.f, TargetRot.Yaw - FMath::Sign(DeltaYaw) * MixedBodyTurnAngle, 0.f);
+		NPC->SetActorRotation(FMath::RInterpTo(NPC->GetActorRotation(), BodyTarget, 0.03f, FacePlayerInterpSpeed));
+		return;
+	}
+
+	NPC->SetActorRotation(FMath::RInterpTo(NPC->GetActorRotation(), TargetRot, 0.03f, FacePlayerInterpSpeed));
 }
 
 void ULCOBTTask_DoActivity::UpdateFaceSlot()

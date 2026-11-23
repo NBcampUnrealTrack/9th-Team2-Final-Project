@@ -9,6 +9,7 @@
 #include "Save/LCOWorldStateSubsystem.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -28,6 +29,18 @@ namespace
 
 		const ULocalPlayer* LocalPlayer = GameInstance->GetFirstGamePlayer();
 		return LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	}
+
+	// 이정표 서브시스템도 LocalPlayer 단위
+	ULCOObjectiveGuideSubsystem* GetObjectiveGuideSubsystem(const UGameInstance* GameInstance)
+	{
+		if (!GameInstance)
+		{
+			return nullptr;
+		}
+
+		const ULocalPlayer* LocalPlayer = GameInstance->GetFirstGamePlayer();
+		return LocalPlayer ? LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
 	}
 }
 
@@ -147,6 +160,12 @@ bool ULCOSaveManager::SaveGame()
 		SaveData->CompletedFirstConversations = DialogueSubsystem->GetCompletedFirstConversations();
 	}
 
+	// [이정표] 달성한 이정표 목표 문구 키
+	if (const ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
+	{
+		SaveData->CompletedGuideObjectives = GuideSubsystem->GetCompletedGuideObjectives();
+	}
+
 	// [시간대] 지금까지 진행된 시간대
 	if (const ULCOGameInstance* LCOGameInstance = Cast<ULCOGameInstance>(GetGameInstance()))
 	{
@@ -248,6 +267,13 @@ bool ULCOSaveManager::ApplyLoadedData()
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] ApplyLoadedData failed: call LoadSaveFile first"));
 		return false;
+	}
+
+	// [이정표] 달성한 이정표 목표 복원
+	// 스토리 상태 플래그 복원(이정표 표시 조건)보다 먼저 해야, 플래그 변경으로 이정표가 뜨는 순간 이미 달성 기록이 있음
+	if (ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
+	{
+		GuideSubsystem->RestoreCompletedGuideObjectives(LoadedSaveGame->CompletedGuideObjectives);
 	}
 
 	// [스토리] 진행 상태 복원

@@ -5,6 +5,10 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 
 ALCOLevelTransitionTrigger::ALCOLevelTransitionTrigger()
 {
@@ -89,6 +93,20 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 			if (StorySubsystem->IsCurrentObjective(ObjectiveToComplete))
 			{
 				StorySubsystem->CompleteObjective(ObjectiveToComplete);
+			}
+		}
+	}
+
+	// 이정표 목표 달성 기록 (맵 이동 전에 기록해야 도착 자동 저장에 포함됨)
+	if (bCompletesWaypointObjective)
+	{
+		const APawn* PlayerPawn = Cast<APawn>(OtherActor);
+		const APlayerController* PlayerController = PlayerPawn ? Cast<APlayerController>(PlayerPawn->GetController()) : nullptr;
+		if (const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr)
+		{
+			if (ULCOObjectiveGuideSubsystem* GuideSubsystem = LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>())
+			{
+				GuideSubsystem->NotifyLeavingMapByTransition();
 			}
 		}
 	}

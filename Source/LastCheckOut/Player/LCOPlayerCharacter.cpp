@@ -170,6 +170,9 @@ void ALCOPlayerCharacter::BeginPlay()
 	// 웅크리기 설정 (BP에서 바꾼 값 반영)
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	GetCharacterMovement()->SetCrouchedHalfHeight(CrouchedHalfHeight);
+	// 서 있을 때 가속 / 감속 기억 (웅크렸다 일어날 때 복구용)
+	StandingMaxAcceleration = GetCharacterMovement()->MaxAcceleration;
+	StandingBrakingDeceleration = GetCharacterMovement()->BrakingDecelerationWalking;
 
 	// 상호작용 트레이스(GetPawnViewLocation)가 웅크렸을 때도 카메라 높이와 맞도록
 	CrouchedEyeHeight = CrouchedCameraPivotHeight;
@@ -1015,6 +1018,16 @@ void ALCOPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalf
 	CurrentCameraHeight += ScaledHalfHeightAdjust;
 	ApplyCameraHeight();
 
+	// 웅크린 동안은 가속 / 감속을 느리게 (방향 전환 시 옆걸음 애니메이션이 촐싹거리지 않게)
+	if (CrouchMaxAcceleration > 0.f)
+	{
+		GetCharacterMovement()->MaxAcceleration = CrouchMaxAcceleration;
+	}
+	if (CrouchBrakingDeceleration > 0.f)
+	{
+		GetCharacterMovement()->BrakingDecelerationWalking = CrouchBrakingDeceleration;
+	}
+
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Crouch"));
 	OnCrouchStateChanged.Broadcast(true);
 }
@@ -1026,6 +1039,16 @@ void ALCOPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHe
 	// 캡슐이 커지면서 중심이 위로 올라가므로, 카메라가 뚝 튀지 않게 보정 → 이후 Tick에서 부드럽게 올라감
 	CurrentCameraHeight -= ScaledHalfHeightAdjust;
 	ApplyCameraHeight();
+
+	// 서 있을 때 가속 / 감속으로 복구 (BeginPlay 전에 불리는 경우 대비해 0이면 건드리지 않음)
+	if (StandingMaxAcceleration > 0.f)
+	{
+		GetCharacterMovement()->MaxAcceleration = StandingMaxAcceleration;
+	}
+	if (StandingBrakingDeceleration > 0.f)
+	{
+		GetCharacterMovement()->BrakingDecelerationWalking = StandingBrakingDeceleration;
+	}
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] UnCrouch"));
 	OnCrouchStateChanged.Broadcast(false);
@@ -1044,6 +1067,15 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 	{
 		const FVector HeadLocation = GetMesh()->GetSocketLocation(FirstPersonHeadBone);
 		TargetHeight = (HeadLocation - GetActorLocation()).Z + FirstPersonEyeOffset;
+
+		// 몸 따라가기용 머리 앞뒤 / 좌우 위치 (몸 기준). 애니메이션이 바뀔 때 머리가 휙 넘어가도 카메라가 튀지 않게 부드럽게 따라감
+		// 좌우는 기본으로 따라가지 않음 (웅크려 A / D를 번갈아 누르면 좌우로 크게 흔들려서)
+		const FVector HeadLocal = GetActorTransform().InverseTransformPosition(HeadLocation);
+		const FVector TargetHeadOffset(HeadLocal.X, bBodyFollowSideways ? HeadLocal.Y : 0.f, 0.f);
+		SmoothedHeadOffset = bHeadOffsetInitialized
+			? FMath::VInterpTo(SmoothedHeadOffset, TargetHeadOffset, DeltaSeconds, BodyFollowHeadInterpSpeed)
+			: TargetHeadOffset;
+		bHeadOffsetInitialized = true;
 	}
 
 	CurrentCameraHeight = FMath::FInterpTo(CurrentCameraHeight, TargetHeight, DeltaSeconds, CameraHeightInterpSpeed);
@@ -1058,10 +1090,10 @@ void ALCOPlayerCharacter::ApplyCameraHeight()
 
 	// 1인칭 몸 따라가기 (웅크림 / 수납장 루팅 중): 몸을 숙이는 동작을 따라 눈을 실제 머리의 앞뒤 / 좌우 위치로 옮김
 	// (안 옮기면 카메라가 숙인 머리 뒤에 남아서 내 어깨 / 몸 안쪽이 보임)
-	if (bIsFirstPerson && BodyFollowAlpha > KINDA_SMALL_NUMBER && GetMesh()->DoesSocketExist(FirstPersonHeadBone))
+	// (머리 위치는 UpdateCameraHeight에서 부드럽게 계산해 둔 값 사용)
+	if (bIsFirstPerson && BodyFollowAlpha > KINDA_SMALL_NUMBER && bHeadOffsetInitialized)
 	{
-		const FVector HeadLocal = GetActorTransform().InverseTransformPosition(GetMesh()->GetSocketLocation(FirstPersonHeadBone));
-		const FVector HeadCameraLocation(HeadLocal.X + FirstPersonCameraForwardOffset, HeadLocal.Y, CurrentCameraHeight);
+		const FVector HeadCameraLocation(SmoothedHeadOffset.X + FirstPersonCameraForwardOffset, SmoothedHeadOffset.Y, CurrentCameraHeight);
 		CameraLocation = FMath::Lerp(CameraLocation, HeadCameraLocation, BodyFollowAlpha);
 	}
 

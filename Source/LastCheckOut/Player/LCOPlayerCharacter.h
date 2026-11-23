@@ -779,6 +779,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
 	float BodyFollowBlendSpeed = 6.f;
 
+	// 몸 따라가기 중 머리 위치를 따라가는 속도 (작을수록 부드럽게, 애니메이션이 바뀔 때 카메라가 튀지 않게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float BodyFollowHeadInterpSpeed = 6.f;
+
+	// 몸 따라가기 중 머리의 좌우 움직임도 따라갈지 (끄면 앞뒤 숙임만 따라감, 웅크려 옆걸음 때 좌우로 흔들리는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
+	bool bBodyFollowSideways = false;
+
 	// ---------- 헤드밥 (1인칭) ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob")
@@ -889,6 +897,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
 	float CrouchedHalfHeight = 60.f;
 
+	// 웅크렸을 때 가속 / 감속 (작을수록 방향을 바꿀 때 한 번 멈췄다가 반대로 감)
+	// A / D를 빠르게 번갈아 누르면 이동 방향이 순간적으로 뒤집혀 옆걸음 애니메이션이 촐싹거려 보이는 것 방지 (0이면 서 있을 때와 같은 값)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchMaxAcceleration = 600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchBrakingDeceleration = 600.f;
+
 	// true: 한 번 누르면 웅크림 / 다시 누르면 일어섬
 	// false: 누르고 있는 동안만 웅크림
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
@@ -964,6 +980,12 @@ private:
 	bool bLootingContainer = false;
 	// 1인칭 몸 따라가기 진행도 0 ~ 1 (웅크림 / 수납장 루팅 중 1)
 	float BodyFollowAlpha = 0.f;
+	// 서 있을 때 가속 / 감속 (BeginPlay에서 이동 컴포넌트 값을 기억, 일어설 때 복구)
+	float StandingMaxAcceleration = 0.f;
+	float StandingBrakingDeceleration = 0.f;
+	// 몸 따라가기용 머리 앞뒤 / 좌우 위치 (몸 기준, 부드럽게 따라간 값)
+	FVector SmoothedHeadOffset = FVector::ZeroVector;
+	bool bHeadOffsetInitialized = false;
 	// 지금 1인칭 팔을 숨긴 상태인지 (바뀔 때만 숨김 / 보임 처리)
 	bool bFirstPersonArmsHidden = false;
 	

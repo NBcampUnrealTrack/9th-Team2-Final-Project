@@ -135,6 +135,50 @@ private:
 	ENPCPosture Posture = ENPCPosture::Standing;
 #pragma endregion
 
+#pragma region 머리 시선
+public:
+	// 머리가 바라볼 대상을 지정한다. 몸은 돌리지 않는다. 대상이 없으면 대화 상대를 바라본다.
+	UFUNCTION(BlueprintCallable, Category = "NPC|Pose")
+	void SetHeadLookTarget(AActor* Target);
+
+	// 머리가 정면으로 돌아오게 한다.
+	UFUNCTION(BlueprintCallable, Category = "NPC|Pose")
+	void ClearHeadLookTarget();
+
+	// 몸 정면 기준으로 머리가 돌아가 있는 좌우 각도(도). 오른쪽이 +이다. 애님 블루프린트가 머리/목뼈를 돌리는 데 쓴다.
+	UFUNCTION(BlueprintPure, Category = "NPC|Pose")
+	float GetHeadLookYaw() const { return HeadLookYaw; }
+
+	// 몸 정면 기준으로 머리가 돌아가 있는 위아래 각도(도). 위쪽이 +이다.
+	UFUNCTION(BlueprintPure, Category = "NPC|Pose")
+	float GetHeadLookPitch() const { return HeadLookPitch; }
+
+protected:
+	// 머리가 몸 정면에서 좌우로 돌아갈 수 있는 최대 각도(도)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float MaxHeadYaw = 70.f;
+
+	// 머리가 위아래로 돌아갈 수 있는 최대 각도(도)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float MaxHeadPitch = 30.f;
+
+	// 머리가 대상을 따라 돌아가는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	float HeadLookInterpSpeed = 6.f;
+
+	// 머리 시선 확인용. 파랑 구(NPC 눈 위치), 빨강 구(바라보는 목표), 초록 선(시선)과 현재 각도를 그린다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Debug")
+	bool bDrawHeadLookDebug = false;
+
+private:
+	// 머리 각도를 목표로 한 프레임 진행한다. 아직 움직이는 중이거나 대상이 있으면 true를 돌려준다.
+	bool UpdateHeadLook(float DeltaSeconds);
+
+	TWeakObjectPtr<AActor> HeadLookTarget;
+	float HeadLookYaw = 0.f;
+	float HeadLookPitch = 0.f;
+#pragma endregion
+
 #pragma region 대화
 public:
 	// 대화를 시작한다. AI를 멈추고 대화 상대를 바라본다.
@@ -205,7 +249,25 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Routine")
 	bool bRoutineEnabled = true;
 
+public:
+	// NPC를 보이게 하고 루틴을 켠다. (구역 트리거가 호출한다)
+	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
+	void ActivateNPC();
+
+	// NPC를 숨기고 충돌과 루틴을 끈다. 들고 있는 물건(카트)도 같이 숨긴다.
+	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
+	void DeactivateNPC();
+
+	UFUNCTION(BlueprintPure, Category = "NPC|Routine")
+	bool IsNPCActive() const { return bNPCActive; }
+
+protected:
+	// 켜면 시작할 때 숨겨지고 루틴이 꺼진다. 트리거가 ActivateNPC를 부를 때 나타나 일을 시작한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Routine")
+	bool bStartInactive = false;
+
 private:
+	bool bNPCActive = true;
 	int32 RoutineIndex = 0;
 #pragma endregion
 

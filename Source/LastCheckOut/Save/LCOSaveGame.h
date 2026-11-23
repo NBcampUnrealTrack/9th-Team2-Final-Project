@@ -85,6 +85,11 @@ public:
 	UPROPERTY()
 	TArray<FName> CompletedFirstConversations;
 
+	// [이정표] 달성한 이정표 목표 문구 키 목록 (LCOObjectiveGuideSubsystem). 달성한 목표는 다시 표시하지 않음
+	// 이전 세이브에는 없으므로 빈 배열로 읽힘 (세이브 버전 변경 없음)
+	UPROPERTY()
+	TArray<FName> CompletedGuideObjectives;
+
 	// [시간대] 지금까지 진행된 시간대 (LCOGameInstance)
 	UPROPERTY()
 	ELCOTimeOfDay TimeOfDay = ELCOTimeOfDay::Noon;

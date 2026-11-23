@@ -49,9 +49,17 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Caretaker|Conversation")
 	float ConversationBendAlpha = 0.f;
 
+	// 추격 디버그 표시를 켜 있는지. 컨트롤러가 읽는다.
+	bool IsChaseDebugEnabled() const { return bDrawChaseDebug; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	// 시야 범위, 잡기 거리, 추격 대상 선, 상태 글자를 화면에 그린다. (테스트용)
+	// 레벨에 놓은 관리인의 Details에서 켜고 끌 수 있다. AI 컨트롤러의 bDrawDebug와 둘 중 하나만 켜져도 그린다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Caretaker|Debug")
+	bool bDrawChaseDebug = false;
 
 	// 대화할 때 숙이고 펴는 속도(초당 alpha 변화량). 천천히 숙이는 것이 자연스럽다.
 	UPROPERTY(EditAnywhere, Category = "Caretaker|Conversation", meta = (ClampMin = "0.1"))

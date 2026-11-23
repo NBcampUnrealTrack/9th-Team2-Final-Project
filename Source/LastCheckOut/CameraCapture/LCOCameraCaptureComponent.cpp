@@ -24,7 +24,6 @@ ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
     FailMonologueKeys.Add(ELCOCameraCaptureResult::TooFar, TEXT("PHOTO_FAIL_TOO_FAR"));
     FailMonologueKeys.Add(ELCOCameraCaptureResult::NoTarget, TEXT("PHOTO_FAIL_NOT_SPOT"));
     FailMonologueKeys.Add(ELCOCameraCaptureResult::AlreadyCaptured, TEXT("PHOTO_FAIL_ALREADY"));
-    FailMonologueKeys.Add(ELCOCameraCaptureResult::Cooldown, TEXT("PHOTO_FAIL_COOLDOWN"));
     FailMonologueKeys.Add(ELCOCameraCaptureResult::QuestOrderLocked, TEXT("PHOTO_FAIL_OUTDOOR_FIRST"));
 }
 
@@ -389,10 +388,6 @@ bool ULCOCameraCaptureComponent::Capture()
         OnCaptureFailed.Broadcast(
             ELCOCameraCaptureResult::Cooldown
         );
-        if (bLastCaptureSucceeded)
-        {
-            ShowFailMonologue(ELCOCameraCaptureResult::Cooldown);
-        }
         return false;
     }
 
@@ -421,12 +416,10 @@ bool ULCOCameraCaptureComponent::Capture()
     {
         OnCaptureFailed.Broadcast(Result);
         ShowFailMonologue(Result);
-        bLastCaptureSucceeded = false;
         return false;
     }
 
     NextCaptureAllowedTime = CurrentTime + CaptureCooldown;
-    bLastCaptureSucceeded = true;
 
     return true;
 }

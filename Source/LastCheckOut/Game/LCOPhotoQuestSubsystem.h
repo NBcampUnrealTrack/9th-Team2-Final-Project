@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Subsystems/GameInstanceSubsystem.h"
+#include "Subsystems/LocalPlayerSubsystem.h"
 #include "LCOPhotoQuestSubsystem.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOPhotoQuestEvent);
@@ -22,15 +22,20 @@ enum class ELCOPhotoSpotState : uint8
 // - 몇 장 찍었는지는 수첩에 등록된 사진(스팟 ID)으로 계산 → 따로 저장하지 않음
 // - 야외 스팟을 다 찍기 전에는 본관 스팟 촬영을 막음
 // - 스팟 ID는 수첩 DataTable(DT_NotebookData) 행 이름과 같아야 함
+// - 선배 통화(WorkSenior)의 의뢰 / 보고 대사 노드에 들어가면 자동으로 수락 / 보고 처리
+// - 보고 완료 시 이동속도 영구 보상 (BP_LCOPlayerCharacter의 PhotoQuestSpeedBonus) + 독백
 // - 콘솔: LCO.PhotoQuest.Accept / LCO.PhotoQuest.Status / LCO.PhotoQuest.Reset
 // 설정: Config/DefaultGame.ini [/Script/LastCheckOut.LCOPhotoQuestSubsystem] (비우면 아래 기본값)
 UCLASS(Config = Game)
-class LASTCHECKOUT_API ULCOPhotoQuestSubsystem : public UGameInstanceSubsystem
+class LASTCHECKOUT_API ULCOPhotoQuestSubsystem : public ULocalPlayerSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	ULCOPhotoQuestSubsystem();
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	static ULCOPhotoQuestSubsystem* Get(const UObject* WorldContextObject);
 
@@ -115,7 +120,40 @@ public:
 	UPROPERTY(Config)
 	FName StateFlag_Reported;
 
+	// 사진을 다 찍어 보고할 수 있음 (선배 통화 선택지 조건). 보고하면 꺼짐
+	UPROPERTY(Config)
+	FName StateFlag_ReadyToReport;
+
+	// 선배 대화 ID / 의뢰 · 보고 마지막 노드 (여기에 들어가면 수락 / 보고 처리)
+	UPROPERTY(Config)
+	FName SeniorDialogueID;
+
+	UPROPERTY(Config)
+	FName AcceptNodeID;
+
+	UPROPERTY(Config)
+	FName ReportNodeID;
+
 private:
+	UFUNCTION()
+	void HandleDialogueNodeEntered(FName DialogueID, FName NodeID);
+
+	// 보고 통화가 끝나면(대화창이 닫히면) 보상 지급
+	UFUNCTION()
+	void HandleDialogueFinished(FName DialogueID, bool bCompletedNormally);
+
+	// 보고는 기록했지만 대화창이 닫히길 기다리는 중
+	bool bRewardPending = false;
+
+	FTimerHandle RewardTimer;
+
+	// 다 찍었으면 보고 가능 플래그 켜기
+	void UpdateReadyToReport();
+
+	void GiveReward();
+
+	UGameInstance* GetGameInstanceSafe() const;
+
 	int32 CountCaptured(const TArray<FName>& SpotIDs) const;
 	bool HasNotebookEntry(FName EntryID) const;
 

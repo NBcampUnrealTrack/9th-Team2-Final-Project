@@ -8,6 +8,11 @@
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -16,10 +21,11 @@ namespace
 	const FName OutdoorDoneKey = TEXT("PHOTO_OUTDOOR_DONE");
 	const FName AllDoneKey = TEXT("PHOTO_ALL_DONE");
 
+	const FName RewardMonologueKey = TEXT("PHOTO_REWARD");
+
 	ULCOPhotoQuestSubsystem* GetFromWorld(UWorld* World)
 	{
-		const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-		return GameInstance ? GameInstance->GetSubsystem<ULCOPhotoQuestSubsystem>() : nullptr;
+		return ULCOPhotoQuestSubsystem::Get(World);
 	}
 
 	FAutoConsoleCommandWithWorld GPhotoQuestAcceptCommand(
@@ -64,17 +70,89 @@ ULCOPhotoQuestSubsystem::ULCOPhotoQuestSubsystem()
 	YouthPhotoID = TEXT("PHOTO_YOUTH");
 	StateFlag_Accepted = TEXT("PhotoQuest_Accepted");
 	StateFlag_Reported = TEXT("PhotoQuest_Reported");
+	StateFlag_ReadyToReport = TEXT("PhotoQuest_ReadyToReport");
+	SeniorDialogueID = TEXT("WorkSenior");
+	AcceptNodeID = TEXT("PHOTO_REQ_005");
+	ReportNodeID = TEXT("PHOTO_REPORT_005");
+}
+
+void ULCOPhotoQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// 선배 통화 대사 노드 감지
+	if (ULCODialogueSubsystem* Dialogue = Collection.InitializeDependency<ULCODialogueSubsystem>())
+	{
+		Dialogue->OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandleDialogueNodeEntered);
+		Dialogue->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
+	}
+}
+
+void ULCOPhotoQuestSubsystem::Deinitialize()
+{
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (ULCODialogueSubsystem* Dialogue = LocalPlayer->GetSubsystem<ULCODialogueSubsystem>())
+		{
+			Dialogue->OnDialogueNodeEntered.RemoveDynamic(this, &ThisClass::HandleDialogueNodeEntered);
+			Dialogue->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleDialogueFinished);
+		}
+	}
+
+	Super::Deinitialize();
+}
+
+UGameInstance* ULCOPhotoQuestSubsystem::GetGameInstanceSafe() const
+{
+	return GetLocalPlayer()->GetGameInstance();
+}
+
+void ULCOPhotoQuestSubsystem::HandleDialogueNodeEntered(FName DialogueID, FName NodeID)
+{
+	if (DialogueID != SeniorDialogueID)
+	{
+		return;
+	}
+
+	if (NodeID == AcceptNodeID)
+	{
+		AcceptQuest();
+	}
+	else if (NodeID == ReportNodeID && IsReadyToReport())
+	{
+		MarkReported();
+	}
+}
+
+void ULCOPhotoQuestSubsystem::HandleDialogueFinished(FName DialogueID, bool bCompletedNormally)
+{
+	if (DialogueID != SeniorDialogueID || !bRewardPending)
+	{
+		return;
+	}
+	bRewardPending = false;
+
+	// 대화창이 완전히 닫힌 뒤 보상 + 독백
+	if (UWorld* World = GetLocalPlayer()->GetWorld())
+	{
+		World->GetTimerManager().SetTimer(RewardTimer, this, &ThisClass::GiveReward, 0.5f, false);
+	}
+	else
+	{
+		GiveReward();
+	}
 }
 
 ULCOPhotoQuestSubsystem* ULCOPhotoQuestSubsystem::Get(const UObject* WorldContextObject)
 {
-	const UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
-	return GameInstance ? GameInstance->GetSubsystem<ULCOPhotoQuestSubsystem>() : nullptr;
+	const APlayerController* PlayerController = UGameplayStatics::GetPlayerController(WorldContextObject, 0);
+	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	return LocalPlayer ? LocalPlayer->GetSubsystem<ULCOPhotoQuestSubsystem>() : nullptr;
 }
 
 void ULCOPhotoQuestSubsystem::AcceptQuest()
 {
-	ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
 	if (!Story || IsAccepted())
 	{
 		return;
@@ -88,27 +166,67 @@ void ULCOPhotoQuestSubsystem::AcceptQuest()
 
 void ULCOPhotoQuestSubsystem::MarkReported()
 {
-	ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
 	if (!Story || IsReported())
 	{
 		return;
 	}
 
 	Story->SetStateFlag(StateFlag_Reported);
+	Story->ClearStateFlag(StateFlag_ReadyToReport);
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reported (YouthPhoto = %s)"), HasYouthPhoto() ? TEXT("true") : TEXT("false"));
+
+	// 보상은 통화가 끝난 뒤 (HandleDialogueFinished). 통화 밖에서 호출되면 바로
+	const ULCODialogueSubsystem* Dialogue = GetLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>();
+	if (Dialogue && Dialogue->IsDialogueActive())
+	{
+		bRewardPending = true;
+	}
+	else
+	{
+		GiveReward();
+	}
+}
+
+void ULCOPhotoQuestSubsystem::GiveReward()
+{
+	// 영구 이동속도 배율은 플레이어가 저장 / 복원하므로 보고하는 순간 한 번만 적용
+	ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0));
+	if (Player)
+	{
+		const float NewMultiplier = Player->GetPermanentMoveSpeedMultiplier() * (1.f + Player->PhotoQuestSpeedBonus);
+		Player->SetPermanentMoveSpeedMultiplier(NewMultiplier);
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reward: move speed x%.3f (Bonus = %.2f)"), NewMultiplier, Player->PhotoQuestSpeedBonus);
+	}
+
+	ShowMonologueKey(RewardMonologueKey);
+}
+
+void ULCOPhotoQuestSubsystem::UpdateReadyToReport()
+{
+	ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
+	if (Story && IsReadyToReport() && !Story->HasStateFlag(StateFlag_ReadyToReport))
+	{
+		Story->SetStateFlag(StateFlag_ReadyToReport);
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Ready to report"));
+	}
 }
 
 bool ULCOPhotoQuestSubsystem::IsAccepted() const
 {
-	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	const ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
 	return Story && Story->HasStateFlag(StateFlag_Accepted);
 }
 
 bool ULCOPhotoQuestSubsystem::IsReported() const
 {
-	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	const ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
 	return Story && Story->HasStateFlag(StateFlag_Reported);
 }
 
@@ -155,7 +273,9 @@ bool ULCOPhotoQuestSubsystem::HasYouthPhoto() const
 
 bool ULCOPhotoQuestSubsystem::IsReadyToReport() const
 {
-	return IsInProgress() && IsOutdoorComplete() && IsMainComplete() && (YouthPhotoID.IsNone() || HasYouthPhoto());
+	// 청년 연출이 없으면(받는 쪽 없음) 청년 사진 없이도 보고 가능
+	const bool bNeedYouth = !YouthPhotoID.IsNone() && OnMainSpotsCompleted.IsBound();
+	return IsInProgress() && IsOutdoorComplete() && IsMainComplete() && (!bNeedYouth || HasYouthPhoto());
 }
 
 void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
@@ -170,6 +290,7 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 	{
 		ShowProgress(ProgressMainKey, GetMainCount() + 1, MainSpotIDs.Num());
 		ShowMonologueKey(AllDoneKey);
+		UpdateReadyToReport();
 		OnReadyToReport.Broadcast();
 
 		// Log Test
@@ -215,6 +336,7 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 			else
 			{
 				ShowMonologueKey(AllDoneKey);
+				UpdateReadyToReport();
 				OnReadyToReport.Broadcast();
 			}
 		}
@@ -223,13 +345,14 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 
 void ULCOPhotoQuestSubsystem::ResetForTest()
 {
-	if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+	if (ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>())
 	{
 		Story->ClearStateFlag(StateFlag_Accepted);
 		Story->ClearStateFlag(StateFlag_Reported);
+		Story->ClearStateFlag(StateFlag_ReadyToReport);
 	}
 
-	if (ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>())
+	if (ULCONotebookSubsystem* Notebook = GetGameInstanceSafe()->GetSubsystem<ULCONotebookSubsystem>())
 	{
 		for (const FName& SpotID : OutdoorSpotIDs)
 		{
@@ -270,22 +393,22 @@ int32 ULCOPhotoQuestSubsystem::CountCaptured(const TArray<FName>& SpotIDs) const
 
 bool ULCOPhotoQuestSubsystem::HasNotebookEntry(FName EntryID) const
 {
-	const ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>();
+	const ULCONotebookSubsystem* Notebook = GetGameInstanceSafe()->GetSubsystem<ULCONotebookSubsystem>();
 	return Notebook && !EntryID.IsNone() && Notebook->HasEntry(EntryID);
 }
 
 void ULCOPhotoQuestSubsystem::ShowProgress(FName FormatKey, int32 Count, int32 Total) const
 {
 	FText Format = FText::FromName(FormatKey);
-	if (const ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	if (const ULCOLocalizationSubsystem* Localization = GetGameInstanceSafe()->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		Format = Localization->GetUIText(FormatKey);
 	}
 
-	ULCOMonologueSubsystem::ShowMonologue(GetGameInstance()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)));
+	ULCOMonologueSubsystem::ShowMonologue(GetLocalPlayer()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)));
 }
 
 void ULCOPhotoQuestSubsystem::ShowMonologueKey(FName Key) const
 {
-	ULCOMonologueSubsystem::ShowMonologueByKey(GetGameInstance()->GetWorld(), Key);
+	ULCOMonologueSubsystem::ShowMonologueByKey(GetLocalPlayer()->GetWorld(), Key);
 }

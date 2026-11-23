@@ -107,9 +107,6 @@ public:
 	// 다음 촬영이 가능한 월드 시간
 	float NextCaptureAllowedTime = 0.0f;
 
-	// 마지막 촬영이 성공했는지 (대기 중 독백은 성공 직후에만)
-	bool bLastCaptureSucceeded = false;
-
 protected:
 
 	// 조준 중인 촬영 지점과 거리 (MaxTraceDistance까지 탐색, 거리 판정 없음)

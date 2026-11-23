@@ -8,6 +8,8 @@
  * 촬영 지점 (단서가 되는 장소 / 물건에 붙임)
  * - 촬영 시 화면 팝업과 수첩에 들어가는 사진 / 제목 / 설명은 수첩 DataTable(DT_NotebookData)의 CaptureID 행에서 가져옴
  *   → 사진을 바꿀 때는 DataTable만 수정 (이 컴포넌트에는 CaptureID만 지정)
+ * - Min / MaxCaptureDistance: 이 지점만의 촬영 거리 (0이면 카메라 기본 거리)
+ *   서브퀘스트 스팟(LCOPhotoQuestSubsystem 목록)은 거리가 안 맞으면 "더 가까이 / 멀리" 독백
  */
 UCLASS(ClassGroup=(LCO), meta=(BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOCameraCapturePointComponent
@@ -21,6 +23,14 @@ public:
 	// 촬영 지점 식별자 = 수첩 DataTable 행 이름 (사진 / 제목 / 설명은 그 행에서 가져옴)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera")
 	FName CaptureID = NAME_None;
+
+	// 이보다 가까우면 촬영 실패 (0 = 제한 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera", meta=(ClampMin="0.0", Units="cm"))
+	float MinCaptureDistance = 0.f;
+
+	// 이보다 멀면 촬영 실패 (0 = 카메라 기본 촬영 거리)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera", meta=(ClampMin="0.0", Units="cm"))
+	float MaxCaptureDistance = 0.f;
 
 	// 이미 촬영했는지 여부
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="LCO|Camera")

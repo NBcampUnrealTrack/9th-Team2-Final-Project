@@ -8,6 +8,7 @@
 class UDataTable;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCONotebookEntryAdded, const FLCONotebookEntry&, Entry);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCONotebookEntryUpdated, const FLCONotebookEntry&, Entry);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCONotebookChanged);
 
 /**
@@ -43,6 +44,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void ClearAll();
+
+	// 세이브 불러오기용: 항목을 한 번에 채움 (OnNotebookEntryAdded 없이 OnNotebookChanged 한 번만)
+	// AddEntry를 항목마다 부르면 불러올 때 "새 기록" 알림이 항목 수만큼 뜨므로 이 함수를 사용
+	void RestoreEntries(const TArray<FLCONotebookEntry>& InEntries);
 
 	// ---------- 조회 ----------
 
@@ -84,6 +89,10 @@ public:
 	// 새 항목 추가 시 (획득 알림 팝업 등에 사용)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")
 	FOnLCONotebookEntryAdded OnNotebookEntryAdded;
+
+	// 이미 있는 항목 내용이 UpdateEntry로 바뀔 때 (목표 문구 갱신 알림 등에 사용)
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")
+	FOnLCONotebookEntryUpdated OnNotebookEntryUpdated;
 
 	// 추가/수정/삭제/읽음 등 내용이 바뀔 때마다
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")

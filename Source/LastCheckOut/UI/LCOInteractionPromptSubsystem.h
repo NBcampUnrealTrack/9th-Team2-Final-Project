@@ -78,11 +78,13 @@ private:
 	void UntrackBlockingWidget(UUserWidget* Widget);
 	void CompactBlockingWidgets();
 
+	// HUD 안에 배치한 상호작용 문구 위젯 이름. 이름으로 못 찾으면 LCOInteractionWidget 클래스로 찾음
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Interaction")
-	FName InteractionWidgetName = TEXT("WBP_TestInteraction");
+	FName InteractionWidgetName = TEXT("WBP_InteractionPrompt");
 
+	// 스태미나 바가 들어 있는 HUD 위젯 블루프린트 에셋 이름. 못 찾으면 플레이어의 모든 위젯에서 StaminaProgressBarName을 찾음
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Stamina")
-	FName HudWidgetName = TEXT("WBP_TestHUD");
+	FName HudWidgetName = TEXT("WBP_HUD");
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Stamina")
 	FName StaminaProgressBarName = TEXT("ProgressBar_Stamina");

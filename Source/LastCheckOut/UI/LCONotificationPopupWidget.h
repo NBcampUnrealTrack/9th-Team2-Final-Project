@@ -24,6 +24,8 @@ DECLARE_DELEGATE_OneParam(FLCONotificationPopupFinished, ULCONotificationPopupWi
  *   TextBlock_Notification (필수) : 아이템 이름 / 알림 문구
  *   Img_ItemIcon           (선택) : 아이템 아이콘. 아이콘이 없으면 Collapsed
  *   IconFrame              (선택) : 아이콘 테두리. 있으면 아이콘이 없을 때 이 위젯째 Collapsed
+ *   Txt_KeyHint            (선택) : 수첩 알림의 키 안내 (예: J). 없으면 문구 뒤에 "[J]"로 붙여 표시
+ *   KeyHintFrame           (선택) : 키 안내 테두리(키캡 모양 등). 키 안내가 없을 때 이 위젯째 Collapsed
  */
 UCLASS(Abstract)
 class LASTCHECKOUT_API ULCONotificationPopupWidget : public UUserWidget
@@ -38,6 +40,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
 	void SetItemAcquiredNotification(FName InItemID, UTexture2D* InIcon = nullptr);
+
+	// 수첩 기록 알림 (예: "증언 기록" / "증언 2건 기록" + 키 안내)
+	// Count가 2 이상이면 UI.csv의 "<NotificationId>_MULTI" 키({0} = 개수)를 사용
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
+	void SetNotebookNotification(FName InNotificationId, int32 InCount, const FText& InKeyHint);
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
 	void RefreshText();
@@ -72,6 +79,12 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> IconFrame;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_KeyHint;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> KeyHintFrame;
+
 	// 등장 시간(초): 이 시간 동안 EnterOffset 위치에서 제자리로 미끄러지며 페이드 인
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notification|Animation", meta = (ClampMin = "0.0"))
 	float EnterDuration = 0.2f;
@@ -101,6 +114,8 @@ private:
 
 	ULCOLocalizationSubsystem* GetLocalizationSubsystem() const;
 	FText BuildItemAcquiredText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const;
+	FText BuildNotificationText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const;
+	void ApplyKeyHint(bool bShow);
 	void SetIcon(UTexture2D* InIcon);
 	void ApplyAnimation(float AnimAlpha, float SlideAlpha);
 
@@ -112,6 +127,12 @@ private:
 
 	UPROPERTY(Transient)
 	bool bIsItemAcquiredNotification = false;
+
+	UPROPERTY(Transient)
+	int32 NotificationCount = 1;
+
+	UPROPERTY(Transient)
+	FText KeyHint;
 
 	EPhase Phase = EPhase::Idle;
 	float PhaseTime = 0.0f;

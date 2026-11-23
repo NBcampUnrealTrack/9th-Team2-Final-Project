@@ -125,7 +125,7 @@ namespace
 ULCODialogueWidget::ULCODialogueWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	ChoiceWidgetClass = TSoftClassPtr<ULCODialogueChoiceWidget>(FSoftObjectPath(TEXT("/Game/HJ/UI_Test/Widget_Test/WBP_DialogueChoice.WBP_DialogueChoice_C")));
+	ChoiceWidgetClass = TSoftClassPtr<ULCODialogueChoiceWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_DialogueChoice.WBP_DialogueChoice_C")));
 	FallbackSpeakerName = NSLOCTEXT("LCODialogue", "FallbackSpeakerName", "NPC");
 	WorkSeniorVoiceSettingsBySpeakerID.Add(WorkSeniorDialogueID, FLCODialogueVoiceSettings());
 	WorkSeniorVoiceSettingsBySpeakerID.Add(ProtagonistSpeakerID, FLCODialogueVoiceSettings());

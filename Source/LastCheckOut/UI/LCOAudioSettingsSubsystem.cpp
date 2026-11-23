@@ -12,11 +12,11 @@ const FString ULCOAudioSettingsSubsystem::SaveSlotName = TEXT("LCO_AudioSettings
 
 ULCOAudioSettingsSubsystem::ULCOAudioSettingsSubsystem()
 {
-	GameAudioSoundMix = TSoftObjectPtr<USoundMix>(FSoftObjectPath(TEXT("/Game/HJ/Sound_Test/SM_GameAudio.SM_GameAudio")));
-	MasterSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/HJ/Sound_Test/MasterClass/SC_Master.SC_Master")));
-	BGMSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/HJ/Sound_Test/BGM/SC_BGM.SC_BGM")));
-	SFXSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/HJ/Sound_Test/SFX/SC_SFX.SC_SFX")));
-	VoiceSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/HJ/Sound_Test/Voice/SC_Voice.SC_Voice")));
+	GameAudioSoundMix = TSoftObjectPtr<USoundMix>(FSoftObjectPath(TEXT("/Game/Audio/SM_GameAudio.SM_GameAudio")));
+	MasterSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Audio/MasterClass/SC_Master.SC_Master")));
+	BGMSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Audio/BGM/SC_BGM.SC_BGM")));
+	SFXSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Audio/SFX/SC_SFX.SC_SFX")));
+	VoiceSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Audio/Voice/SC_Voice.SC_Voice")));
 }
 
 void ULCOAudioSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)

@@ -13,7 +13,7 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "UI/LCOContainerItemWidget.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
-#include "UI/LCONotificationSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
 
 void ULCOContainerWidget::NativeOnInitialized()
 {
@@ -180,38 +180,26 @@ bool ULCOContainerWidget::TakeContainerItem(FName ItemID, int32 Quantity)
 		return false;
 	}
 
+	// 중복 불가 아이템(증거품 / 열쇠 / 장비)을 이미 가지고 있으면 꺼내지 않고 독백으로 알림 (필드 아이템과 같은 처리)
+	if (const UInventoryComponent* Inventory = InteractorActor->FindComponentByClass<UInventoryComponent>())
+	{
+		if (Inventory->GetItemData(ItemID) && !Inventory->CanAddItem(ItemID))
+		{
+			ULCOMonologueSubsystem::ShowMonologueByKey(this, TEXT("MONOLOGUE_ITEM_ALREADY_OWNED"));
+			return false;
+		}
+	}
+
 	if (!ContainerActor->TakeItem(InteractorActor, ItemID, Quantity))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] TakeContainerItem failed before notification. ItemID=%s Quantity=%d"),
+		UE_LOG(LogTemp, Warning, TEXT("[LCOContainerWidget] TakeContainerItem failed. ItemID=%s Quantity=%d"),
 			*ItemID.ToString(),
 			Quantity);
 		return false;
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("[LCONotification] TakeContainerItem succeeded. Requesting item notification. ItemID=%s Quantity=%d"),
-		*ItemID.ToString(),
-		Quantity);
-
-	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
-	{
-		if (ULCONotificationSubsystem* NotificationSubsystem = LocalPlayer->GetSubsystem<ULCONotificationSubsystem>())
-		{
-			const bool bNotificationShown = NotificationSubsystem->ShowItemAcquiredNotification(ItemID);
-			UE_LOG(LogTemp, Log, TEXT("[LCONotification] ShowItemAcquiredNotification returned %s. ItemID=%s"),
-				bNotificationShown ? TEXT("true") : TEXT("false"),
-				*ItemID.ToString());
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("[LCONotification] NotificationSubsystem not found on local player. ItemID=%s"),
-				*ItemID.ToString());
-		}
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] OwningLocalPlayer not found. ItemID=%s"),
-			*ItemID.ToString());
-	}
+	// 획득 알림은 UInventoryComponent::OnItemAdded를 받은 LCONotificationSubsystem이 띄움
+	// (필드 아이템 / 대화 지급 등 모든 획득 경로에서 같은 알림이 뜨도록 여기서 직접 호출하지 않음)
 
 	OnContainerWidgetItemTaken.Broadcast(ContainerActor, ItemID, Quantity);
 	RefreshItems();

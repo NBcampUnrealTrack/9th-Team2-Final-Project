@@ -21,7 +21,14 @@ ULCONotificationPopupWidget::ULCONotificationPopupWidget(const FObjectInitialize
 
 void ULCONotificationPopupWidget::SetNotificationId(FName InNotificationId)
 {
+	SetNotebookNotification(InNotificationId, 1, FText::GetEmpty());
+}
+
+void ULCONotificationPopupWidget::SetNotebookNotification(FName InNotificationId, int32 InCount, const FText& InKeyHint)
+{
 	NotificationId = InNotificationId;
+	NotificationCount = FMath::Max(1, InCount);
+	KeyHint = InKeyHint;
 	ItemID = NAME_None;
 	bIsItemAcquiredNotification = false;
 	SetIcon(nullptr);
@@ -31,6 +38,8 @@ void ULCONotificationPopupWidget::SetNotificationId(FName InNotificationId)
 void ULCONotificationPopupWidget::SetItemAcquiredNotification(FName InItemID, UTexture2D* InIcon)
 {
 	NotificationId = NAME_None;
+	NotificationCount = 1;
+	KeyHint = FText::GetEmpty();
 	ItemID = InItemID;
 	bIsItemAcquiredNotification = true;
 	SetIcon(InIcon);
@@ -67,23 +76,74 @@ void ULCONotificationPopupWidget::RefreshText()
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetLocalizationSubsystem();
 	if (bIsItemAcquiredNotification)
 	{
+		ApplyKeyHint(false);
 		TextBlock_Notification->SetText(BuildItemAcquiredText(LocalizationSubsystem));
 		return;
 	}
 
+	FText Text = BuildNotificationText(LocalizationSubsystem);
+
+	// 키 안내: Txt_KeyHint가 있으면 따로 표시(디자인용), 없으면 문구 뒤에 [키]로 붙임
+	const bool bHasKeyHint = !KeyHint.IsEmpty();
+	if (bHasKeyHint && Txt_KeyHint)
+	{
+		ApplyKeyHint(true);
+	}
+	else
+	{
+		ApplyKeyHint(false);
+		if (bHasKeyHint && !Text.IsEmpty())
+		{
+			Text = FText::Format(INVTEXT("{0}  [{1}]"), Text, KeyHint);
+		}
+	}
+
+	TextBlock_Notification->SetText(Text);
+}
+
+FText ULCONotificationPopupWidget::BuildNotificationText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const
+{
 	if (NotificationId.IsNone())
 	{
-		TextBlock_Notification->SetText(FText::GetEmpty());
-		return;
+		return FText::GetEmpty();
 	}
 
-	if (LocalizationSubsystem)
+	if (!LocalizationSubsystem)
 	{
-		TextBlock_Notification->SetText(LocalizationSubsystem->GetUIText(NotificationId));
-		return;
+		return FText::FromName(NotificationId);
 	}
 
-	TextBlock_Notification->SetText(FText::FromName(NotificationId));
+	// 2건 이상: "<키>_MULTI" 형식 ({0} = 개수). 없으면 1건 문구 그대로
+	if (NotificationCount > 1)
+	{
+		const FName MultiKey(*(NotificationId.ToString() + TEXT("_MULTI")));
+		const FText MultiFormat = LocalizationSubsystem->GetUIText(MultiKey);
+		if (!MultiFormat.IsEmpty() && MultiFormat.ToString() != MultiKey.ToString())
+		{
+			return FText::Format(MultiFormat, FText::AsNumber(NotificationCount));
+		}
+	}
+
+	return LocalizationSubsystem->GetUIText(NotificationId);
+}
+
+void ULCONotificationPopupWidget::ApplyKeyHint(bool bShow)
+{
+	const ESlateVisibility KeyVisibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+
+	if (Txt_KeyHint)
+	{
+		if (bShow)
+		{
+			Txt_KeyHint->SetText(KeyHint);
+		}
+		Txt_KeyHint->SetVisibility(KeyVisibility);
+	}
+
+	if (KeyHintFrame)
+	{
+		KeyHintFrame->SetVisibility(KeyVisibility);
+	}
 }
 
 void ULCONotificationPopupWidget::StartLifetime(float HoldTime)

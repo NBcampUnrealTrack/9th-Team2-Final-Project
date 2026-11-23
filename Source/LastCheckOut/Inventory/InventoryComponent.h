@@ -13,6 +13,9 @@ class UDataTable;
 // 인벤토리 내용이 변경되었을 때 발생하는 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryChanged);
 
+// 아이템이 실제로 인벤토리에 들어왔을 때 (중복이라 무시된 경우 / 세이브 복원은 제외)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnInventoryItemAdded, FName, ItemID, int32, Quantity);
+
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class LASTCHECKOUT_API UInventoryComponent : public UActorComponent
 {
@@ -35,6 +38,11 @@ public:
 	// 아이템을 인벤토리에 추가
 	UFUNCTION(BlueprintCallable)
 	void AddItem(FName ItemID, int32 Quantity);
+
+	// AddItem으로 실제로 들어가는지 (DataTable에 있고, 중복 불가 아이템을 이미 가지고 있지 않음)
+	// 필드 아이템 / 수납장 / 대화 지급이 같은 기준을 쓰도록 이 함수 하나로 판정
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool CanAddItem(FName ItemID) const;
 
 	// 특정 아이템을 가지고 있는지 확인
 	UFUNCTION(BlueprintCallable)
@@ -76,6 +84,14 @@ public:
 	// 인벤토리 변경 이벤트
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FOnInventoryChanged OnInventoryChanged;
+
+	// 아이템 획득 이벤트 (획득 알림은 LCONotificationSubsystem이 이 이벤트를 받아 띄움)
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FOnInventoryItemAdded OnItemAdded;
+
+private:
+	// 같은 ItemID를 두 개 가질 수 없는 종류 (증거품 / 열쇠 / 장비)
+	static bool IsUniqueItemType(EItemType ItemType);
 	
 
 };

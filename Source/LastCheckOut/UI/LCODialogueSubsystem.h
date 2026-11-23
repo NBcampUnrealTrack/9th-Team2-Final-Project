@@ -118,6 +118,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
 	bool IsNotebookConfiscated() const;
 
+	// 대화창이 열려서 대화가 진행 중인지 (알림을 대화 후로 미룰 때 사용)
+	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
+	bool IsDialogueActive() const;
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
 	void SetNotebookConfiscated(bool bConfiscated);
 

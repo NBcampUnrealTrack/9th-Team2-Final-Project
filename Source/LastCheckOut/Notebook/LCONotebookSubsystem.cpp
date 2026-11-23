@@ -56,6 +56,7 @@ void ULCONotebookSubsystem::UpdateEntry(const FLCONotebookEntry& Entry)
 	}
 
 	Entries[Index] = Entry;
+	OnNotebookEntryUpdated.Broadcast(Entry);
 	OnNotebookChanged.Broadcast();
 }
 
@@ -76,6 +77,23 @@ void ULCONotebookSubsystem::ClearAll()
 {
 	Entries.Empty();
 	ReceivedDialogueEvents.Empty();
+	OnNotebookChanged.Broadcast();
+}
+
+void ULCONotebookSubsystem::RestoreEntries(const TArray<FLCONotebookEntry>& InEntries)
+{
+	for (const FLCONotebookEntry& Entry : InEntries)
+	{
+		// AddEntry와 같은 기준 (ID 없음 / 중복은 건너뜀)
+		if (Entry.EntryID.IsNone() || HasEntry(Entry.EntryID))
+		{
+			continue;
+		}
+
+		Entries.Add(Entry);
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[LCONotebook] 항목 복원: %d개"), Entries.Num());
 	OnNotebookChanged.Broadcast();
 }
 

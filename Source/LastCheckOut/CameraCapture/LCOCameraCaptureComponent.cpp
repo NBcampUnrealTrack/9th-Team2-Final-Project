@@ -105,147 +105,138 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
 }
 
 ELCOCameraCaptureResult
-ULCOCameraCaptureComponent::ProcessCapture(
-    ULCOCameraCapturePointComponent* CapturePoint)
+ULCOCameraCaptureComponent::ValidateCapturePoint(
+    const ULCOCameraCapturePointComponent* CapturePoint,
+    const FLCONotebookEntry*& OutRow,
+    bool bLogWarnings) const
 {
+    OutRow = nullptr;
+
     // 1. 촬영 대상 확인
     if (!CapturePoint)
     {
         return ELCOCameraCaptureResult::NoTarget;
     }
-    
-    // 2. GameInstance 가져오기
-    UWorld* World = GetWorld();
 
-    UGameInstance* GameInstance =
+    // 2. 수첩 Subsystem 가져오기
+    const UWorld* World = GetWorld();
+    const UGameInstance* GameInstance =
         World ? World->GetGameInstance() : nullptr;
-
-    if (!GameInstance)
-    {
-        return ELCOCameraCaptureResult::SystemError;
-    }
-
-    // 3. 수첩 Subsystem 가져오기
-    ULCONotebookSubsystem* NotebookSubsystem =
-        GameInstance->GetSubsystem<ULCONotebookSubsystem>();
+    const ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
 
     if (!NotebookSubsystem)
     {
         return ELCOCameraCaptureResult::SystemError;
     }
 
-    // 4. 이미 촬영했거나 수첩에 등록된 대상인지 확인
+    // 3. 이미 촬영했거나 수첩에 등록된 대상인지 확인
     if (CapturePoint->bHasBeenCaptured ||
         NotebookSubsystem->HasEntry(CapturePoint->CaptureID))
     {
         return ELCOCameraCaptureResult::AlreadyCaptured;
     }
 
-    // 5. 촬영 가능 상태 확인
+    // 4. 촬영 가능 상태 확인
     if (!CapturePoint->CanCapture())
     {
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 6. 수첩 DataTable 확인
+    // 5. 수첩 DataTable 확인
     if (!NotebookTable)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] NotebookTable이 설정되지 않았습니다.")
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] NotebookTable이 설정되지 않았습니다."));
+        }
         return ELCOCameraCaptureResult::SystemError;
     }
 
-    // 7. 촬영 ID 확인
+    // 6. 촬영 ID 확인
     const FName EntryID = CapturePoint->CaptureID;
-
     if (EntryID.IsNone())
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] CaptureID가 설정되지 않았습니다.")
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] CaptureID가 설정되지 않았습니다."));
+        }
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 8. 촬영 ID에 해당하는 수첩 데이터 검색
+    // 7. 촬영 ID에 해당하는 수첩 데이터 검색
     const FLCONotebookEntry* NotebookRow =
-        NotebookTable->FindRow<FLCONotebookEntry>(
-            EntryID,
-            TEXT("CameraCapture")
-        );
-
+        NotebookTable->FindRow<FLCONotebookEntry>(EntryID, TEXT("CameraCapture"), bLogWarnings);
     if (!NotebookRow)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] 수첩 데이터를 찾을 수 없습니다: %s"),
-            *EntryID.ToString()
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] 수첩 데이터를 찾을 수 없습니다: %s"), *EntryID.ToString());
+        }
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 9. 사진 이미지 확인
+    // 8. 사진 이미지 확인 (팝업 / 수첩에 표시되는 사진은 수첩 행의 Image)
     if (!NotebookRow->Image)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"),
-            *EntryID.ToString()
-        );
-
-        return ELCOCameraCaptureResult::InvalidData;
-    }
-    
-    // 10. 이미 수첩에 등록된 사진인지 확인
-    const bool bAlreadyRegistered =
-        NotebookSubsystem->HasEntry(EntryID);
-
-    // 11. 신규 사진의 EntryID 검증
-    if (!bAlreadyRegistered &&
-        !NotebookRow->EntryID.IsNone() &&
-        NotebookRow->EntryID != EntryID)
-    {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] EntryID가 일치하지 않습니다: %s"),
-            *EntryID.ToString()
-        );
-
-        return ELCOCameraCaptureResult::InvalidData;
-    }
-
-    // 12. 신규 사진만 수첩에 등록
-    if (!bAlreadyRegistered)
-    {
-        if (!NotebookSubsystem->AddEntryFromTable(
-                NotebookTable,
-                EntryID))
+        if (bLogWarnings)
         {
-            UE_LOG(
-                LogTemp,
-                Warning,
-                TEXT("[Camera] 수첩 등록에 실패했습니다: %s"),
-                *EntryID.ToString()
-            );
-
-            return ELCOCameraCaptureResult::SystemError;
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"), *EntryID.ToString());
         }
+        return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 13. 촬영 완료 상태 기록
+    // 9. 수첩 행의 EntryID가 촬영 ID와 다르면 등록 후 찾을 수 없으므로 거부
+    if (!NotebookRow->EntryID.IsNone() && NotebookRow->EntryID != EntryID)
+    {
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] EntryID가 일치하지 않습니다: %s"), *EntryID.ToString());
+        }
+        return ELCOCameraCaptureResult::InvalidData;
+    }
+
+    OutRow = NotebookRow;
+    return ELCOCameraCaptureResult::Success;
+}
+
+ELCOCameraCaptureResult
+ULCOCameraCaptureComponent::ProcessCapture(
+    ULCOCameraCapturePointComponent* CapturePoint)
+{
+    // 1. 판정 (IsAimingAtCapturedTarget과 같은 기준)
+    const FLCONotebookEntry* NotebookRow = nullptr;
+    const ELCOCameraCaptureResult ValidationResult =
+        ValidateCapturePoint(CapturePoint, NotebookRow, /*bLogWarnings*/ true);
+
+    if (ValidationResult != ELCOCameraCaptureResult::Success || !NotebookRow)
+    {
+        return ValidationResult;
+    }
+
+    UWorld* World = GetWorld();
+    UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+    ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+
+    if (!NotebookSubsystem)
+    {
+        return ELCOCameraCaptureResult::SystemError;
+    }
+
+    const FName EntryID = CapturePoint->CaptureID;
+
+    // 2. 수첩에 등록 (판정에서 미등록 대상만 통과하므로 항상 신규)
+    if (!NotebookSubsystem->AddEntryFromTable(NotebookTable, EntryID))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[Camera] 수첩 등록에 실패했습니다: %s"), *EntryID.ToString());
+        return ELCOCameraCaptureResult::SystemError;
+    }
+
+    // 3. 촬영 완료 상태 기록
     CapturePoint->MarkCaptured();
 
-    // 14. UI에 사진 정보 전달 (Notebook.csv 번역이 있으면 현재 언어로)
+    // 4. UI에 사진 정보 전달 (Notebook.csv 번역이 있으면 현재 언어로)
     FText PhotoTitle = NotebookRow->Title;
     FText PhotoDescription = NotebookRow->Description;
     if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
@@ -261,8 +252,21 @@ ULCOCameraCaptureComponent::ProcessCapture(
         PhotoDescription
     );
 
-    // 15. 촬영 성공
+    // 5. 촬영 성공
     return ELCOCameraCaptureResult::Success;
+}
+
+bool ULCOCameraCaptureComponent::IsAimingAtCapturedTarget() const
+{
+    const FLCONotebookEntry* NotebookRow = nullptr;
+    return ValidateCapturePoint(FindCaptureTarget(), NotebookRow, /*bLogWarnings*/ false)
+        == ELCOCameraCaptureResult::AlreadyCaptured;
+}
+
+float ULCOCameraCaptureComponent::GetCooldownRemaining() const
+{
+    const UWorld* World = GetWorld();
+    return World ? FMath::Max(0.0f, NextCaptureAllowedTime - World->GetTimeSeconds()) : 0.0f;
 }
 
 

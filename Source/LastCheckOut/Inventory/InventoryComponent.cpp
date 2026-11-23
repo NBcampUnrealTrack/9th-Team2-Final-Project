@@ -52,10 +52,8 @@ void UInventoryComponent::AddItem(FName ItemID, int32 Quantity)
 	{
 		if (Slot.ItemID == ItemID)
 		{
-			// 증거품과 열쇠 아이템은 중복 획득 방지
-			if (ItemData->ItemType == EItemType::Evidence ||
-				ItemData->ItemType == EItemType::KeyItem ||
-				ItemData->ItemType == EItemType::Equipment)
+			// 증거품 / 열쇠 / 장비는 중복 획득 방지 (판정 기준은 CanAddItem과 같음)
+			if (IsUniqueItemType(ItemData->ItemType))
 			{
 				return;
 			}
@@ -65,6 +63,7 @@ void UInventoryComponent::AddItem(FName ItemID, int32 Quantity)
 
 			// 인벤토리 변경 이벤트 발생
 			OnInventoryChanged.Broadcast();
+			OnItemAdded.Broadcast(ItemID, Quantity);
 
 			return;
 		}
@@ -147,6 +146,44 @@ void UInventoryComponent::AddItem(FName ItemID, int32 Quantity)
 	
 	// 인벤토리 변경 이벤트 발생
 	OnInventoryChanged.Broadcast();
+	OnItemAdded.Broadcast(ItemID, Quantity);
+}
+
+bool UInventoryComponent::IsUniqueItemType(EItemType ItemType)
+{
+	return ItemType == EItemType::Evidence
+		|| ItemType == EItemType::KeyItem
+		|| ItemType == EItemType::Equipment;
+}
+
+bool UInventoryComponent::CanAddItem(FName ItemID) const
+{
+	if (ItemID.IsNone())
+	{
+		return false;
+	}
+
+	const FItemData* ItemData = GetItemData(ItemID);
+	if (!ItemData)
+	{
+		return false;
+	}
+
+	if (!IsUniqueItemType(ItemData->ItemType))
+	{
+		return true;
+	}
+
+	// 중복 불가 아이템은 같은 ItemID 슬롯이 이미 있으면 AddItem이 무시함
+	for (const FInventorySlot& Slot : InventorySlots)
+	{
+		if (Slot.ItemID == ItemID)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 // 특정 아이템을 가지고 있는지 확인

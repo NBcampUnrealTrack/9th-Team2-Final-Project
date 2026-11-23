@@ -164,3 +164,6 @@ OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に�
 OBJECTIVE_C1_REPORT_COMPANY,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
 OBJECTIVE_C1_INVESTIGATE_TRAIL,산책로를 조사하자,Investigate the trail,遊歩道を調べよう,调查步道,調查步道,Investiga el sendero,Examiner le sentier,Den Wanderweg untersuchen,Investigue a trilha,Tutki polku
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
+NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
+NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu
+CAMERA_AIM_ALREADY_CAPTURED,이미 찍은 곳,Already photographed,撮影済み,已拍摄过,已拍攝過,Ya fotografiado,Déjà photographié,Bereits fotografiert,Já fotografado,Jo kuvattu

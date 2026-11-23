@@ -107,6 +107,15 @@ bool ALCOContainer::TakeItem(AActor* Interactor, FName ItemID, int32 Quantity)
 		return false;
 	}
 
+	// 증거품·열쇠·장비를 이미 가지고 있으면 AddItem이 무시하므로, 창고에서 빼지 않고 실패 처리
+	// (확인하지 않으면 인벤토리에는 안 들어가고 창고에서만 사라짐)
+	if (!Inventory->CanAddItem(ItemID))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOContainer] %s TakeItem skipped: %s already owned"),
+			*GetName(), *ItemID.ToString());
+		return false;
+	}
+
 	Inventory->AddItem(ItemID, Quantity);
 
 	// 보관 수량 감소, 0이 되면 항목 삭제

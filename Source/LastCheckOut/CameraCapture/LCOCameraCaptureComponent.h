@@ -7,6 +7,7 @@
 class UTexture2D;
 class ULCOCameraCapturePointComponent;
 class UDataTable;
+struct FLCONotebookEntry;
 
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(
@@ -53,6 +54,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	ULCOCameraCapturePointComponent* FindCaptureTarget() const;
 
+	// 이미 찍은 촬영 지점을 조준 중인지 (같은 곳을 다시 찍는 헛수고 방지용)
+	// 아직 안 찍은 단서인지는 일부러 알려주지 않음 → 카메라로 훑어서 단서를 찾는 악용 방지
+	UFUNCTION(BlueprintPure, Category="LCO|Camera")
+	bool IsAimingAtCapturedTarget() const;
+
+	// 다음 촬영까지 남은 시간(초). 0이면 바로 촬영 가능
+	UFUNCTION(BlueprintPure, Category="LCO|Camera")
+	float GetCooldownRemaining() const;
+
 	// 사진 획득 이벤트
 	UPROPERTY(BlueprintAssignable, Category="LCO|Camera")
 	FOnCameraPhotoCaptured OnPhotoCaptured;
@@ -85,4 +95,12 @@ protected:
 	ELCOCameraCaptureResult ProcessCapture(
 		ULCOCameraCapturePointComponent* CapturePoint
 	);
+
+	// 촬영 가능 여부 판정 (Capture와 IsAimingAtCapturedTarget이 같은 기준을 쓰도록 공용)
+	// 성공이면 OutRow에 수첩 DataTable 행을 담음. bLogWarnings = false면 매 프레임 호출해도 로그를 남기지 않음
+	ELCOCameraCaptureResult ValidateCapturePoint(
+		const ULCOCameraCapturePointComponent* CapturePoint,
+		const FLCONotebookEntry*& OutRow,
+		bool bLogWarnings
+	) const;
 };

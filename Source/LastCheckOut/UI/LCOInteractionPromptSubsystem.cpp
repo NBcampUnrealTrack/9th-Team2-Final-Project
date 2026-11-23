@@ -19,6 +19,7 @@
 #include "Player/LCOStaminaComponent.h"
 #include "TimerManager.h"
 #include "UI/LCOInteractionWidget.h"
+#include "UI/LCOUIWidgetLookup.h"
 
 namespace
 {
@@ -226,38 +227,19 @@ void ULCOInteractionPromptSubsystem::CleanupInteractionPrompt()
 
 ULCOInteractionWidget* ULCOInteractionPromptSubsystem::FindExistingInteractionWidget(APlayerController* PlayerController) const
 {
-	if (!PlayerController || InteractionWidgetName.IsNone())
+	if (!PlayerController)
 	{
 		return nullptr;
 	}
 
-	TArray<UUserWidget*> ExistingWidgets;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, ExistingWidgets, UUserWidget::StaticClass(), false);
-	for (UUserWidget* ExistingWidget : ExistingWidgets)
+	// 1) HUD 안에 InteractionWidgetName으로 배치한 위젯
+	if (ULCOInteractionWidget* NamedWidget = LCOUIWidgetLookup::FindChildInPlayerWidgets<ULCOInteractionWidget>(PlayerController, HudWidgetName, InteractionWidgetName))
 	{
-		if (!IsValid(ExistingWidget) || ExistingWidget->GetOwningPlayer() != PlayerController)
-		{
-			continue;
-		}
-
-		if (ULCOInteractionWidget* ExistingInteractionWidget = Cast<ULCOInteractionWidget>(ExistingWidget))
-		{
-			if (ExistingInteractionWidget->GetFName() == InteractionWidgetName)
-			{
-				return ExistingInteractionWidget;
-			}
-		}
-
-		if (UWidget* NamedWidget = ExistingWidget->GetWidgetFromName(InteractionWidgetName))
-		{
-			if (ULCOInteractionWidget* ChildInteractionWidget = Cast<ULCOInteractionWidget>(NamedWidget))
-			{
-				return ChildInteractionWidget;
-			}
-		}
+		return NamedWidget;
 	}
 
-	return nullptr;
+	// 2) 이름이 달라도 LCOInteractionWidget이면 사용 (WBP 이름을 바꿔도 동작 유지)
+	return Cast<ULCOInteractionWidget>(LCOUIWidgetLookup::FindFirstPlayerWidgetOfClass(PlayerController, ULCOInteractionWidget::StaticClass()));
 }
 
 void ULCOInteractionPromptSubsystem::BindToPlayerController(APlayerController* PlayerController)
@@ -461,36 +443,7 @@ UProgressBar* ULCOInteractionPromptSubsystem::FindExistingStaminaBar(APlayerCont
 		return nullptr;
 	}
 
-	TArray<UUserWidget*> ExistingWidgets;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, ExistingWidgets, UUserWidget::StaticClass(), false);
-
-	for (UUserWidget* ExistingWidget : ExistingWidgets)
-	{
-		if (!IsValid(ExistingWidget) || ExistingWidget->GetOwningPlayer() != PlayerController || ExistingWidget->GetFName() != HudWidgetName)
-		{
-			continue;
-		}
-
-		if (UProgressBar* ProgressBar = Cast<UProgressBar>(ExistingWidget->GetWidgetFromName(StaminaProgressBarName)))
-		{
-			return ProgressBar;
-		}
-	}
-
-	for (UUserWidget* ExistingWidget : ExistingWidgets)
-	{
-		if (!IsValid(ExistingWidget) || ExistingWidget->GetOwningPlayer() != PlayerController)
-		{
-			continue;
-		}
-
-		if (UProgressBar* ProgressBar = Cast<UProgressBar>(ExistingWidget->GetWidgetFromName(StaminaProgressBarName)))
-		{
-			return ProgressBar;
-		}
-	}
-
-	return nullptr;
+	return LCOUIWidgetLookup::FindChildInPlayerWidgets<UProgressBar>(PlayerController, HudWidgetName, StaminaProgressBarName);
 }
 
 FText ULCOInteractionPromptSubsystem::GetPromptText(ULCOInteractComponent* FocusedComponent, AActor* Interactor) const

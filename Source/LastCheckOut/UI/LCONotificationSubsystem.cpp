@@ -14,15 +14,22 @@
 #include "Inventory/InventoryComponent.h"
 #include "Item/ItemData.h"
 #include "Kismet/GameplayStatics.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Notebook/LCONotebookSubsystem.h"
 #include "Sound/SoundBase.h"
+#include "UI/LCODialogueSubsystem.h"
 #include "UI/LCONotificationPopupWidget.h"
+#include "UI/LCOUIWidgetLookup.h"
 #include "UObject/UObjectGlobals.h"
 
 ULCONotificationSubsystem::ULCONotificationSubsystem()
 {
 	NotificationPopupWidgetClass = TSoftClassPtr<ULCONotificationPopupWidget>(
 		FSoftObjectPath(TEXT("/Game/UI/HUD/WBP_NotificationPopup.WBP_NotificationPopup_C")));
+
+	// 증언은 대화 중 조용히 수첩에 기록되므로 알림으로 알려 줌 (다른 분류는 각자 표시 방법이 있음)
+	NotebookNotificationIds.Add(ELCONotebookCategory::Testimony, TEXT("NOTIFICATION_NOTEBOOK_TESTIMONY"));
 }
 
 void ULCONotificationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -43,8 +50,12 @@ void ULCONotificationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			}
 		}
 
-		TryResolveNotificationContainer(LocalPlayer->GetPlayerController(GetWorld()));
+		APlayerController* PlayerController = LocalPlayer->GetPlayerController(GetWorld());
+		TryResolveNotificationContainer(PlayerController);
+		BindToPlayerController(PlayerController);
 	}
+
+	BindToNotebook();
 }
 
 void ULCONotificationSubsystem::Deinitialize()
@@ -63,6 +74,17 @@ void ULCONotificationSubsystem::Deinitialize()
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 
+	UnbindFromPlayerController();
+	UnbindFromNotebook();
+
+	if (PendingFlushHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(PendingFlushHandle);
+		PendingFlushHandle.Reset();
+	}
+	PendingItemIDs.Empty();
+	PendingNotebookCounts.Empty();
+
 	CleanupNotifications();
 	NotificationContainer = nullptr;
 
@@ -76,6 +98,7 @@ void ULCONotificationSubsystem::PlayerControllerChanged(APlayerController* NewPl
 	CleanupNotifications();
 	NotificationContainer = nullptr;
 	TryResolveNotificationContainer(NewPlayerController);
+	BindToPlayerController(NewPlayerController);
 }
 
 bool ULCONotificationSubsystem::ShowNotification(FName NotificationId, float DisplayTime)
@@ -199,6 +222,12 @@ void ULCONotificationSubsystem::HandleWorldCleanup(UWorld* World, bool /*bSessio
 		CleanupNotifications();
 		NotificationContainer = nullptr;
 	}
+
+	const APlayerController* PlayerController = BoundPlayerController.Get();
+	if (!PlayerController || PlayerController->GetWorld() == World)
+	{
+		UnbindFromPlayerController();
+	}
 }
 
 void ULCONotificationSubsystem::HandlePostLoadMapWithWorld(UWorld* LoadedWorld)
@@ -207,7 +236,9 @@ void ULCONotificationSubsystem::HandlePostLoadMapWithWorld(UWorld* LoadedWorld)
 
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
-		TryResolveNotificationContainer(LocalPlayer->GetPlayerController(LoadedWorld));
+		APlayerController* PlayerController = LocalPlayer->GetPlayerController(LoadedWorld);
+		TryResolveNotificationContainer(PlayerController);
+		BindToPlayerController(PlayerController);
 	}
 }
 
@@ -229,62 +260,17 @@ bool ULCONotificationSubsystem::TryResolveNotificationContainer(APlayerControlle
 		return false;
 	}
 
-	TArray<UUserWidget*> ExistingWidgets;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, ExistingWidgets, UUserWidget::StaticClass(), false);
-	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Searching notification container. Widgets=%d HudWidgetName=%s ContainerName=%s"),
-		ExistingWidgets.Num(),
+	// HUD(HudWidgetName) 안을 먼저 보고, 없으면 플레이어의 모든 위젯에서 찾음
+	NotificationContainer = LCOUIWidgetLookup::FindChildInPlayerWidgets<UPanelWidget>(PlayerController, HudWidgetName, NotificationContainerName);
+	if (NotificationContainer)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCONotification] Found notification container: %s"), *GetNameSafe(NotificationContainer));
+		return true;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[LCONotification] Notification container not found. HudWidgetName=%s ContainerName=%s"),
 		*HudWidgetName.ToString(),
 		*NotificationContainerName.ToString());
-
-	for (UUserWidget* ExistingWidget : ExistingWidgets)
-	{
-		if (!IsValid(ExistingWidget) || ExistingWidget->GetOwningPlayer() != PlayerController)
-		{
-			continue;
-		}
-
-		if (!HudWidgetName.IsNone() && ExistingWidget->GetFName() != HudWidgetName)
-		{
-			UE_LOG(LogTemp, Verbose, TEXT("[LCONotification] Skipping widget by HUD name. Widget=%s Expected=%s"),
-				*GetNameSafe(ExistingWidget),
-				*HudWidgetName.ToString());
-			continue;
-		}
-
-		if (UPanelWidget* FoundContainer = Cast<UPanelWidget>(ExistingWidget->GetWidgetFromName(NotificationContainerName)))
-		{
-			NotificationContainer = FoundContainer;
-			UE_LOG(LogTemp, Log, TEXT("[LCONotification] Found notification container in HUD widget. HUD=%s Container=%s"),
-				*GetNameSafe(ExistingWidget),
-				*GetNameSafe(NotificationContainer));
-			return true;
-		}
-
-		UE_LOG(LogTemp, Warning, TEXT("[LCONotification] HUD widget found but container missing. HUD=%s ContainerName=%s"),
-			*GetNameSafe(ExistingWidget),
-			*NotificationContainerName.ToString());
-	}
-
-	for (UUserWidget* ExistingWidget : ExistingWidgets)
-	{
-		if (!IsValid(ExistingWidget) || ExistingWidget->GetOwningPlayer() != PlayerController)
-		{
-			continue;
-		}
-
-		if (UPanelWidget* FoundContainer = Cast<UPanelWidget>(ExistingWidget->GetWidgetFromName(NotificationContainerName)))
-		{
-			NotificationContainer = FoundContainer;
-			UE_LOG(LogTemp, Log, TEXT("[LCONotification] Found notification container by fallback search. Widget=%s Container=%s"),
-				*GetNameSafe(ExistingWidget),
-				*GetNameSafe(NotificationContainer));
-			return true;
-		}
-	}
-
-	UE_LOG(LogTemp, Warning, TEXT("[LCONotification] Notification container not found in any widget. ContainerName=%s Widgets=%d"),
-		*NotificationContainerName.ToString(),
-		ExistingWidgets.Num());
 	return false;
 }
 
@@ -430,4 +416,236 @@ void ULCONotificationSubsystem::RefreshNotificationOpacities()
 			NotificationWidget->SetStackOpacity(Opacity);
 		}
 	}
+}
+
+// ---------- 기능 이벤트 수신 ----------
+
+void ULCONotificationSubsystem::BindToPlayerController(APlayerController* PlayerController)
+{
+	if (BoundPlayerController.Get() != PlayerController)
+	{
+		UnbindFromPlayerController();
+	}
+
+	if (!PlayerController || !PlayerController->IsLocalPlayerController())
+	{
+		return;
+	}
+
+	// 캐릭터가 바뀌면(리스폰 / 맵 이동 후 빙의) 새 캐릭터의 인벤토리로 다시 연결
+	PlayerController->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
+	PlayerController->OnPossessedPawnChanged.AddDynamic(this, &ThisClass::HandlePossessedPawnChanged);
+	BoundPlayerController = PlayerController;
+
+	BindToPawn(PlayerController->GetPawn());
+}
+
+void ULCONotificationSubsystem::UnbindFromPlayerController()
+{
+	if (APlayerController* PlayerController = BoundPlayerController.Get())
+	{
+		PlayerController->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
+	}
+
+	BoundPlayerController = nullptr;
+	UnbindFromInventory();
+}
+
+void ULCONotificationSubsystem::HandlePossessedPawnChanged(APawn* /*OldPawn*/, APawn* NewPawn)
+{
+	BindToPawn(NewPawn);
+}
+
+void ULCONotificationSubsystem::BindToPawn(APawn* Pawn)
+{
+	UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (BoundInventory.Get() == Inventory)
+	{
+		return;
+	}
+
+	UnbindFromInventory();
+
+	if (Inventory)
+	{
+		Inventory->OnItemAdded.AddUniqueDynamic(this, &ThisClass::HandleInventoryItemAdded);
+		BoundInventory = Inventory;
+	}
+}
+
+void ULCONotificationSubsystem::UnbindFromInventory()
+{
+	if (UInventoryComponent* Inventory = BoundInventory.Get())
+	{
+		Inventory->OnItemAdded.RemoveDynamic(this, &ThisClass::HandleInventoryItemAdded);
+	}
+
+	BoundInventory = nullptr;
+}
+
+void ULCONotificationSubsystem::BindToNotebook()
+{
+	if (bNotebookBound)
+	{
+		return;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	if (ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+	{
+		Notebook->OnNotebookEntryAdded.AddUniqueDynamic(this, &ThisClass::HandleNotebookEntryAdded);
+		bNotebookBound = true;
+	}
+}
+
+void ULCONotificationSubsystem::UnbindFromNotebook()
+{
+	if (!bNotebookBound)
+	{
+		return;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	if (ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+	{
+		Notebook->OnNotebookEntryAdded.RemoveDynamic(this, &ThisClass::HandleNotebookEntryAdded);
+	}
+
+	bNotebookBound = false;
+}
+
+void ULCONotificationSubsystem::HandleInventoryItemAdded(FName ItemID, int32 /*Quantity*/)
+{
+	if (!bShowItemAcquiredOnInventoryAdd || ItemID.IsNone())
+	{
+		return;
+	}
+
+	if (ShouldDeferNotifications())
+	{
+		PendingItemIDs.Add(ItemID);
+		RequestPendingFlush();
+		return;
+	}
+
+	ShowItemAcquiredNotification(ItemID);
+}
+
+void ULCONotificationSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
+{
+	const FName* NotificationId = NotebookNotificationIds.Find(Entry.Category);
+	if (!NotificationId || NotificationId->IsNone())
+	{
+		return;
+	}
+
+	// 같은 분류는 한 줄로 합치기 위해 항상 모았다가 표시
+	TPair<ELCONotebookCategory, int32>* Existing = PendingNotebookCounts.FindByPredicate(
+		[&Entry](const TPair<ELCONotebookCategory, int32>& Pair) { return Pair.Key == Entry.Category; });
+	if (Existing)
+	{
+		++Existing->Value;
+	}
+	else
+	{
+		PendingNotebookCounts.Emplace(Entry.Category, 1);
+	}
+
+	RequestPendingFlush();
+}
+
+// ---------- 대화 중 알림 보류 ----------
+
+bool ULCONotificationSubsystem::ShouldDeferNotifications() const
+{
+	if (!bDeferDuringDialogue)
+	{
+		return false;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	return Dialogue && Dialogue->IsDialogueActive();
+}
+
+void ULCONotificationSubsystem::RequestPendingFlush()
+{
+	if (PendingFlushHandle.IsValid())
+	{
+		return;
+	}
+
+	// 코어 티커: 대화 / 수첩으로 게임이 일시정지돼도 돌아감
+	PendingFlushHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickPendingFlush), 0.1f);
+}
+
+bool ULCONotificationSubsystem::TickPendingFlush(float /*DeltaTime*/)
+{
+	if (ShouldDeferNotifications())
+	{
+		return true; // 대화가 끝날 때까지 계속 확인
+	}
+
+	PendingFlushHandle.Reset();
+	FlushPendingNotifications();
+	return false;
+}
+
+void ULCONotificationSubsystem::FlushPendingNotifications()
+{
+	const TArray<FName> ItemIDs = MoveTemp(PendingItemIDs);
+	const TArray<TPair<ELCONotebookCategory, int32>> NotebookCounts = MoveTemp(PendingNotebookCounts);
+	PendingItemIDs.Reset();
+	PendingNotebookCounts.Reset();
+
+	for (const FName& ItemID : ItemIDs)
+	{
+		ShowItemAcquiredNotification(ItemID);
+	}
+
+	const FText KeyHint = GetNotebookKeyHint();
+	for (const TPair<ELCONotebookCategory, int32>& Pair : NotebookCounts)
+	{
+		const FName* NotificationId = NotebookNotificationIds.Find(Pair.Key);
+		if (!NotificationId || NotificationId->IsNone())
+		{
+			continue;
+		}
+
+		if (ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget())
+		{
+			NotificationWidget->SetNotebookNotification(*NotificationId, Pair.Value, KeyHint);
+			StartNotification(NotificationWidget, *NotificationId, 3.0f);
+		}
+	}
+}
+
+FText ULCONotificationSubsystem::GetNotebookKeyHint() const
+{
+	if (NotebookKeyMappingName.IsNone())
+	{
+		return FText::GetEmpty();
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const ULCOGameSettingsSubsystem* GameSettings = GameInstance ? GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr;
+	if (!GameSettings)
+	{
+		return FText::GetEmpty();
+	}
+
+	// 키 설정에서 바꾼 키가 그대로 반영됨 (이정표 조작키 안내와 같은 방식)
+	for (const FLCOKeyMappingInfo& Mapping : GameSettings->GetKeyMappings())
+	{
+		if (Mapping.MappingName == NotebookKeyMappingName && Mapping.CurrentKey.IsValid())
+		{
+			return Mapping.CurrentKey.GetDisplayName(false);
+		}
+	}
+
+	return FText::GetEmpty();
 }

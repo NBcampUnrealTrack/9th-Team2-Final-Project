@@ -16,29 +16,6 @@ namespace LCOFieldItemPrivate
 
 	// 생성자 기본 문구 (이 값이면 UI.csv 형식을 우선 사용, 직접 바꾼 문구면 그대로 사용)
 	static const TCHAR* DefaultPickupPromptFormat = TEXT("{ItemName} 줍기");
-
-	// UInventoryComponent::AddItem이 중복 추가를 무시하는 조건과 동일하게 판정
-	// (같은 ItemID 슬롯이 이미 있고, ItemType이 Evidence / KeyItem / Equipment)
-	static bool IsDuplicateIgnoredByInventory(const UInventoryComponent& Inventory, const FItemData& ItemData, FName ItemID)
-	{
-		const bool bUniqueType =
-			ItemData.ItemType == EItemType::Evidence ||
-			ItemData.ItemType == EItemType::KeyItem ||
-			ItemData.ItemType == EItemType::Equipment;
-		if (!bUniqueType)
-		{
-			return false;
-		}
-
-		for (const FInventorySlot& Slot : Inventory.InventorySlots)
-		{
-			if (Slot.ItemID == ItemID)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 }
 
 ALCOFieldItem::ALCOFieldItem()
@@ -149,9 +126,9 @@ bool ALCOFieldItem::TryPickUp(AActor* Interactor)
 		return false;
 	}
 
-	// 증거품·열쇠·장비를 이미 가지고 있으면 AddItem이 조용히 무시하므로,
+	// 증거품·열쇠·장비를 이미 가지고 있으면 AddItem이 조용히 무시하므로 (판정: UInventoryComponent::CanAddItem),
 	// 그 전에 막아서 필드에 그대로 남기고 독백으로 알려준다 (획득 알림·숨김 처리 없음)
-	if (LCOFieldItemPrivate::IsDuplicateIgnoredByInventory(*Inventory, *ItemData, ItemID))
+	if (!Inventory->CanAddItem(ItemID))
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOFieldItem] %s PickUp skipped: %s already owned"),
 			*GetName(), *ItemID.ToString());

@@ -34,7 +34,7 @@ void ALCOTaxiScrollSegment::OnConstruction(const FTransform& Transform)
 
 void ALCOTaxiScrollSegment::RebuildTrees()
 {
-	// 이전 나무 정리 (컨스트럭션 다시 실행 시)
+	// 이전 인스턴스 컴포넌트 정리 (컨스트럭션 다시 실행 시)
 	for (UHierarchicalInstancedStaticMeshComponent* OldComponent : TreeComponents)
 	{
 		if (IsValid(OldComponent))
@@ -44,73 +44,124 @@ void ALCOTaxiScrollSegment::RebuildTrees()
 	}
 	TreeComponents.Reset();
 
-	// 메시마다 인스턴스 컴포넌트 하나
-	TArray<int32> MeshIndices;
-	for (int32 MeshIndex = 0; MeshIndex < TreeMeshes.Num(); ++MeshIndex)
+	// 나무 (기존 설정을 레이어 형태로 변환)
+	FLCOTaxiScatterLayer TreeLayer;
+	TreeLayer.LayerName = TEXT("Trees");
+	TreeLayer.Meshes = TreeMeshes;
+	TreeLayer.Count = TreeCount;
+	TreeLayer.RoadClearance = RoadClearance;
+	TreeLayer.ScatterHalfWidth = ScatterHalfWidth;
+	TreeLayer.LeftSideRatio = LeftSideRatio;
+	TreeLayer.ScaleMin = TreeScaleMin;
+	TreeLayer.ScaleMax = TreeScaleMax;
+	TreeLayer.SinkDepth = TreeSinkDepth;
+	TreeLayer.bAlignToSlope = false;
+	TreeLayer.bCastShadow = bTreesCastShadow;
+
+	int32 TotalPlaced = ScatterLayer(TreeLayer, ScatterSeed);
+
+	// 추가 레이어 (레이어마다 시드를 다르게)
+	for (int32 LayerIndex = 0; LayerIndex < ScatterLayers.Num(); ++LayerIndex)
 	{
-		if (!TreeMeshes[MeshIndex])
-		{
-			continue;
-		}
-
-		UHierarchicalInstancedStaticMeshComponent* TreeComponent = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
-		// 컨스트럭션에서 만든 컴포넌트로 표시 → 다시 실행될 때 엔진이 정리, 레벨에 저장 안 됨
-		TreeComponent->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-		TreeComponent->SetMobility(EComponentMobility::Movable);
-		TreeComponent->SetupAttachment(SceneRoot);
-		TreeComponent->SetStaticMesh(TreeMeshes[MeshIndex]);
-		TreeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		TreeComponent->SetCastShadow(bTreesCastShadow);
-		TreeComponent->RegisterComponent();
-
-		TreeComponents.Add(TreeComponent);
-		MeshIndices.Add(MeshIndex);
-	}
-
-	if (TreeComponents.Num() == 0 || TreeCount <= 0)
-	{
-		return;
-	}
-
-	FRandomStream Random(ScatterSeed);
-	const float HalfLength = SegmentLength * 0.5f;
-	const float MinSide = FMath::Min(RoadClearance, ScatterHalfWidth);
-	const float ScaleMin = FMath::Min(TreeScaleMin, TreeScaleMax);
-	const float ScaleMax = FMath::Max(TreeScaleMin, TreeScaleMax);
-
-	int32 PlacedCount = 0;
-	for (int32 TreeIndex = 0; TreeIndex < TreeCount; ++TreeIndex)
-	{
-		// 랜덤 값은 놓든 안 놓든 같은 순서로 뽑음 (시드가 같으면 같은 배치)
-		const float LocalX = Random.FRandRange(-HalfLength, HalfLength);
-		const float SideSign = Random.FRand() < LeftSideRatio ? -1.f : 1.f;
-		const float LocalY = RoadCenterY + SideSign * Random.FRandRange(MinSide, ScatterHalfWidth);
-		const float Yaw = Random.FRandRange(0.f, 360.f);
-		const float Scale = Random.FRandRange(ScaleMin, ScaleMax);
-		const int32 ComponentIndex = Random.RandRange(0, TreeComponents.Num() - 1);
-
-		float LocalZ = 0.f;
-		if (!FindGroundLocalZ(LocalX, LocalY, LocalZ) && bSkipTreeWithoutGround)
-		{
-			continue;
-		}
-
-		const FTransform InstanceTransform(
-			FRotator(0.f, Yaw, 0.f),
-			FVector(LocalX, LocalY, LocalZ - TreeSinkDepth),
-			FVector(Scale));
-
-		// 인스턴스는 SceneRoot 기준 로컬 (컴포넌트가 루트에 상대 위치 0으로 붙어 있음)
-		TreeComponents[ComponentIndex]->AddInstance(InstanceTransform, false);
-		++PlacedCount;
+		TotalPlaced += ScatterLayer(ScatterLayers[LayerIndex], ScatterSeed * 131 + (LayerIndex + 1) * 7919);
 	}
 
 	// Log Test
-	UE_LOG(LogTemp, Log, TEXT("[LCOTaxiScrollSegment] %s: trees %d / %d (Seed = %d)"),
-		*GetName(), PlacedCount, TreeCount, ScatterSeed);
+	UE_LOG(LogTemp, Log, TEXT("[LCOTaxiScrollSegment] %s: placed %d instances (Seed = %d, Layers = %d)"),
+		*GetName(), TotalPlaced, ScatterSeed, ScatterLayers.Num() + 1);
 }
 
-bool ALCOTaxiScrollSegment::FindGroundLocalZ(float LocalX, float LocalY, float& OutLocalZ) const
+int32 ALCOTaxiScrollSegment::ScatterLayer(const FLCOTaxiScatterLayer& Layer, int32 Seed)
+{
+	if (Layer.Count <= 0)
+	{
+		return 0;
+	}
+
+	// 메시마다 인스턴스 컴포넌트 하나
+	TArray<UHierarchicalInstancedStaticMeshComponent*> LayerComponents;
+	for (UStaticMesh* Mesh : Layer.Meshes)
+	{
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+		// 컨스트럭션에서 만든 컴포넌트로 표시 → 다시 실행될 때 엔진이 정리, 레벨에 저장 안 됨
+		Component->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetupAttachment(SceneRoot);
+		Component->SetStaticMesh(Mesh);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetCastShadow(Layer.bCastShadow);
+		if (Layer.CullDistance > 0)
+		{
+			Component->SetCullDistances(FMath::RoundToInt(Layer.CullDistance * 0.8f), Layer.CullDistance);
+		}
+		Component->RegisterComponent();
+
+		TreeComponents.Add(Component);
+		LayerComponents.Add(Component);
+	}
+
+	if (LayerComponents.Num() == 0)
+	{
+		return 0;
+	}
+
+	FRandomStream Random(Seed);
+	const float HalfLength = SegmentLength * 0.5f;
+	const float MinSide = FMath::Min(Layer.RoadClearance, Layer.ScatterHalfWidth);
+	const float ScaleMin = FMath::Min(Layer.ScaleMin, Layer.ScaleMax);
+	const float ScaleMax = FMath::Max(Layer.ScaleMin, Layer.ScaleMax);
+
+	int32 PlacedCount = 0;
+	for (int32 Index = 0; Index < Layer.Count; ++Index)
+	{
+		// 랜덤 값은 놓든 안 놓든 같은 순서로 뽑음 (시드가 같으면 같은 배치)
+		const float LocalX = Random.FRandRange(-HalfLength, HalfLength);
+		const float SideSign = Random.FRand() < Layer.LeftSideRatio ? -1.f : 1.f;
+		const float LocalY = RoadCenterY + SideSign * Random.FRandRange(MinSide, Layer.ScatterHalfWidth);
+		const float Yaw = Random.FRandRange(0.f, 360.f);
+		const float Scale = Random.FRandRange(ScaleMin, ScaleMax);
+		const int32 ComponentIndex = Random.RandRange(0, LayerComponents.Num() - 1);
+		const float TiltAngle = Random.FRandRange(0.f, Layer.RandomTilt);
+		const float TiltAxisAngle = Random.FRandRange(0.f, 2.f * PI);
+
+		float LocalZ = 0.f;
+		FVector LocalNormal = FVector::UpVector;
+		if (!FindGroundLocal(LocalX, LocalY, LocalZ, LocalNormal) && bSkipTreeWithoutGround)
+		{
+			continue;
+		}
+
+		// 회전: (경사 맞춤) × (랜덤 기울기) × (랜덤 Yaw)
+		FQuat Rotation = FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+		if (TiltAngle > 0.f)
+		{
+			const FVector TiltAxis(FMath::Cos(TiltAxisAngle), FMath::Sin(TiltAxisAngle), 0.f);
+			Rotation = FQuat(TiltAxis, FMath::DegreesToRadians(TiltAngle)) * Rotation;
+		}
+		if (Layer.bAlignToSlope)
+		{
+			Rotation = FQuat::FindBetweenNormals(FVector::UpVector, LocalNormal) * Rotation;
+		}
+
+		const FTransform InstanceTransform(
+			Rotation,
+			FVector(LocalX, LocalY, LocalZ - Layer.SinkDepth),
+			FVector(Scale));
+
+		// 인스턴스는 SceneRoot 기준 로컬 (컴포넌트가 루트에 상대 위치 0으로 붙어 있음)
+		LayerComponents[ComponentIndex]->AddInstance(InstanceTransform, false);
+		++PlacedCount;
+	}
+
+	return PlacedCount;
+}
+
+bool ALCOTaxiScrollSegment::FindGroundLocal(float LocalX, float LocalY, float& OutLocalZ, FVector& OutLocalNormal) const
 {
 	if (!TerrainMesh || !TerrainMesh->GetStaticMesh())
 	{
@@ -133,5 +184,16 @@ bool ALCOTaxiScrollSegment::FindGroundLocalZ(float LocalX, float LocalY, float& 
 	}
 
 	OutLocalZ = RootTransform.InverseTransformPosition(Hit.ImpactPoint).Z;
+
+	// 법선은 로컬로 변환 (거울 반전이면 방향이 뒤집힐 수 있어 위쪽을 향하게 보정)
+	OutLocalNormal = RootTransform.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal();
+	if (RootTransform.GetDeterminant() < 0.f)
+	{
+		OutLocalNormal.X = -OutLocalNormal.X;
+	}
+	if (OutLocalNormal.Z < 0.f)
+	{
+		OutLocalNormal = -OutLocalNormal;
+	}
 	return true;
 }

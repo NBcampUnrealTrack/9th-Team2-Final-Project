@@ -13,6 +13,8 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+#include "CameraCapture/LCOCameraCaptureComponent.h"
+#include "Player/LCOPlayerInteractionComponent.h"
 
 namespace
 {
@@ -21,7 +23,10 @@ namespace
 	const FName OutdoorDoneKey = TEXT("PHOTO_OUTDOOR_DONE");
 	const FName AllDoneKey = TEXT("PHOTO_ALL_DONE");
 
-	const FName RewardMonologueKey = TEXT("PHOTO_REWARD");
+	const FName RewardBlockReason = TEXT("PhotoQuestReward");
+
+	// 진행도 자막(본관 사진: 1/6 등) 표시 시간. 짧게 보여 주고 청년 연출로 넘어감
+	constexpr float ProgressMonologueDuration = 1.2f;
 
 	ULCOPhotoQuestSubsystem* GetFromWorld(UWorld* World)
 	{
@@ -74,6 +79,8 @@ ULCOPhotoQuestSubsystem::ULCOPhotoQuestSubsystem()
 	SeniorDialogueID = TEXT("WorkSenior");
 	AcceptNodeID = TEXT("PHOTO_REQ_005");
 	ReportNodeID = TEXT("PHOTO_REPORT_005");
+	RewardDialogueID = TEXT("PhotoQuest_Reward");
+	RewardDialogueNode = TEXT("FIRST_01");
 }
 
 void ULCOPhotoQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -132,10 +139,13 @@ void ULCOPhotoQuestSubsystem::HandleDialogueFinished(FName DialogueID, bool bCom
 	}
 	bRewardPending = false;
 
-	// 대화창이 완전히 닫힌 뒤 보상 + 독백
-	if (UWorld* World = GetLocalPlayer()->GetWorld())
+	// 통화가 끝나고 잠시 뒤 보상 + 주인공 대사
+	SetPlayerInteractionBlocked(true);
+
+	UWorld* World = GetLocalPlayer()->GetWorld();
+	if (World && RewardDelay > 0.f)
 	{
-		World->GetTimerManager().SetTimer(RewardTimer, this, &ThisClass::GiveReward, 0.5f, false);
+		World->GetTimerManager().SetTimer(RewardTimer, this, &ThisClass::GiveReward, RewardDelay, false);
 	}
 	else
 	{
@@ -203,7 +213,41 @@ void ULCOPhotoQuestSubsystem::GiveReward()
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reward: move speed x%.3f (Bonus = %.2f)"), NewMultiplier, Player->PhotoQuestSpeedBonus);
 	}
 
-	ShowMonologueKey(RewardMonologueKey);
+	if (!RewardDialogueID.IsNone())
+	{
+		ULCODialogueSubsystem* Dialogue = GetLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>();
+		if (!Dialogue || !Dialogue->StartDialogue(RewardDialogueID, RewardDialogueNode, Player))
+		{
+			// Log Test
+			UE_LOG(LogLCOCore, Warning, TEXT("[LCOPhotoQuest] Reward dialogue failed: %s"), *RewardDialogueID.ToString());
+		}
+	}
+
+	// 보상 대사가 열린 뒤에 풀기 (대화 중에는 어차피 상호작용 불가)
+	SetPlayerInteractionBlocked(false);
+}
+
+void ULCOPhotoQuestSubsystem::SetPlayerInteractionBlocked(bool bBlocked) const
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0);
+	if (ULCOPlayerInteractionComponent* Interaction = PlayerPawn ? PlayerPawn->FindComponentByClass<ULCOPlayerInteractionComponent>() : nullptr)
+	{
+		Interaction->SetInteractionBlocked(RewardBlockReason, bBlocked);
+	}
+}
+
+bool ULCOPhotoQuestSubsystem::CaptureYouthPhoto()
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0);
+	ULCOCameraCaptureComponent* Camera = PlayerPawn ? PlayerPawn->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr;
+	if (!Camera)
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOPhotoQuest] CaptureYouthPhoto: player camera component not found"));
+		return false;
+	}
+
+	return Camera->CaptureEntryDirect(YouthPhotoID);
 }
 
 void ULCOPhotoQuestSubsystem::UpdateReadyToReport()
@@ -405,7 +449,7 @@ void ULCOPhotoQuestSubsystem::ShowProgress(FName FormatKey, int32 Count, int32 T
 		Format = Localization->GetUIText(FormatKey);
 	}
 
-	ULCOMonologueSubsystem::ShowMonologue(GetLocalPlayer()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)));
+	ULCOMonologueSubsystem::ShowMonologue(GetLocalPlayer()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)), ProgressMonologueDuration);
 }
 
 void ULCOPhotoQuestSubsystem::ShowMonologueKey(FName Key) const

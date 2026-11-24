@@ -118,6 +118,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Camera")
 	bool IsCameraEquipped() const { return bCameraEquipped; }
 
+	// 연출 중 카메라 사용 금지 (이유별로 켜고 끔, 하나라도 켜져 있으면 금지). 금지하면 들고 있던 카메라도 내림
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|Camera")
+	void SetCameraBlocked(FName Reason, bool bBlocked);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Camera")
+	bool IsCameraBlocked() const { return CameraBlockReasons.Num() > 0; }
+
 	// ---------- UV 라이트 (숫자키 3) ----------
 
 	// UV 라이트 켜기 / 끄기 (켜면 일반 손전등은 꺼짐). UV 라이트 아이템이 없으면 켜지지 않음
@@ -357,6 +364,8 @@ private:
 	// 인벤토리 / 대화창 열림 확인용 타이머
 	FTimerHandle HUDCheckTimerHandle;
 	bool bCameraEquipped = false;
+
+	TSet<FName> CameraBlockReasons;
 
 	// 휠이 열린 동안 누적한 마우스 이동량 (위 = +Y)
 	FVector2D WheelCursor = FVector2D::ZeroVector;

@@ -2,6 +2,8 @@
 
 #include "Components/TextBlock.h"
 #include "Components/Widget.h"
+#include "Engine/LocalPlayer.h"
+#include "UI/LCODialogueSubsystem.h"
 
 void ULCOMonologueWidget::NativeOnInitialized()
 {
@@ -29,14 +31,10 @@ void ULCOMonologueWidget::EnqueueMonologue(const FText& Text, float Duration)
 		Queue.RemoveAt(0);
 	}
 
-	if (Phase == EPhase::Idle)
+	// 앞 독백은 끝까지 보여 주고 차례로 (대화창이 열려 있으면 닫힌 뒤에)
+	if (Phase == EPhase::Idle && !IsDialogueOpen())
 	{
 		StartNext();
-	}
-	else if (Phase == EPhase::Hold)
-	{
-		// 다음 독백이 기다리고 있으면 현재 독백을 너무 오래 붙잡지 않음
-		HoldDuration = FMath::Min(HoldDuration, FMath::Max(PhaseTime, MinDuration * 0.6f));
 	}
 }
 
@@ -61,8 +59,11 @@ void ULCOMonologueWidget::ShowImmediately(const FText& Text, float Duration)
 	Request.Duration = Duration;
 	Queue.Add(Request);
 
-	// 투명도 0에서 페이드 인 시작
-	StartNext();
+	// 투명도 0에서 페이드 인 시작 (대화창이 열려 있으면 닫힌 뒤에)
+	if (!IsDialogueOpen())
+	{
+		StartNext();
+	}
 }
 
 void ULCOMonologueWidget::ClearAll()
@@ -85,8 +86,21 @@ void ULCOMonologueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	// 대화창이 열리면 보이던 독백은 대기열 맨 앞으로 돌려놓고 숨김 → 대화창이 닫히면 다시 표시
+	if (IsDialogueOpen())
+	{
+		if (Phase != EPhase::Idle)
+		{
+			Queue.Insert(Current, 0);
+			HideImmediately();
+			OnMonologueHidden();
+		}
+		return;
+	}
+
 	if (Phase == EPhase::Idle)
 	{
+		StartNext();
 		return;
 	}
 
@@ -176,6 +190,13 @@ void ULCOMonologueWidget::SetFadeOpacity(float Opacity)
 	{
 		Target->SetRenderOpacity(Opacity);
 	}
+}
+
+bool ULCOMonologueWidget::IsDialogueOpen() const
+{
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	return Dialogue && Dialogue->IsDialogueActive();
 }
 
 float ULCOMonologueWidget::CalcDuration(const FLCOMonologueRequest& Request) const

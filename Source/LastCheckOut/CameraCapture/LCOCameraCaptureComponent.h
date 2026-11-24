@@ -53,6 +53,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	bool Capture();
 
+	// 조준 / 거리 판정 없이 바로 사진 등록 (연출용 자동 촬영. 예: 시골 청년 사진)
+	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
+	bool CaptureEntryDirect(FName EntryID);
+
 	// 현재 조준 중인 촬영 대상 탐색
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	ULCOCameraCapturePointComponent* FindCaptureTarget() const;
@@ -84,7 +88,7 @@ public:
 		meta=(ClampMin="100.0"))
 	float MaxTraceDistance = 3000.0f;
 
-	// 촬영 실패 이유별 독백 (UI.csv 키). 대상 없음(NoTarget)은 서브퀘스트 진행 중에만 표시
+	// 촬영 실패 이유별 독백 (UI.csv 키). 카메라 UI가 띄우는 실패(대상 없음 / 이미 찍음 / 대기)는 넣지 않기
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera")
 	TMap<ELCOCameraCaptureResult, FName> FailMonologueKeys;
 	

@@ -41,6 +41,9 @@ public:
 	void ClearAll();
 	bool IsShowingOrQueued(const FText& Text) const;
 
+	// 표시 중이거나 대기 중인 독백이 있음
+	bool IsBusy() const { return Phase != EPhase::Idle || Queue.Num() > 0; }
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -88,6 +91,9 @@ private:
 	void HideImmediately();
 	void SetFadeOpacity(float Opacity);
 	float CalcDuration(const FLCOMonologueRequest& Request) const;
+
+	// 대화창이 열려 있으면 독백을 띄우지 않고 기다림
+	bool IsDialogueOpen() const;
 
 	TArray<FLCOMonologueRequest> Queue;
 	FLCOMonologueRequest Current;

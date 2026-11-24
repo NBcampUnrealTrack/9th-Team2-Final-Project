@@ -17,6 +17,12 @@ void ULCOPlayerInteractionComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void ULCOPlayerInteractionComponent::UpdateFocus()
 {
+	if (IsInteractionBlocked())
+	{
+		SetFocus(nullptr);
+		return;
+	}
+
 	ULCOInteractComponent* Hit = TraceForInteractable();
 
 	// 상호작용 불가 대상(해결된 퍼즐, 비활성화 등)은 포커스하지 않음
@@ -50,9 +56,25 @@ void ULCOPlayerInteractionComponent::SetFocus(ULCOInteractComponent* NewFocus)
 	OnFocusChanged.Broadcast(FocusedComponent);
 }
 
+void ULCOPlayerInteractionComponent::SetInteractionBlocked(FName Reason, bool bBlocked)
+{
+	if (bBlocked)
+	{
+		BlockReasons.Add(Reason);
+		SetFocus(nullptr);
+	}
+	else
+	{
+		BlockReasons.Remove(Reason);
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Log, TEXT("[LCOInteraction] Blocked: %s (%s)"), bBlocked ? TEXT("true") : TEXT("false"), *Reason.ToString());
+}
+
 bool ULCOPlayerInteractionComponent::TryInteract()
 {
-	if (!IsValid(FocusedComponent))
+	if (IsInteractionBlocked() || !IsValid(FocusedComponent))
 	{
 		return false;
 	}

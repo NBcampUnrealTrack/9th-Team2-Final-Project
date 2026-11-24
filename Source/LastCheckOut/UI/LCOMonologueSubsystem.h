@@ -51,6 +51,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Monologue", meta = (WorldContext = "WorldContextObject"))
 	static void ClearMonologues(const UObject* WorldContextObject);
 
+	// 표시 중이거나 대기 중인 독백이 있음 (연출이 독백이 끝나길 기다릴 때)
+	UFUNCTION(BlueprintPure, Category = "LCO|Monologue", meta = (WorldContext = "WorldContextObject"))
+	static bool IsMonologueBusy(const UObject* WorldContextObject);
+
 	static ULCOMonologueSubsystem* Get(const UObject* WorldContextObject);
 
 	bool Show(const FText& Text, float Duration = -1.0f);

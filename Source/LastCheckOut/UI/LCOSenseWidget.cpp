@@ -71,16 +71,16 @@ void ULCOSenseWidget::BindToCharacter(ALCOPlayerCharacter* Character)
 	UnbindFromCharacter();
 	BoundCharacter = Character;
 
-	if (Character)
+	if (Character && Character->GetSenseComponent())
 	{
-		Character->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
-		Character->OnSenseChargesChanged.AddDynamic(this, &ThisClass::HandleSenseChargesChanged);
+		Character->GetSenseComponent()->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
+		Character->GetSenseComponent()->OnSenseChargesChanged.AddDynamic(this, &ThisClass::HandleSenseChargesChanged);
 
-		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
-		Character->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
 
-		Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
-		Character->OnSenseDenied.AddDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->GetSenseComponent()->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->GetSenseComponent()->OnSenseDenied.AddDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	SyncChargesFromCharacter();
@@ -89,11 +89,11 @@ void ULCOSenseWidget::BindToCharacter(ALCOPlayerCharacter* Character)
 
 void ULCOSenseWidget::UnbindFromCharacter()
 {
-	if (ALCOPlayerCharacter* Character = BoundCharacter.Get())
+	if (ALCOPlayerCharacter* Character = BoundCharacter.Get(); Character && Character->GetSenseComponent())
 	{
-		Character->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
-		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
-		Character->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
+		Character->GetSenseComponent()->OnSenseChargesChanged.RemoveDynamic(this, &ThisClass::HandleSenseChargesChanged);
+		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseDenied.RemoveDynamic(this, &ThisClass::HandleSenseDenied);
 	}
 
 	BoundCharacter.Reset();

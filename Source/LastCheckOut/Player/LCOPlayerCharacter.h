@@ -165,6 +165,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
 	float GetFirstPersonWarpAlpha() const { return 1.f - BodyFollowAlpha; }
 
+	// 눈 깜빡임 정도 0 ~ 1 (0 = 뜸, 1 = 감음). 몇 초마다 한 번씩 자동으로 깜빡임
+	// ABP_LCOPlayer에서 Modify Curve로 CTRL_expressions_eyeBlinkL / R 커브에 넣으면
+	// 메타휴먼 얼굴(ABP_Face)이 몸에서 커브까지 복사해 가서 실제로 눈을 감음
+	UFUNCTION(BlueprintPure, Category = "LCO|Appearance")
+	float GetEyeBlinkAlpha() const { return EyeBlinkAlpha; }
+
 	UFUNCTION(BlueprintPure, Category = "LCO|Hiding")
 	ULCOHidingComponent* GetHiding() const { return HidingComponent; }
 
@@ -422,6 +428,8 @@ protected:
 	void FinishEnterViewfinder();
 	// 손에 든 카메라 쪽으로 시점이 다가가고 / 빠지는 연출 (Tick 마지막에 호출)
 	void UpdateViewfinderZoomIn(float DeltaSeconds);
+	// 눈 깜빡임 타이머 (외형 메시가 있을 때만)
+	void UpdateEyeBlink(float DeltaSeconds);
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
 	void SetInViewfinder(bool bNewInViewfinder);
 	// 대화를 시작한 NPC를 찾아서 시점 고정, 대화가 끝나면 해제
@@ -532,6 +540,17 @@ protected:
 	// 메타휴먼 원본 BP의 LODSync가 없어서 자동으로 두면 조금만 멀어져도 머리카락이 사라짐
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
 	int32 AppearanceGroomForcedLOD = 0;
+
+	// 눈 깜빡임 간격 (초, 이 사이에서 랜덤)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
+	float EyeBlinkIntervalMin = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
+	float EyeBlinkIntervalMax = 6.f;
+
+	// 한 번 깜빡이는 데 걸리는 시간 (감았다 뜨는 전체, 초)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.05"))
+	float EyeBlinkDuration = 0.18f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UStaticMeshComponent> HeldCameraMesh;
@@ -966,6 +985,10 @@ private:
 	bool bEnteringViewfinder = false;
 	// 손에 든 카메라 쪽으로 다가간 정도 0 ~ 1 (1이면 카메라에 눈을 댄 위치)
 	float ViewfinderZoomInAlpha = 0.f;
+	// 눈 깜빡임 상태 (현재 값 / 다음 깜빡임까지 남은 시간 / 깜빡이는 중 경과 시간, 음수면 깜빡이는 중 아님)
+	float EyeBlinkAlpha = 0.f;
+	float EyeBlinkCountdown = 3.f;
+	float EyeBlinkElapsed = -1.f;
 	FTimerHandle ViewfinderTimerHandle;
 
 	// 카메라를 들기 전 시점 (내리면 이 시점으로 복귀)

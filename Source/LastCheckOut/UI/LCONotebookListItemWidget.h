@@ -9,6 +9,7 @@ class UButton;
 class UImage;
 class UPanelWidget;
 class UTextBlock;
+class UTexture2D;
 class ULCONotebookListItemWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCONotebookListItemClicked, int32, ItemIndex);
@@ -77,6 +78,22 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Notebook")
 	int32 GetItemIndex() const { return ItemIndex; }
+
+	// 카드 사진 (Img_Thumb. 없으면 숨김)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
+	void SetThumbnail(UTexture2D* InTexture);
+
+	// 사진이 없을 때 대신 보여줄 아이콘 (Img_ThumbIcon. nullptr이면 숨김, 사진이 있으면 항상 숨김)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
+	void SetPlaceholderIcon(UTexture2D* InIcon);
+
+	// 작은 부제 (Txt_Sub, 예: 추리 "No.2". 비우면 숨김)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
+	void SetSubtitle(const FText& InSubtitle);
+
+	// 체크박스 표시 (목표 탭만. 완료면 체크 표시)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
+	void SetCheckboxVisible(bool bInVisible);
 
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")
 	FOnLCONotebookListItemClicked OnItemClicked;
@@ -157,6 +174,23 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> Panel_Tags;
 
+	// 카드용 (선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Thumb;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Sub;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_ThumbIcon;
+
+	// 목표 체크박스 (선택. Img_CheckBox = 빈 네모, Img_CheckMark = 체크)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_CheckBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_CheckMark;
+
 private:
 	UFUNCTION()
 	void HandleItemClicked();
@@ -164,6 +198,10 @@ private:
 	int32 ItemIndex = INDEX_NONE;
 
 	bool bIsDone = false;
+	bool bShowCheckbox = false;
+	bool bHasThumbnail = false;
+
+	void UpdateCheckbox();
 
 	// SetItemData로 받은 제목 (회색 처리 시 뒤에 "(완료)"를 붙였다 떼기 위해 보관)
 	FText BaseTitle;

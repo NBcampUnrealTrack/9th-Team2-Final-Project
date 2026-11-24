@@ -19,6 +19,10 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/GameInstance.h"
@@ -28,6 +32,9 @@
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Sound/SoundBase.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 
 namespace LCONotebookWidgetPrivate
 {
@@ -91,6 +98,30 @@ void ULCONotebookWidget::NativeOnInitialized()
 	if (Btn_Tab_Deduction)
 	{
 		Btn_Tab_Deduction->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTabDeductionClicked);
+	}
+
+	// 조합 탭 (선택)
+	if (Btn_Tab_Combine)
+	{
+		Btn_Tab_Combine->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTabCombineClicked);
+	}
+
+	// 상세 본문 페이지 넘김 (선택)
+	if (Btn_DetailPrev)
+	{
+		Btn_DetailPrev->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDetailPrevClicked);
+	}
+	if (Btn_DetailNext)
+	{
+		Btn_DetailNext->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDetailNextClicked);
+	}
+	if (Btn_ResultPrev)
+	{
+		Btn_ResultPrev->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleResultPrevClicked);
+	}
+	if (Btn_ResultNext)
+	{
+		Btn_ResultNext->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleResultNextClicked);
 	}
 	if (Btn_DeductionSlot1)
 	{
@@ -272,7 +303,7 @@ void ULCONotebookWidget::CloseNotebookByPlayer()
 	PlayNotebookSound(NotebookCloseSound);
 }
 
-void ULCONotebookWidget::PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound)
+void ULCONotebookWidget::PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound, float VolumeMultiplier)
 {
 	if (Sound.IsNull())
 	{
@@ -288,7 +319,7 @@ void ULCONotebookWidget::PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sou
 	if (USoundBase* LoadedSound = Sound.LoadSynchronous())
 	{
 		LastNotebookSoundTime = Now;
-		UGameplayStatics::PlaySound2D(this, LoadedSound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
+		UGameplayStatics::PlaySound2D(this, LoadedSound, VolumeMultiplier, 1.0f, 0.0f, nullptr, nullptr, /*bIsUISound*/ true);
 	}
 }
 
@@ -340,12 +371,23 @@ void ULCONotebookWidget::AddDebugEntriesOnce()
 // 탭
 // ======================================================================
 
-void ULCONotebookWidget::HandleTabObjectiveClicked() { SelectTab(ELCONotebookTab::Objective); }
-void ULCONotebookWidget::HandleTabClueClicked()      { SelectTab(ELCONotebookTab::Clue); }
-void ULCONotebookWidget::HandleTabTestimonyClicked() { SelectTab(ELCONotebookTab::Testimony); }
-void ULCONotebookWidget::HandleTabPhotoClicked()     { SelectTab(ELCONotebookTab::Photo); }
-void ULCONotebookWidget::HandleTabMapClicked()       { SelectTab(ELCONotebookTab::Map); }
-void ULCONotebookWidget::HandleTabDeductionClicked() { SelectTab(ELCONotebookTab::Deduction); }
+void ULCONotebookWidget::HandleTabObjectiveClicked() { SelectTabByPlayer(ELCONotebookTab::Objective); }
+void ULCONotebookWidget::HandleTabClueClicked()      { SelectTabByPlayer(ELCONotebookTab::Clue); }
+void ULCONotebookWidget::HandleTabTestimonyClicked() { SelectTabByPlayer(ELCONotebookTab::Testimony); }
+void ULCONotebookWidget::HandleTabPhotoClicked()     { SelectTabByPlayer(ELCONotebookTab::Photo); }
+void ULCONotebookWidget::HandleTabMapClicked()       { SelectTabByPlayer(ELCONotebookTab::Map); }
+void ULCONotebookWidget::HandleTabDeductionClicked() { SelectTabByPlayer(ELCONotebookTab::Deduction); }
+void ULCONotebookWidget::HandleTabCombineClicked()   { SelectTabByPlayer(ELCONotebookTab::Combine); }
+
+void ULCONotebookWidget::SelectTabByPlayer(ELCONotebookTab NewTab)
+{
+	if (NewTab != CurrentTab)
+	{
+		PlayNotebookSound(TabChangeSound.IsNull() ? NotebookOpenSound : TabChangeSound, TabChangeSoundVolume);
+	}
+
+	SelectTab(NewTab);
+}
 
 void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 {
@@ -360,7 +402,7 @@ void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 		}
 		RebuildMapAreaList();
 	}
-	else if (CurrentTab == ELCONotebookTab::Deduction)
+	else if (CurrentTab == ELCONotebookTab::Combine)
 	{
 		if (Switcher_Pages)
 		{
@@ -381,7 +423,371 @@ void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 	}
 
 	UpdatePageTitle();
+	RefreshTabVisuals();
 	OnTabChanged(CurrentTab);
+}
+
+void ULCONotebookWidget::RefreshTabVisuals()
+{
+	const TPair<UButton*, ELCONotebookTab> Tabs[] =
+	{
+		{ Btn_Tab_Objective, ELCONotebookTab::Objective },
+		{ Btn_Tab_Clue,      ELCONotebookTab::Clue },
+		{ Btn_Tab_Testimony, ELCONotebookTab::Testimony },
+		{ Btn_Tab_Photo,     ELCONotebookTab::Photo },
+		{ Btn_Tab_Map,       ELCONotebookTab::Map },
+		{ Btn_Tab_Deduction, ELCONotebookTab::Deduction },
+		{ Btn_Tab_Combine,   ELCONotebookTab::Combine },
+	};
+
+	for (const TPair<UButton*, ELCONotebookTab>& Tab : Tabs)
+	{
+		UButton* Button = Tab.Key;
+		if (!Button)
+		{
+			continue;
+		}
+
+		const bool bSelected = (Tab.Value == CurrentTab);
+		// 앞면 복사본이 있으면 뒤쪽 탭은 전부 일반 모양 (선택 탭은 앞면이 덮음)
+		const bool bShowSelectedOnBack = bSelected && !VerticalBox_TabsFront;
+		UTexture2D* Texture = bShowSelectedOnBack ? TabSelectedTexture.Get() : TabNormalTexture.Get();
+		if (Texture)
+		{
+			FButtonStyle Style = Button->GetStyle();
+			Style.Normal.SetResourceObject(Texture);
+			Style.Hovered.SetResourceObject(Texture);
+			Style.Pressed.SetResourceObject(Texture);
+			Button->SetStyle(Style);
+		}
+
+		Button->SetRenderTranslation(FVector2D(bShowSelectedOnBack ? SelectedTabOffsetX : 0.f, 0.f));
+	}
+
+	if (VerticalBox_TabsFront)
+	{
+		const int32 SelectedIndex = static_cast<int32>(CurrentTab);
+		for (int32 i = 0; i < VerticalBox_TabsFront->GetChildrenCount(); ++i)
+		{
+			if (UWidget* Front = VerticalBox_TabsFront->GetChildAt(i))
+			{
+				const bool bSelected = (i == SelectedIndex);
+				Front->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+				Front->SetRenderTranslation(FVector2D(bSelected ? SelectedTabOffsetX : 0.f, 0.f));
+			}
+		}
+	}
+}
+
+void ULCONotebookWidget::SetDetailPhotoVisible(bool bVisible)
+{
+	if (Overlay_DetailPhoto)
+	{
+		Overlay_DetailPhoto->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void ULCONotebookWidget::HandleDetailPrevClicked()
+{
+	ShowDetailPage(CurrentDetailPage - 1);
+}
+
+void ULCONotebookWidget::HandleDetailNextClicked()
+{
+	ShowDetailPage(CurrentDetailPage + 1);
+}
+
+void ULCONotebookWidget::HandleResultPrevClicked()
+{
+	ShowResultPage(CurrentResultPage - 1);
+}
+
+void ULCONotebookWidget::HandleResultNextClicked()
+{
+	ShowResultPage(CurrentResultPage + 1);
+}
+
+TArray<FString> ULCONotebookWidget::WrapTextLines(const FString& Source, float MaxWidth, const FSlateFontInfo& Font) const
+{
+	TArray<FString> Lines;
+	if (!FSlateApplication::IsInitialized())
+	{
+		Source.ParseIntoArrayLines(Lines, false);
+		return Lines;
+	}
+
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	auto MeasureWidth = [&FontMeasure, &Font](const FString& Text)
+	{
+		return static_cast<float>(FontMeasure->Measure(Text, Font).X);
+	};
+
+	TArray<FString> Paragraphs;
+	Source.ParseIntoArrayLines(Paragraphs, false);
+
+	for (const FString& Paragraph : Paragraphs)
+	{
+		if (Paragraph.IsEmpty())
+		{
+			Lines.Add(FString());
+			continue;
+		}
+
+		FString Current;
+		int32 Index = 0;
+		while (Index < Paragraph.Len())
+		{
+			// 다음 단어 (뒤 공백 포함)
+			int32 End = Index;
+			while (End < Paragraph.Len() && Paragraph[End] != TEXT(' '))
+			{
+				++End;
+			}
+			if (End < Paragraph.Len())
+			{
+				++End;
+			}
+
+			const FString Word = Paragraph.Mid(Index, End - Index);
+			const FString Candidate = Current + Word;
+			if (MeasureWidth(Candidate.TrimEnd()) <= MaxWidth)
+			{
+				Current = Candidate;
+				Index = End;
+				continue;
+			}
+
+			if (!Current.IsEmpty())
+			{
+				// 이번 단어는 다음 줄로
+				Lines.Add(Current.TrimEnd());
+				Current.Reset();
+				continue;
+			}
+
+			// 한 단어가 한 줄보다 길면 글자 단위로 자름
+			FString Piece;
+			while (Index < End && (Piece.IsEmpty() || MeasureWidth(Piece + FString::Chr(Paragraph[Index])) <= MaxWidth))
+			{
+				Piece.AppendChar(Paragraph[Index]);
+				++Index;
+			}
+			Lines.Add(Piece.TrimEnd());
+		}
+
+		if (!Current.IsEmpty())
+		{
+			Lines.Add(Current.TrimEnd());
+		}
+	}
+
+	return Lines;
+}
+
+TArray<FText> ULCONotebookWidget::PaginateText(const FText& InText, UTextBlock* TextWidget, UScrollBox* Area, float LineHeight, bool& bOutUsedFallback) const
+{
+	TArray<FText> Pages;
+	bOutUsedFallback = false;
+
+	const FString Source = InText.ToString();
+	if (!TextWidget || Source.IsEmpty())
+	{
+		Pages.Add(InText);
+		return Pages;
+	}
+
+	// 본문 폭 / 한 페이지 줄 수 (레이아웃이 잡히기 전이면 기본값 → 다음 Tick에 다시 계산)
+	float Width = DetailTextWidthFallback;
+	int32 LinesPerPage = DetailLinesPerPageFallback;
+	bool bHasWidth = false;
+	bool bHasHeight = false;
+	if (Area)
+	{
+		const FVector2D AreaSize = Area->GetCachedGeometry().GetLocalSize();
+		if (AreaSize.X > 10.f)
+		{
+			Width = AreaSize.X;
+			bHasWidth = true;
+		}
+		if (LineHeight > 1.f && AreaSize.Y >= LineHeight)
+		{
+			// 마지막 줄이 걸치지 않게 살짝 여유
+			LinesPerPage = FMath::Max(1, FMath::FloorToInt((AreaSize.Y - 4.f) / LineHeight));
+			bHasHeight = true;
+		}
+	}
+	bOutUsedFallback = !(bHasWidth && bHasHeight);
+
+	// 자동 줄바꿈 오차로 한 줄이 더 생기지 않게 살짝 여유
+	Width *= 0.97f;
+
+	const TArray<FString> Lines = WrapTextLines(Source, Width, TextWidget->GetFont());
+	for (int32 Start = 0; Start < Lines.Num(); Start += LinesPerPage)
+	{
+		const int32 Count = FMath::Min(LinesPerPage, Lines.Num() - Start);
+		TArray<FString> PageLines(&Lines[Start], Count);
+		// 페이지 첫 줄이 빈 줄이면 건너뜀 (문단 사이에서 넘어간 경우)
+		while (PageLines.Num() > 1 && PageLines[0].IsEmpty())
+		{
+			PageLines.RemoveAt(0);
+		}
+		Pages.Add(FText::FromString(FString::Join(PageLines, TEXT("\n"))));
+	}
+
+	if (Pages.Num() == 0)
+	{
+		Pages.Add(FText::GetEmpty());
+	}
+	return Pages;
+}
+
+void ULCONotebookWidget::ApplyTextPage(UTextBlock* TextWidget, UWidget* Pager, UButton* PrevButton, UButton* NextButton, UTextBlock* PageLabel, const TArray<FText>& Pages, int32 PageIndex) const
+{
+	if (!Pages.IsValidIndex(PageIndex))
+	{
+		return;
+	}
+
+	if (TextWidget)
+	{
+		TextWidget->SetText(Pages[PageIndex]);
+	}
+
+	const bool bMultiPage = Pages.Num() > 1;
+	if (Pager)
+	{
+		// Hidden: 자리 유지 (본문 영역 높이가 바뀌지 않게)
+		Pager->SetVisibility(bMultiPage ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (PageLabel)
+	{
+		PageLabel->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), PageIndex + 1, Pages.Num())));
+	}
+	if (PrevButton)
+	{
+		PrevButton->SetIsEnabled(PageIndex > 0);
+		PrevButton->SetRenderOpacity(PageIndex > 0 ? 1.f : 0.35f);
+	}
+	if (NextButton)
+	{
+		NextButton->SetIsEnabled(PageIndex < Pages.Num() - 1);
+		NextButton->SetRenderOpacity(PageIndex < Pages.Num() - 1 ? 1.f : 0.35f);
+	}
+}
+
+void ULCONotebookWidget::SetDetailText(const FText& InText)
+{
+	DetailSource = InText;
+	DetailPages = PaginateText(InText, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bDetailNeedsRepaginate);
+	CurrentDetailPage = 0;
+	ShowDetailPage(0);
+}
+
+void ULCONotebookWidget::ShowDetailPage(int32 PageIndex)
+{
+	if (DetailPages.Num() == 0)
+	{
+		return;
+	}
+
+	CurrentDetailPage = FMath::Clamp(PageIndex, 0, DetailPages.Num() - 1);
+	ApplyTextPage(Txt_DetailDescription, HBox_DetailPager, Btn_DetailPrev, Btn_DetailNext, Txt_DetailPage, DetailPages, CurrentDetailPage);
+}
+
+bool ULCONotebookWidget::FixPageOverflow(UTextBlock* TextWidget, UScrollBox* Area, const TArray<FText>& Pages, int32 PageIndex, float& InOutMeasuredLineHeight) const
+{
+	if (!TextWidget || !Area || !Pages.IsValidIndex(PageIndex))
+	{
+		return false;
+	}
+
+	const float AreaHeight = Area->GetCachedGeometry().GetLocalSize().Y;
+	const float TextHeight = TextWidget->GetDesiredSize().Y;
+	if (AreaHeight < 10.f || TextHeight <= AreaHeight + 0.5f)
+	{
+		return false;
+	}
+
+	// 이 페이지 줄 수 (자동 줄바꿈으로 더 늘어난 경우도 높이에 포함되므로 실제보다 크게 잡힘 → 안전)
+	const FString PageText = Pages[PageIndex].ToString();
+	int32 LineCount = 1;
+	for (const TCHAR Ch : PageText)
+	{
+		if (Ch == TEXT('\n'))
+		{
+			++LineCount;
+		}
+	}
+
+	const float NewLineHeight = TextHeight / LineCount;
+	if (NewLineHeight <= InOutMeasuredLineHeight + 0.1f)
+	{
+		return false;
+	}
+
+	InOutMeasuredLineHeight = NewLineHeight;
+	return true;
+}
+
+float ULCONotebookWidget::GetResultLineHeight() const
+{
+	if (ResultLineHeight > 0.f)
+	{
+		return ResultLineHeight;
+	}
+	if (Txt_DeductionResult && FSlateApplication::IsInitialized())
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		return static_cast<float>(FontMeasure->GetMaxCharacterHeight(Txt_DeductionResult->GetFont()));
+	}
+	return 0.f;
+}
+
+void ULCONotebookWidget::SetResultBodyText(const FText& InText)
+{
+	ResultSource = InText;
+	ResultPages = PaginateText(InText, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bResultNeedsRepaginate);
+	CurrentResultPage = 0;
+	ShowResultPage(0);
+}
+
+void ULCONotebookWidget::ShowResultPage(int32 PageIndex)
+{
+	if (ResultPages.Num() == 0)
+	{
+		return;
+	}
+
+	CurrentResultPage = FMath::Clamp(PageIndex, 0, ResultPages.Num() - 1);
+	ApplyTextPage(Txt_DeductionResult, HBox_ResultPager, Btn_ResultPrev, Btn_ResultNext, Txt_ResultPage, ResultPages, CurrentResultPage);
+}
+
+FText ULCONotebookWidget::BuildDetailMetaText(const FLCONotebookEntry& Entry) const
+{
+	TArray<FString> Parts;
+
+	// 묶음 (증거 = 발견 장소, 증언 = 말한 사람)
+	if (!Entry.GroupID.IsNone())
+	{
+		Parts.Add(GetEntryGroupHeaderText(Entry.GroupID).ToString());
+	}
+
+	// 태그 (#지배인 #실족사)
+	TArray<FString> Tags;
+	for (const FName TagKey : GetEntryTagKeys(Entry.EntryID))
+	{
+		const FText TagName = GetTagDisplayName(TagKey);
+		if (!TagName.IsEmpty())
+		{
+			Tags.Add(TEXT("#") + TagName.ToString());
+		}
+	}
+	if (Tags.Num() > 0)
+	{
+		Parts.Add(FString::Join(Tags, TEXT("  ")));
+	}
+
+	return FText::FromString(FString::Join(Parts, TEXT("   ·   ")));
 }
 
 void ULCONotebookWidget::UpdatePageTitle()
@@ -404,6 +810,7 @@ ELCONotebookCategory ULCONotebookWidget::TabToCategory(ELCONotebookTab Tab)
 	case ELCONotebookTab::Testimony: return ELCONotebookCategory::Testimony;
 	case ELCONotebookTab::Photo:     return ELCONotebookCategory::Photo;
 	case ELCONotebookTab::Deduction: return ELCONotebookCategory::Deduction;
+	case ELCONotebookTab::Combine:   return ELCONotebookCategory::Deduction;
 	default:                         return ELCONotebookCategory::Clue;
 	}
 }
@@ -454,7 +861,7 @@ void ULCONotebookWidget::RebuildEntryList()
 		// 검색 결과 0개 → "일치하는 기록이 없습니다" / 기록 자체가 없음 → 기존 문구
 		const bool bSearchActive = IsSearchAppliedToCurrentTab() && !SearchQuery.TrimStartAndEnd().IsEmpty();
 		Txt_EmptyList->SetText(GetUIText(bSearchActive ? SearchNoResultTextKey : EmptyListTextKey));
-		Txt_EmptyList->SetVisibility(CurrentEntries.Num() == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Txt_EmptyList->SetVisibility(CurrentEntries.Num() == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden); // Hidden: 자리를 유지해서 목록이 수첩 줄에서 어긋나지 않게
 	}
 
 	if (CurrentEntries.Num() == 0)
@@ -469,21 +876,33 @@ void ULCONotebookWidget::RebuildEntryList()
 		return;
 	}
 
+	// 카드형 탭이면 묶음마다 줄바꿈 상자(WrapBox) 안에 카드를 채움
+	const bool bUseCards = CardItemWidgetClass && CardCategories.Contains(TabCategory);
+	TSubclassOf<ULCONotebookListItemWidget> ItemClass = bUseCards ? CardItemWidgetClass : ListItemWidgetClass;
+	UWrapBox* CardRow = nullptr;
+
 	int32 IndexToSelect = 0;
 	for (int32 i = 0; i < CurrentEntries.Num(); ++i)
 	{
 		// 묶음이 바뀌는 곳에 머리말 (GroupID 없는 항목은 머리말 없음)
+		bool bNewGroup = (i == 0);
 		if (bUseGroups)
 		{
 			const FName GroupID = CurrentEntries[i].GroupID;
-			const bool bNewGroup = (i == 0) || (CurrentEntries[i - 1].GroupID != GroupID);
+			bNewGroup = (i == 0) || (CurrentEntries[i - 1].GroupID != GroupID);
 			if (bNewGroup && !GroupID.IsNone())
 			{
 				AddListHeader(Panel_EntryList, GetEntryGroupHeaderText(GroupID));
 			}
 		}
 
-		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ListItemWidgetClass);
+		if (bUseCards && (bNewGroup || !CardRow) && WidgetTree)
+		{
+			CardRow = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
+			Panel_EntryList->AddChild(CardRow);
+		}
+
+		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ItemClass);
 		if (!Item)
 		{
 			// 인덱스 맞추기용 빈 칸
@@ -493,15 +912,33 @@ void ULCONotebookWidget::RebuildEntryList()
 
 		Item->SetItemData(i, GetEntryTitle(CurrentEntries[i]), CurrentEntries[i].bIsNew);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleEntryClicked);
-		if (TabCategory != ELCONotebookCategory::Objective)
+		if (bShowTagsInList && TabCategory != ELCONotebookCategory::Objective)
 		{
 			ApplyEntryTags(Item, CurrentEntries[i]);
 		}
+		Item->SetThumbnail(CurrentEntries[i].Image);
+		const bool bHasSubtitle = (TabCategory == ELCONotebookCategory::Deduction);
+		Item->SetSubtitle(bHasSubtitle
+			? FText::FromString(FString::Printf(TEXT("No.%d"), i + 1))
+			: FText::GetEmpty());
+		// 사진이 없으면 분류 아이콘 (추리 카드는 No.N 글자가 대신함)
+		Item->SetPlaceholderIcon((!CurrentEntries[i].Image && !bHasSubtitle) ? CategoryIcons.FindRef(TabCategory).Get() : nullptr);
+		Item->SetCheckboxVisible(TabCategory == ELCONotebookCategory::Objective);
 		const bool bDone = IsEntryDone(CurrentEntries[i]);
 		Item->SetDone(bDone);
 		// 목표 탭의 완료 항목만 제목에 취소선 (다른 탭 / 지도 버튼은 기존 모양 그대로)
 		Item->SetStrikethrough(bDone && TabCategory == ELCONotebookCategory::Objective);
-		Panel_EntryList->AddChild(Item);
+		if (bUseCards && CardRow)
+		{
+			if (UWrapBoxSlot* CardSlot = Cast<UWrapBoxSlot>(CardRow->AddChild(Item)))
+			{
+				CardSlot->SetPadding(CardPadding);
+			}
+		}
+		else
+		{
+			Panel_EntryList->AddChild(Item);
+		}
 		EntryItemWidgets.Add(Item);
 
 		if (CurrentEntries[i].EntryID == PrevSelectedID)
@@ -545,7 +982,14 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 
 	if (Txt_DetailDescription)
 	{
-		Txt_DetailDescription->SetText(GetEntryDescription(Entry));
+		SetDetailText(GetEntryDescription(Entry));
+	}
+
+	if (Txt_DetailMeta)
+	{
+		const FText Meta = BuildDetailMetaText(Entry);
+		Txt_DetailMeta->SetText(Meta);
+		Txt_DetailMeta->SetVisibility(Meta.IsEmpty() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 	}
 
 	if (Img_DetailImage)
@@ -554,10 +998,12 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 		{
 			Img_DetailImage->SetBrushFromTexture(Entry.Image);
 			Img_DetailImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+			SetDetailPhotoVisible(true);
 		}
 		else
 		{
 			Img_DetailImage->SetVisibility(ESlateVisibility::Collapsed);
+			SetDetailPhotoVisible(false);
 		}
 	}
 
@@ -596,13 +1042,20 @@ void ULCONotebookWidget::ClearDetail()
 
 	if (Txt_DetailDescription)
 	{
-		Txt_DetailDescription->SetText(FText::GetEmpty());
+		SetDetailText(FText::GetEmpty());
+	}
+
+	if (Txt_DetailMeta)
+	{
+		Txt_DetailMeta->SetText(FText::GetEmpty());
+		Txt_DetailMeta->SetVisibility(ESlateVisibility::Hidden);
 	}
 
 	if (Img_DetailImage)
 	{
 		Img_DetailImage->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	SetDetailPhotoVisible(false);
 
 	if (Scroll_Detail)
 	{
@@ -618,7 +1071,7 @@ void ULCONotebookWidget::HandleNotebookChanged()
 	}
 
 	TGuardValue<bool> Guard(bIsRefreshing, true);
-	if (CurrentTab == ELCONotebookTab::Deduction)
+	if (CurrentTab == ELCONotebookTab::Combine)
 	{
 		RebuildDeductionCandidates();
 		RefreshDeductionSlots();
@@ -636,6 +1089,36 @@ void ULCONotebookWidget::HandleNotebookChanged()
 void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// 레이아웃이 잡히기 전에 기본값으로 나눈 페이지는 실제 크기로 한 번 다시 나눔
+	if (bDetailNeedsRepaginate && Scroll_Detail && Scroll_Detail->GetCachedGeometry().GetLocalSize().Y > 10.f)
+	{
+		bool bUnused = false;
+		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bUnused);
+		bDetailNeedsRepaginate = false;
+		ShowDetailPage(0);
+	}
+	if (bResultNeedsRepaginate && Scroll_DeductionResult && Scroll_DeductionResult->GetCachedGeometry().GetLocalSize().Y > 10.f)
+	{
+		bool bUnused = false;
+		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bUnused);
+		bResultNeedsRepaginate = false;
+		ShowResultPage(0);
+	}
+
+	// 글꼴 줄 높이가 예상보다 커서 마지막 줄이 걸치면 실제 높이로 다시 나눔
+	if (FixPageOverflow(Txt_DetailDescription, Scroll_Detail, DetailPages, CurrentDetailPage, DetailMeasuredLineHeight))
+	{
+		bool bUnused = false;
+		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bUnused);
+		ShowDetailPage(0);
+	}
+	if (FixPageOverflow(Txt_DeductionResult, Scroll_DeductionResult, ResultPages, CurrentResultPage, ResultMeasuredLineHeight))
+	{
+		bool bUnused = false;
+		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bUnused);
+		ShowResultPage(0);
+	}
 
 	// 지도 탭을 보고 있을 때만 마커 갱신
 	if (CurrentTab == ELCONotebookTab::Map && IsInViewport())
@@ -792,7 +1275,13 @@ void ULCONotebookWidget::RebuildMapFloorList()
 
 	Panel_MapFloorList->SetVisibility(bHasFloors ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
-	if (!bHasFloors || !ListItemWidgetClass)
+	TSubclassOf<ULCONotebookListItemWidget> FloorClass = FloorItemWidgetClass.LoadSynchronous();
+	if (!FloorClass)
+	{
+		FloorClass = ListItemWidgetClass;
+	}
+
+	if (!bHasFloors || !FloorClass)
 	{
 		return;
 	}
@@ -800,7 +1289,7 @@ void ULCONotebookWidget::RebuildMapFloorList()
 	// DA에 입력한 순서 그대로 (위층부터)
 	for (int32 i = 0; i < Area->Floors.Num(); ++i)
 	{
-		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ListItemWidgetClass);
+		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), FloorClass);
 		if (!Item)
 		{
 			MapFloorItemWidgets.Add(nullptr);
@@ -1270,7 +1759,7 @@ void ULCONotebookWidget::UpdateSearchInputVisibility()
 {
 	if (Input_EntrySearch)
 	{
-		Input_EntrySearch->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		Input_EntrySearch->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Hidden : ESlateVisibility::Visible); // Hidden: 목록 줄 맞춤 유지
 	}
 }
 
@@ -1313,7 +1802,7 @@ void ULCONotebookWidget::SetSearchQuery(const FString& NewQuery, FName TagKey, b
 		return;
 	}
 
-	if (CurrentTab == ELCONotebookTab::Deduction)
+	if (CurrentTab == ELCONotebookTab::Combine)
 	{
 		RebuildDeductionCandidates();
 		RefreshDeductionSlots();
@@ -1383,7 +1872,32 @@ void ULCONotebookWidget::AddListHeader(UPanelWidget* Panel, const FText& HeaderT
 	}
 	Header->SetVisibility(ESlateVisibility::HitTestInvisible);
 
-	UPanelSlot* HeaderSlot = Panel->AddChild(Header);
+	// 머리말 오른쪽 점선 (브러시가 있을 때만: [글자][- - - - -])
+	UWidget* HeaderWidget = Header;
+	if (ListHeaderLineBrush.GetResourceObject())
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		UImage* Line = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		if (Row && Line)
+		{
+			Line->SetBrush(ListHeaderLineBrush);
+			Line->SetVisibility(ESlateVisibility::HitTestInvisible);
+			if (UHorizontalBoxSlot* TextSlot = Row->AddChildToHorizontalBox(Header))
+			{
+				TextSlot->SetVerticalAlignment(VAlign_Center);
+			}
+			if (UHorizontalBoxSlot* LineSlot = Row->AddChildToHorizontalBox(Line))
+			{
+				LineSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				LineSlot->SetVerticalAlignment(VAlign_Center);
+				LineSlot->SetPadding(FMargin(12.f, 4.f, 0.f, 0.f));
+			}
+			Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+			HeaderWidget = Row;
+		}
+	}
+
+	UPanelSlot* HeaderSlot = Panel->AddChild(HeaderWidget);
 	if (UScrollBoxSlot* ScrollSlot = Cast<UScrollBoxSlot>(HeaderSlot))
 	{
 		ScrollSlot->SetPadding(DeductionHeaderPadding);
@@ -1443,11 +1957,11 @@ void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText
 		// 제목 위젯이 없으면 본문 맨 위에 제목을 붙임
 		if (!Txt_DeductionResultTitle && bHasTitle && !InText.IsEmpty())
 		{
-			Txt_DeductionResult->SetText(FText::Format(FText::FromString(TEXT("{0}\n\n{1}")), InTitle, InText));
+			SetResultBodyText(FText::Format(FText::FromString(TEXT("{0}\n\n{1}")), InTitle, InText));
 		}
 		else
 		{
-			Txt_DeductionResult->SetText(InText);
+			SetResultBodyText(InText);
 		}
 	}
 
@@ -1582,6 +2096,18 @@ void ULCONotebookWidget::RefreshDeductionSlots()
 		SlotTexts[SlotIndex]->SetText(SlotText);
 	}
 
+	// 슬롯 카드 모양 (사진 / 분류 아이콘 / 빈 칸)
+	for (int32 SlotIndex = 0; SlotIndex < MaxDeductionSlots; ++SlotIndex)
+	{
+		const FLCONotebookEntry* SlotEntry = nullptr;
+		if (SelectedDeductionIDs.IsValidIndex(SlotIndex))
+		{
+			const FName ID = SelectedDeductionIDs[SlotIndex];
+			SlotEntry = AllDeductionCandidates.FindByPredicate([ID](const FLCONotebookEntry& E) { return E.EntryID == ID; });
+		}
+		UpdateDeductionSlotVisual(SlotIndex, SlotEntry);
+	}
+
 	// 목록 선택 표시
 	for (int32 i = 0; i < DeductionItemWidgets.Num(); ++i)
 	{
@@ -1590,6 +2116,45 @@ void ULCONotebookWidget::RefreshDeductionSlots()
 			DeductionItemWidgets[i]->SetSelected(SelectedDeductionIDs.Contains(DeductionCandidates[i].EntryID));
 		}
 	}
+}
+
+void ULCONotebookWidget::UpdateDeductionSlotVisual(int32 SlotIndex, const FLCONotebookEntry* Entry)
+{
+	UImage* Photos[MaxDeductionSlots] = { Img_DeductionSlot1, Img_DeductionSlot2 };
+	UImage* Icons[MaxDeductionSlots] = { Img_DeductionSlotIcon1, Img_DeductionSlotIcon2 };
+	UImage* Papers[MaxDeductionSlots] = { Img_SlotBG1, Img_SlotBG2 };
+	UImage* Empties[MaxDeductionSlots] = { Img_SlotEmpty1, Img_SlotEmpty2 };
+	if (SlotIndex < 0 || SlotIndex >= MaxDeductionSlots)
+	{
+		return;
+	}
+
+	UTexture2D* PhotoTexture = Entry ? Entry->Image.Get() : nullptr;
+	UTexture2D* IconTexture = (Entry && !PhotoTexture) ? CategoryIcons.FindRef(Entry->Category).Get() : nullptr;
+
+	auto Show = [](UImage* Image, bool bShow)
+	{
+		if (Image)
+		{
+			Image->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		}
+	};
+
+	if (Photos[SlotIndex] && PhotoTexture)
+	{
+		Photos[SlotIndex]->SetBrushFromTexture(PhotoTexture);
+	}
+	Show(Photos[SlotIndex], PhotoTexture != nullptr);
+
+	if (Icons[SlotIndex] && IconTexture)
+	{
+		Icons[SlotIndex]->SetBrushFromTexture(IconTexture);
+	}
+	Show(Icons[SlotIndex], IconTexture != nullptr);
+
+	// 빈 슬롯 = 점선, 채워진 슬롯 = 카드 종이
+	Show(Papers[SlotIndex], Entry != nullptr);
+	Show(Empties[SlotIndex], Entry == nullptr);
 }
 
 void ULCONotebookWidget::HandleDeductionCandidateClicked(int32 ItemIndex)

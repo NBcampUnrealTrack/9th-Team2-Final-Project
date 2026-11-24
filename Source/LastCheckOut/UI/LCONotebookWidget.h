@@ -18,6 +18,9 @@ class USizeBox;
 class ULCONotebookListItemWidget;
 class ULCONotebookSubsystem;
 class USoundBase;
+class UTexture2D;
+class UWidget;
+class UWrapBox;
 
 UENUM(BlueprintType)
 enum class ELCONotebookTab : uint8
@@ -27,7 +30,8 @@ enum class ELCONotebookTab : uint8
 	Testimony  UMETA(DisplayName = "증언"),
 	Photo      UMETA(DisplayName = "사진·도면"),
 	Map        UMETA(DisplayName = "지도"),
-	Deduction  UMETA(DisplayName = "추리")
+	Deduction  UMETA(DisplayName = "추리"),     // 추리 기록 목록 (조합 성공 독백)
+	Combine    UMETA(DisplayName = "조합")      // 단서 2개 연결 (예전 추리 탭 기능)
 };
 
 /**
@@ -122,6 +126,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	TSubclassOf<ULCONotebookListItemWidget> ListItemWidgetClass;
 
+	// 지도 층 버튼 위젯 (손글씨 층 표시). 비우면 ListItemWidgetClass 사용
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
+	TSoftClassPtr<ULCONotebookListItemWidget> FloorItemWidgetClass = TSoftClassPtr<ULCONotebookListItemWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_NotebookFloorItem.WBP_NotebookFloorItem_C")));
+
 	// 지도 탭 데이터 (DA_NotebookMap)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	TObjectPtr<ULCONotebookMapData> MapData;
@@ -160,6 +168,14 @@ protected:
 	// 여닫는 소리를 마지막 재생 후 이 시간(초) 안에는 다시 재생하지 않음 (빠르게 여닫을 때 겹침 방지, 0 = 제한 없음)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound", meta = (ClampMin = "0.0"))
 	float NotebookSoundMinInterval = 0.15f;
+
+	// 탭을 직접 눌러 바꿀 때 소리 (비우면 수첩 여는 소리 사용, 같은 탭 다시 누르면 소리 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound")
+	TSoftObjectPtr<USoundBase> TabChangeSound;
+
+	// 탭 바꿀 때 소리 크기
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Sound", meta = (ClampMin = "0.0"))
+	float TabChangeSoundVolume = 0.8f;
 
 	// 처음 열 때 테스트 항목을 수첩에 넣음 (데이터 연결 전 UI 확인용, 다 되면 끄기)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Debug")
@@ -265,6 +281,64 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction|Header")
 	FMargin DeductionHeaderPadding = FMargin(4.0f, 12.0f, 4.0f, 4.0f);
 
+	// ---------- 탭 외형 (텍스처 탭) ----------
+
+	// 선택 안 된 탭 이미지 (비우면 WBP에 지정한 버튼 스타일 그대로 사용)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Tab")
+	TObjectPtr<UTexture2D> TabNormalTexture;
+
+	// 선택된 탭 이미지 (빨간 끝 탭)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Tab")
+	TObjectPtr<UTexture2D> TabSelectedTexture;
+
+	// 선택된 탭을 바깥(왼쪽)으로 더 빼는 거리 (음수 = 왼쪽)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Tab")
+	float SelectedTabOffsetX = -24.f;
+
+	// ---------- 카드형 목록 (증거·사진·추리 탭) ----------
+
+	// 카드 한 장 위젯 (WBP_NotebookCardItem, 비우면 카드 대신 한 줄 목록)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Card")
+	TSubclassOf<ULCONotebookListItemWidget> CardItemWidgetClass;
+
+	// 카드로 보여줄 분류
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Card")
+	TArray<ELCONotebookCategory> CardCategories = { ELCONotebookCategory::Clue, ELCONotebookCategory::Photo, ELCONotebookCategory::Deduction };
+
+	// 카드 사이 간격
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Card")
+	FMargin CardPadding = FMargin(0.f, 0.f, 14.f, 14.f);
+
+	// 사진 없는 항목에 대신 띄울 분류 아이콘 (카드 / 조합 슬롯 공용)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Card")
+	TMap<ELCONotebookCategory, TObjectPtr<UTexture2D>> CategoryIcons;
+
+	// 목록 항목 아래 태그 줄 표시 (끄면 태그는 상세 페이지 Txt_DetailMeta에 표시)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Tag")
+	bool bShowTagsInList = false;
+
+	// 머리말 오른쪽 점선 (비우면 글자만)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Group")
+	FSlateBrush ListHeaderLineBrush;
+
+	// ---------- 상세 본문 페이지 넘김 (스크롤 대신) ----------
+
+	// 수첩 줄 간격 (Txt_DetailDescription 줄 높이와 맞춤)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
+	float DetailLineHeight = 37.87f;
+
+	// 레이아웃 크기를 아직 모를 때 쓰는 한 페이지 줄 수
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage", meta = (ClampMin = "1"))
+	int32 DetailLinesPerPageFallback = 9;
+
+	// 레이아웃 크기를 아직 모를 때 쓰는 본문 폭
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
+	float DetailTextWidthFallback = 560.f;
+
+	// 조합 탭 설명 줄 높이 (0 = 글꼴에서 자동 계산)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
+	float ResultLineHeight = 0.f;
+
 	// ---------- 바인딩 위젯 ----------
 
 	UPROPERTY(meta = (BindWidget))
@@ -296,6 +370,74 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Img_DetailImage;
+
+	// 상세 사진 폴라로이드 틀 묶음 (선택, 사진이 없으면 틀까지 숨김)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Overlay_DetailPhoto;
+
+	// 상세 본문 페이지 넘김 (선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HBox_DetailPager;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Btn_DetailPrev;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Btn_DetailNext;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_DetailPage;
+
+	// 조합 탭 설명 페이지 넘김 (선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HBox_ResultPager;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Btn_ResultPrev;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Btn_ResultNext;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_ResultPage;
+
+	// 상세 페이지 부가 정보 (묶음 머리말 · 태그, 선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_DetailMeta;
+
+	// 조합 탭 (선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Btn_Tab_Combine;
+
+	// 선택된 탭 앞면 복사본 (책 앞에 그려짐, 탭 순서대로 7개 자식). 나머지 탭은 책 뒤
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> VerticalBox_TabsFront;
+
+	// 조합 슬롯 카드 사진 (선택, 사진 없는 항목이면 숨김)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_DeductionSlot1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_DeductionSlot2;
+
+	// 조합 슬롯: 사진 없는 항목용 분류 아이콘 / 채워진 카드 종이 / 빈 슬롯 점선 (전부 선택)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_DeductionSlotIcon1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_DeductionSlotIcon2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_SlotBG1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_SlotBG2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_SlotEmpty1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_SlotEmpty2;
 
 	// 상세 본문 스크롤 (선택, 항목을 바꾸면 맨 위로 이동)
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -407,7 +549,22 @@ private:
 	void HandleTabDeductionClicked();
 
 	UFUNCTION()
+	void HandleTabCombineClicked();
+
+	UFUNCTION()
 	void HandleCloseClicked();
+
+	UFUNCTION()
+	void HandleDetailPrevClicked();
+
+	UFUNCTION()
+	void HandleDetailNextClicked();
+
+	UFUNCTION()
+	void HandleResultPrevClicked();
+
+	UFUNCTION()
+	void HandleResultNextClicked();
 
 	// 목록 클릭
 	UFUNCTION()
@@ -523,7 +680,10 @@ private:
 	void CloseNotebookByPlayer();
 
 	// 여닫는 소리 재생 (bIsUISound = true, NotebookSoundMinInterval 안에 다시 요청하면 무시)
-	void PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound);
+	void PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound, float VolumeMultiplier = 1.0f);
+
+	// 플레이어가 탭 버튼을 눌렀을 때. 다른 탭이면 소리 + SelectTab
+	void SelectTabByPlayer(ELCONotebookTab NewTab);
 
 	// 마지막으로 여닫는 소리를 재생한 시각 (FPlatformTime 기준)
 	double LastNotebookSoundTime = -1.0e9;
@@ -532,6 +692,45 @@ private:
 	int32 LastSuccessMonologueIndex = INDEX_NONE;
 
 	void UpdatePageTitle();
+
+	// 선택된 탭 강조 (텍스처 교체 + 바깥으로 빼기)
+	void RefreshTabVisuals();
+	void SetDetailPhotoVisible(bool bVisible);
+
+	// 조합 슬롯 카드 모양 (빈 칸 / 사진 / 분류 아이콘)
+	void UpdateDeductionSlotVisual(int32 SlotIndex, const FLCONotebookEntry* Entry);
+
+	// 상세 부가 정보 문구 (묶음 · 태그)
+	FText BuildDetailMetaText(const FLCONotebookEntry& Entry) const;
+
+	// 상세 본문을 수첩 줄 단위로 잘라 페이지로 나눔
+	void SetDetailText(const FText& InText);
+	void ShowDetailPage(int32 PageIndex);
+	TArray<FString> WrapTextLines(const FString& Source, float MaxWidth, const FSlateFontInfo& Font) const;
+	TArray<FText> PaginateText(const FText& InText, UTextBlock* TextWidget, UScrollBox* Area, float LineHeight, bool& bOutUsedFallback) const;
+	void ApplyTextPage(UTextBlock* TextWidget, UWidget* Pager, UButton* PrevButton, UButton* NextButton, UTextBlock* PageLabel, const TArray<FText>& Pages, int32 PageIndex) const;
+
+	// 조합 탭 오른쪽 설명 / 결과도 페이지 넘김
+	void SetResultBodyText(const FText& InText);
+	void ShowResultPage(int32 PageIndex);
+	float GetResultLineHeight() const;
+
+	TArray<FText> DetailPages;
+	int32 CurrentDetailPage = 0;
+	FText DetailSource;
+	bool bDetailNeedsRepaginate = false;
+
+	TArray<FText> ResultPages;
+	int32 CurrentResultPage = 0;
+	FText ResultSource;
+	bool bResultNeedsRepaginate = false;
+
+	// 실제로 그려진 글 높이로 잰 줄 높이 (설정값보다 크면 이 값으로 다시 나눔)
+	float DetailMeasuredLineHeight = 0.f;
+	float ResultMeasuredLineHeight = 0.f;
+
+	// 지금 페이지 글이 영역을 넘치면 실제 줄 높이로 다시 나눔 (true = 다시 나눴음)
+	bool FixPageOverflow(UTextBlock* TextWidget, UScrollBox* Area, const TArray<FText>& Pages, int32 PageIndex, float& InOutMeasuredLineHeight) const;
 	void SetPlayerUIMode(bool bEnable);
 	void AddDebugEntriesOnce();
 

@@ -52,6 +52,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FName GetInputID() const { return InputID; }
 
+	// 판정 전용 컴포넌트인지 (bHitboxOnly)
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	bool IsHitboxOnly() const { return bHitboxOnly; }
+
 	// UI에 표시할 상호작용 문구. 대상이 상태별 문구를 주면 그 문구를, 아니면 기본 문구(InteractPrompt)를 반환
 	// Interactor를 넘기면 보는 사람에 따른 문구(열쇠 보유 여부 등)까지 반영
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -83,4 +87,13 @@ protected:
 	// Self: 이 컴포넌트만 / Owner Actor: 소유 액터의 모든 메시 (이 컴포넌트를 숨겨 둔 NPC 등은 Owner Actor 사용)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction")
 	ELCOHighlightTarget HighlightTarget = ELCOHighlightTarget::Self;
+
+	// 판정 전용 (상호작용 범위를 넓히는 보이지 않는 박스 등)
+	// - 게임 중에는 숨김 (콜리전은 그대로 → 라인트레이스에 감지됨)
+	// - 바라보면 자기 대신, 같은 액터에서 InputID가 같은 일반 LCOInteract에 외곽선 표시 (없으면 소유 액터 전체)
+	// - 퍼즐에는 같은 InputID로 전달되므로 원래 칸 / 버튼을 누른 것과 똑같이 동작
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction")
+	bool bHitboxOnly = false;
+
+	virtual void BeginPlay() override;
 };

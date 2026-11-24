@@ -18,13 +18,21 @@ struct FLCOFuseSlotOriginalLook
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
 
 	bool bCastShadow = true;
+
+	bool bRenderInMainPass = true;
+
+	bool bForceDisableNanite = false;
+
+	bool bRenderInDepthPass = true;
 };
 
 // 배전반 퍼즐: 빈 퓨즈 칸에 퓨즈 아이템을 끼워서 모두 채우면 해결
 // - 퓨즈 칸 = LCOInteract 컴포넌트, InputID = FuseSlotIDs 중 하나 (예: Slot1, Slot2)
 //   칸 컴포넌트에 퓨즈 메시(SM_Fuse)를 넣어두면, 비어 있을 때는 숨기고 끼우면 보이게 함 (bAutoShowFuseMesh)
+//   (숨김 = 화면에만 안 그림. 바라보면 외곽선은 보이고, 콜리전도 남아 있어서 F키로 감지됨)
 //   GhostMaterial을 지정하면 숨기는 대신 반투명 퓨즈(고스트)로 보여주고, 끼우면 원래 머티리얼로 되돌림
-//   숨겨진 상태에서도 콜리전은 남아 있어서 F키로 감지됨
+//   (반투명 머티리얼에 외곽선을 그리려면 머티리얼의 Allow Custom Depth Writes를 켜야 함)
+// - 판정 범위를 넓히려면 같은 InputID로 LCOInteract를 하나 더 붙이고 bHitboxOnly 체크 (게임 중 숨김, 외곽선은 칸 메시에 표시)
 // - 칸별 표시등: Component Tags에 칸 InputID를 넣은 메시는 빈 칸이면 LightOffMaterial, 끼우면 LightOnMaterial
 // - 빈 칸에 상호작용 → 인벤토리에 FuseItemID가 있으면 1개 소모하고 끼움 / 없으면 MissingFusePrompt 표시
 // - 이미 끼운 칸은 상호작용 잠김. 모든 칸을 채우면 SolvePuzzle → PoweredElevators 전원 켜기 + 기본 해결 결과(UnlockTargets, StoryResult)

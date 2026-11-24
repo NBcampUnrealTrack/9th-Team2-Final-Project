@@ -79,8 +79,47 @@ FText ULCOInteractComponent::GetInteractPrompt(AActor* Interactor) const
 	return InteractPrompt;
 }
 
+void ULCOInteractComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (bHitboxOnly)
+	{
+		SetHiddenInGame(true);
+		SetCastShadow(false);
+	}
+}
+
 void ULCOInteractComponent::SetFocused(bool bFocused)
 {
+	// 판정 전용: 같은 InputID의 일반 컴포넌트에 외곽선을 넘김
+	if (bHitboxOnly && GetOwner())
+	{
+		bool bForwarded = false;
+
+		TInlineComponentArray<ULCOInteractComponent*> InteractComponents(GetOwner());
+		for (ULCOInteractComponent* Component : InteractComponents)
+		{
+			if (Component != this && !Component->bHitboxOnly && Component->InputID == InputID)
+			{
+				Component->SetFocused(bFocused);
+				bForwarded = true;
+			}
+		}
+
+		if (bForwarded)
+		{
+			return;
+		}
+
+		TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(GetOwner());
+		for (UPrimitiveComponent* Primitive : PrimitiveComponents)
+		{
+			Primitive->SetRenderCustomDepth(bFocused);
+		}
+		return;
+	}
+
 	// CustomDepth를 켜서 외곽선 포스트프로세스 머티리얼에서 사용
 	if (HighlightTarget == ELCOHighlightTarget::Self || !GetOwner())
 	{

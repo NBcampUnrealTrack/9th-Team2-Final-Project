@@ -326,14 +326,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
 	float GetPermanentMoveSpeedMultiplier() const { return PermanentMoveSpeedMultiplier; }
 
-	// 1막 서브퀘스트 "보고서용 현장 사진" 보상: 영구 이동속도 증가율 (0.05 = 5%)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PhotoQuest", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float PhotoQuestSpeedBonus = 0.05f;
-
-	// 1막 서브퀘스트 진행도 자막(본관 사진: 1/6 등) 표시 시간(초). 청년 연출은 이 자막이 끝난 뒤 시작
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PhotoQuest", meta = (ClampMin = "0.5", Units = "s"))
-	float PhotoQuestProgressDuration = 1.2f;
-
 protected:
 	virtual void BeginPlay() override;
 	// 에디터 뷰포트에서도 외형 메시가 원래 메시를 따라가게 (원래 메시와 겹쳐 보이지 않게)

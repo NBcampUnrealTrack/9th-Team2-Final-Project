@@ -9,6 +9,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/LCOObjectiveGuideSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
 
 ALCOLevelTransitionTrigger::ALCOLevelTransitionTrigger()
 {
@@ -56,6 +57,16 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 
 	if (!bTriggerEnabled || bHasTriggered || TargetLevel.IsNull())
 	{
+		return;
+	}
+
+	// 지금은 갈 수 없는 곳 (예: 1막 별관) → 이동 대신 독백
+	if (bBlockTravel && BlockCondition.IsMet(this))
+	{
+		ULCOMonologueSubsystem::ShowMonologueByKey(this, BlockedMonologueKey);
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOLevelTransitionTrigger] %s: Travel blocked"), *GetName());
 		return;
 	}
 

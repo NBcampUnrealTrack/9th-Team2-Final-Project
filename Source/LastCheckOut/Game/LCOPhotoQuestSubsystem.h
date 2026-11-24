@@ -23,7 +23,8 @@ enum class ELCOPhotoSpotState : uint8
 // - 야외 스팟을 다 찍기 전에는 본관 스팟 촬영을 막음
 // - 스팟 ID는 수첩 DataTable(DT_NotebookData) 행 이름과 같아야 함
 // - 선배 통화(WorkSenior)의 의뢰 / 보고 대사 노드에 들어가면 자동으로 수락 / 보고 처리
-// - 보고 통화가 끝나고 RewardDelay초 뒤 이동속도 영구 보상 (BP_LCOPlayerCharacter의 PhotoQuestSpeedBonus) + 주인공 대사
+// - 보고 통화가 끝나고 RewardDelay초 뒤 이동속도 영구 보상 + 주인공 대사
+// - 조절값(보상 속도, 대기 시간, 진행도 자막 시간): 프로젝트 세팅 → Game → LCO Photo Quest
 // - 콘솔: LCO.PhotoQuest.Accept / LCO.PhotoQuest.Status / LCO.PhotoQuest.Reset
 // 설정: Config/DefaultGame.ini [/Script/LastCheckOut.LCOPhotoQuestSubsystem] (비우면 아래 기본값)
 UCLASS(Config = Game)
@@ -144,10 +145,6 @@ public:
 
 	UPROPERTY(Config)
 	FName RewardDialogueNode;
-
-	// 보고 통화가 끝나고 보상 대사까지 기다리는 시간(초)
-	UPROPERTY(Config)
-	float RewardDelay = 2.f;
 
 private:
 	UFUNCTION()

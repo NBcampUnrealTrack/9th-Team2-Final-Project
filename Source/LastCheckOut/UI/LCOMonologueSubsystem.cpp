@@ -90,6 +90,12 @@ bool ULCOMonologueSubsystem::ShowMonologueImmediate(const UObject* WorldContextO
 	return Subsystem ? Subsystem->ShowImmediate(Text, Duration) : false;
 }
 
+bool ULCOMonologueSubsystem::IsMonologueBusy(const UObject* WorldContextObject)
+{
+	const ULCOMonologueSubsystem* Subsystem = Get(WorldContextObject);
+	return Subsystem && Subsystem->MonologueWidget && Subsystem->MonologueWidget->IsBusy();
+}
+
 void ULCOMonologueSubsystem::ClearMonologues(const UObject* WorldContextObject)
 {
 	if (ULCOMonologueSubsystem* Subsystem = Get(WorldContextObject))

@@ -20,10 +20,9 @@ ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
     PrimaryComponentTick.bCanEverTick = false;
 
     // 촬영 실패 독백 기본값 (BP에서 바꿀 수 있음)
+    // 대상 없음 / 이미 찍음은 카메라 UI(LCOCameraUIWidget)가 이미 띄우므로 넣지 않음
     FailMonologueKeys.Add(ELCOCameraCaptureResult::TooClose, TEXT("PHOTO_FAIL_TOO_CLOSE"));
     FailMonologueKeys.Add(ELCOCameraCaptureResult::TooFar, TEXT("PHOTO_FAIL_TOO_FAR"));
-    FailMonologueKeys.Add(ELCOCameraCaptureResult::NoTarget, TEXT("PHOTO_FAIL_NOT_SPOT"));
-    FailMonologueKeys.Add(ELCOCameraCaptureResult::AlreadyCaptured, TEXT("PHOTO_FAIL_ALREADY"));
     FailMonologueKeys.Add(ELCOCameraCaptureResult::QuestOrderLocked, TEXT("PHOTO_FAIL_OUTDOOR_FIRST"));
 }
 
@@ -180,16 +179,6 @@ ELCOCameraCaptureResult ULCOCameraCaptureComponent::CheckBeforeCapture(
 
 void ULCOCameraCaptureComponent::ShowFailMonologue(ELCOCameraCaptureResult Result) const
 {
-    // 대상 없음은 서브퀘스트 진행 중에만 ("여기는 찍을 필요 없겠다.")
-    if (Result == ELCOCameraCaptureResult::NoTarget)
-    {
-        const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
-        if (!PhotoQuest || !PhotoQuest->IsInProgress())
-        {
-            return;
-        }
-    }
-
     if (const FName* Key = FailMonologueKeys.Find(Result))
     {
         ULCOMonologueSubsystem::ShowMonologueByKey(this, *Key);
@@ -352,6 +341,45 @@ ULCOCameraCaptureComponent::ProcessCapture(
 
     // 6. 촬영 성공
     return ELCOCameraCaptureResult::Success;
+}
+
+bool ULCOCameraCaptureComponent::CaptureEntryDirect(FName EntryID)
+{
+    UWorld* World = GetWorld();
+    UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+    ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+
+    const FLCONotebookEntry* NotebookRow = NotebookTable
+        ? NotebookTable->FindRow<FLCONotebookEntry>(EntryID, TEXT("CaptureEntryDirect"))
+        : nullptr;
+
+    if (!NotebookSubsystem || !NotebookRow || NotebookSubsystem->HasEntry(EntryID)
+        || !NotebookSubsystem->AddEntryFromTable(NotebookTable, EntryID))
+    {
+        // Log Test
+        UE_LOG(LogTemp, Warning, TEXT("[Camera] CaptureEntryDirect failed: %s"), *EntryID.ToString());
+        return false;
+    }
+
+    FText PhotoTitle = NotebookRow->Title;
+    FText PhotoDescription = NotebookRow->Description;
+    if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
+    {
+        PhotoTitle = Localization->GetNotebookEntryTitle(EntryID, PhotoTitle);
+        PhotoDescription = Localization->GetNotebookEntryDescription(EntryID, PhotoDescription);
+    }
+
+    OnPhotoCaptured.Broadcast(EntryID, NotebookRow->Image, PhotoTitle, PhotoDescription);
+
+    if (ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
+    {
+        PhotoQuest->HandleSpotCaptured(EntryID);
+    }
+
+    // Log Test
+    UE_LOG(LogTemp, Log, TEXT("[Camera] CaptureEntryDirect %s"), *EntryID.ToString());
+    return true;
 }
 
 bool ULCOCameraCaptureComponent::IsAimingAtCapturedTarget() const

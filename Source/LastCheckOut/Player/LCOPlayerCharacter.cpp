@@ -230,6 +230,43 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFirstPersonArms();
 	// 카메라 위치가 다 정해진 뒤에 손에 든 카메라 쪽으로 옮기는 연출을 덧붙임
 	UpdateViewfinderZoomIn(DeltaSeconds);
+	UpdateEyeBlink(DeltaSeconds);
+}
+
+void ALCOPlayerCharacter::UpdateEyeBlink(float DeltaSeconds)
+{
+	// 메타휴먼 같은 외형 얼굴이 있을 때만
+	if (!HasAppearanceMesh())
+	{
+		EyeBlinkAlpha = 0.f;
+		return;
+	}
+
+	// 깜빡이는 중이 아니면 다음 깜빡임까지 카운트다운
+	if (EyeBlinkElapsed < 0.f)
+	{
+		EyeBlinkCountdown -= DeltaSeconds;
+		if (EyeBlinkCountdown > 0.f)
+		{
+			EyeBlinkAlpha = 0.f;
+			return;
+		}
+
+		EyeBlinkElapsed = 0.f;
+		EyeBlinkCountdown = FMath::FRandRange(EyeBlinkIntervalMin, FMath::Max(EyeBlinkIntervalMin, EyeBlinkIntervalMax));
+	}
+
+	// 0 → 1 (감기) → 0 (뜨기), 전체 EyeBlinkDuration
+	EyeBlinkElapsed += DeltaSeconds;
+	const float Progress = EyeBlinkElapsed / FMath::Max(EyeBlinkDuration, 0.05f);
+	if (Progress >= 1.f)
+	{
+		EyeBlinkElapsed = -1.f;
+		EyeBlinkAlpha = 0.f;
+		return;
+	}
+
+	EyeBlinkAlpha = Progress < 0.5f ? Progress * 2.f : (1.f - Progress) * 2.f;
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

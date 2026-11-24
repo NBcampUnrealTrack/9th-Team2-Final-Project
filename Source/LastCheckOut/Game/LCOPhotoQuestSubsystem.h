@@ -23,7 +23,7 @@ enum class ELCOPhotoSpotState : uint8
 // - 야외 스팟을 다 찍기 전에는 본관 스팟 촬영을 막음
 // - 스팟 ID는 수첩 DataTable(DT_NotebookData) 행 이름과 같아야 함
 // - 선배 통화(WorkSenior)의 의뢰 / 보고 대사 노드에 들어가면 자동으로 수락 / 보고 처리
-// - 보고 완료 시 이동속도 영구 보상 (BP_LCOPlayerCharacter의 PhotoQuestSpeedBonus) + 독백
+// - 보고 통화가 끝나고 RewardDelay초 뒤 이동속도 영구 보상 (BP_LCOPlayerCharacter의 PhotoQuestSpeedBonus) + 주인공 대사
 // - 콘솔: LCO.PhotoQuest.Accept / LCO.PhotoQuest.Status / LCO.PhotoQuest.Reset
 // 설정: Config/DefaultGame.ini [/Script/LastCheckOut.LCOPhotoQuestSubsystem] (비우면 아래 기본값)
 UCLASS(Config = Game)
@@ -85,6 +85,10 @@ public:
 	// 카메라가 퀘스트 스팟 촬영에 성공하면 호출 (진행도 자막 / 이벤트)
 	void HandleSpotCaptured(FName SpotID);
 
+	// 청년 사진 자동 촬영 (두 번째 만남 연출 끝). 플레이어 카메라로 수첩 등록 → 본관 7/6
+	UFUNCTION(BlueprintCallable, Category = "LCO|PhotoQuest")
+	bool CaptureYouthPhoto();
+
 	// 본관 첫 촬영 성공 (청년 첫 만남 연출용)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|PhotoQuest")
 	FOnLCOPhotoQuestEvent OnFirstMainSpotCaptured;
@@ -134,6 +138,17 @@ public:
 	UPROPERTY(Config)
 	FName ReportNodeID;
 
+	// 보상 대사 (DialogueFlow_<ID>.csv) / 시작 노드
+	UPROPERTY(Config)
+	FName RewardDialogueID;
+
+	UPROPERTY(Config)
+	FName RewardDialogueNode;
+
+	// 보고 통화가 끝나고 보상 대사까지 기다리는 시간(초)
+	UPROPERTY(Config)
+	float RewardDelay = 2.f;
+
 private:
 	UFUNCTION()
 	void HandleDialogueNodeEntered(FName DialogueID, FName NodeID);
@@ -151,6 +166,9 @@ private:
 	void UpdateReadyToReport();
 
 	void GiveReward();
+
+	// 보고 통화가 끝나고 보상 대사가 뜰 때까지 F 상호작용 금지 (전화기를 다시 누르지 않게)
+	void SetPlayerInteractionBlocked(bool bBlocked) const;
 
 	UGameInstance* GetGameInstanceSafe() const;
 

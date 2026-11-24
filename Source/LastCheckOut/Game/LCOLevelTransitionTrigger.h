@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Save/LCOSaveableActor.h"
+#include "Game/LCOScareTypes.h"
 #include "LCOLevelTransitionTrigger.generated.h"
 
 class UBoxComponent;
@@ -10,6 +11,7 @@ class UBoxComponent;
 // 맵 이동 트리거: 플레이어가 볼륨에 닿으면 LCOGameMode::TravelToLevel로 다음 맵으로 이동
 // - 맵에 배치 후 디테일 패널에서 TargetLevel(목적지 맵), TargetPlayerStartTag(도착 위치) 지정
 // - bTriggerEnabled를 끄면 닿아도 이동하지 않음 (스토리 진행 전 잠금 등)
+// - bBlockTravel을 켜면 BlockCondition을 만족하는 동안 이동 대신 독백 (예: 1막 동안 별관 입구)
 UCLASS()
 class LASTCHECKOUT_API ALCOLevelTransitionTrigger : public AActor, public ILCOSaveableActor
 {
@@ -59,6 +61,18 @@ protected:
 	// 꺼져 있으면 닿아도 이동하지 않음
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bTriggerEnabled = true;
+
+	// 켜면 BlockCondition을 만족하는 동안 이동하지 않고 독백만 표시 (나갔다 다시 들어오면 다시 표시)
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block")
+	bool bBlockTravel = false;
+
+	// 이동을 막는 조건 (예: Required Chapter ID = 1막). 비워 두면 항상 막음
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
+	FLCOScareCondition BlockCondition;
+
+	// 막혔을 때 독백 (UI.csv 키)
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
+	FName BlockedMonologueKey = TEXT("TRAVEL_BLOCKED_NOTHING_TO_DO");
 
 	// 플레이어 감지 볼륨
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Travel")

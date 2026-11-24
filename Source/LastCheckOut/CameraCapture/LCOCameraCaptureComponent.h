@@ -27,6 +27,9 @@ enum class ELCOCameraCaptureResult : uint8
 	AlreadyCaptured UMETA(DisplayName = "이미 촬영한 대상"),
 	InvalidData     UMETA(DisplayName = "촬영 데이터 오류"),
 	SystemError     UMETA(DisplayName = "시스템 오류"),
+	TooClose		UMETA(DisplayName = "너무 가까움"),
+	TooFar			UMETA(DisplayName = "너무 멂"),
+	QuestOrderLocked UMETA(DisplayName = "서브퀘스트 순서 (야외 먼저)"),
 
 };
 
@@ -49,6 +52,10 @@ public:
 	// 촬영 버튼 입력 시 호출
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	bool Capture();
+
+	// 조준 / 거리 판정 없이 바로 사진 등록 (연출용 자동 촬영. 예: 시골 청년 사진)
+	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
+	bool CaptureEntryDirect(FName EntryID);
 
 	// 현재 조준 중인 촬영 대상 탐색
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
@@ -75,6 +82,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera",
 		meta=(ClampMin="100.0"))
 	float CaptureDistance = 500.0f;
+
+	// 조준 탐색 거리 (지점별 MaxCaptureDistance가 이보다 길면 이 값까지만)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera",
+		meta=(ClampMin="100.0"))
+	float MaxTraceDistance = 3000.0f;
+
+	// 촬영 실패 이유별 독백 (UI.csv 키). 카메라 UI가 띄우는 실패(대상 없음 / 이미 찍음 / 대기)는 넣지 않기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera")
+	TMap<ELCOCameraCaptureResult, FName> FailMonologueKeys;
 	
 	// 촬영한 사진을 등록할 수첩 DataTable
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera")
@@ -86,11 +102,27 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera",
 		meta=(ClampMin="0.0"))
 	float CaptureCooldown = 5.0f;
+
+	// 촬영 실패 후 다음 시도까지 대기 시간 (실패할 때마다 긴 대기가 걸리지 않게)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera",
+		meta=(ClampMin="0.0"))
+	float FailCaptureCooldown = 0.5f;
 	
 	// 다음 촬영이 가능한 월드 시간
 	float NextCaptureAllowedTime = 0.0f;
 
 protected:
+
+	// 조준 중인 촬영 지점과 거리 (MaxTraceDistance까지 탐색, 거리 판정 없음)
+	ULCOCameraCapturePointComponent* TraceCaptureTarget(float& OutDistance) const;
+
+	// 지점의 최대 촬영 거리 (지정 안 했으면 CaptureDistance)
+	float GetMaxDistanceFor(const ULCOCameraCapturePointComponent* CapturePoint) const;
+
+	// 셔터를 누르기 전 판정: 서브퀘스트 조건, 이미 찍음, 거리. 통과하면 Success
+	ELCOCameraCaptureResult CheckBeforeCapture(ULCOCameraCapturePointComponent* CapturePoint, float Distance) const;
+
+	void ShowFailMonologue(ELCOCameraCaptureResult Result) const;
 
 	ELCOCameraCaptureResult ProcessCapture(
 		ULCOCameraCapturePointComponent* CapturePoint

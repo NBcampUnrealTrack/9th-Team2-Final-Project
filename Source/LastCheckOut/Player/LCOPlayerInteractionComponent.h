@@ -28,6 +28,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
     	void RefreshFocus();
 
+	// 연출 중 상호작용 금지 (이유별로 켜고 끔, 하나라도 켜져 있으면 금지). 금지 중에는 외곽선 / 문구도 안 뜸
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	void SetInteractionBlocked(FName Reason, bool bBlocked);
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	bool IsInteractionBlocked() const { return BlockReasons.Num() > 0; }
+
 	// 현재 바라보는 대상 (없으면 nullptr)
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	ULCOInteractComponent* GetFocusedComponent() const { return FocusedComponent; }
@@ -48,4 +55,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOInteractComponent> FocusedComponent;
+
+	TSet<FName> BlockReasons;
 };

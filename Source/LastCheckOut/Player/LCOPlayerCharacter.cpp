@@ -14,7 +14,7 @@
 #include "EnhancedInputComponent.h"
 #include "Interaction/LCOHidingComponent.h"
 #include "InputActionValue.h"
-#include "Player/LCOSenseVolume.h"
+#include "Player/LCOSenseComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -38,20 +38,6 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 {
 	// 달리기 상태, 시야각 갱신용
 	PrimaryActorTick.bCanEverTick = true;
-
-	// 감각 발동 사운드 기본값 (BP Class Defaults에서 덮어쓸 수 있음)
-	static ConstructorHelpers::FObjectFinder<USoundBase> SenseActivateSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Activate.SFX_Sense_Activate"));
-	if (SenseActivateSoundFinder.Succeeded())
-	{
-		SenseActivateSound = SenseActivateSoundFinder.Object;
-	}
-
-	// 감각 거부 사운드 기본값 (횟수 0 / 스태미나 부족)
-	static ConstructorHelpers::FObjectFinder<USoundBase> SenseDeniedSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Denied.SFX_Sense_Denied"));
-	if (SenseDeniedSoundFinder.Succeeded())
-	{
-		SenseDeniedSound = SenseDeniedSoundFinder.Object;
-	}
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 	// 스프링암: 3인칭일 때 거리 확보, 1인칭일 때는 길이 0
@@ -94,6 +80,7 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 	InteractionComponent = CreateDefaultSubobject<ULCOPlayerInteractionComponent>(TEXT("PlayerInteraction"));
 	StaminaComponent = CreateDefaultSubobject<ULCOStaminaComponent>(TEXT("Stamina"));
+	SenseComponent = CreateDefaultSubobject<ULCOSenseComponent>(TEXT("Sense"));
 	SuspicionComponent = CreateDefaultSubobject<USuspicionComponent>(TEXT("SuspicionComponent"));
 	QuickSlotComponent = CreateDefaultSubobject<ULCOQuickSlotComponent>(TEXT("QuickSlot"));
 	HidingComponent = CreateDefaultSubobject<ULCOHidingComponent>(TEXT("Hiding"));
@@ -196,7 +183,7 @@ void ALCOPlayerCharacter::BeginPlay()
 	SetupAppearanceMeshes();
 	SetViewMode(DefaultViewMode);
 	
-	CurrentSenseCharges = MaxSenseCharges;
+	// 감각 사용 횟수 초기화는 SenseComponent::BeginPlay에서
 
 	// 버프 포스트 프로세스 등록 (강도 0으로 시작)
 	MoveSpeedBuffPostProcessMID = CreateBuffPostProcess(MoveSpeedBuffPostProcessMaterial);
@@ -230,6 +217,43 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFirstPersonArms();
 	// 카메라 위치가 다 정해진 뒤에 손에 든 카메라 쪽으로 옮기는 연출을 덧붙임
 	UpdateViewfinderZoomIn(DeltaSeconds);
+	UpdateEyeBlink(DeltaSeconds);
+}
+
+void ALCOPlayerCharacter::UpdateEyeBlink(float DeltaSeconds)
+{
+	// 메타휴먼 같은 외형 얼굴이 있을 때만
+	if (!HasAppearanceMesh())
+	{
+		EyeBlinkAlpha = 0.f;
+		return;
+	}
+
+	// 깜빡이는 중이 아니면 다음 깜빡임까지 카운트다운
+	if (EyeBlinkElapsed < 0.f)
+	{
+		EyeBlinkCountdown -= DeltaSeconds;
+		if (EyeBlinkCountdown > 0.f)
+		{
+			EyeBlinkAlpha = 0.f;
+			return;
+		}
+
+		EyeBlinkElapsed = 0.f;
+		EyeBlinkCountdown = FMath::FRandRange(EyeBlinkIntervalMin, FMath::Max(EyeBlinkIntervalMin, EyeBlinkIntervalMax));
+	}
+
+	// 0 → 1 (감기) → 0 (뜨기), 전체 EyeBlinkDuration
+	EyeBlinkElapsed += DeltaSeconds;
+	const float Progress = EyeBlinkElapsed / FMath::Max(EyeBlinkDuration, 0.05f);
+	if (Progress >= 1.f)
+	{
+		EyeBlinkElapsed = -1.f;
+		EyeBlinkAlpha = 0.f;
+		return;
+	}
+
+	EyeBlinkAlpha = Progress < 0.5f ? Progress * 2.f : (1.f - Progress) * 2.f;
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -1236,144 +1260,53 @@ void ALCOPlayerCharacter::UpdateAppearanceVisibility(bool bFirstPerson)
 
 void ALCOPlayerCharacter::SetSenseCharges(int32 NewCharges)
 {
-	const int32 Clamped = FMath::Clamp(NewCharges, 0, MaxSenseCharges);
-	if (Clamped == CurrentSenseCharges)
+	if (SenseComponent)
 	{
-		return;
+		SenseComponent->SetSenseCharges(NewCharges);
 	}
-
-	CurrentSenseCharges = Clamped;
-	OnSenseChargesChanged.Broadcast(CurrentSenseCharges, MaxSenseCharges);
 }
 
 void ALCOPlayerCharacter::RestoreSenseCharges(int32 Amount)
 {
-	if (Amount <= 0)
+	if (SenseComponent)
 	{
-		return;
+		SenseComponent->RestoreSenseCharges(Amount);
 	}
-
-	SetSenseCharges(CurrentSenseCharges + Amount);
 }
 
 bool ALCOPlayerCharacter::CanUseSense() const
 {
-	// 최대 스태미나 버프와 관계없이 기본 최대치 기준
-	return CurrentSenseCharges >= 1 && StaminaComponent->GetCurrentStamina() >= GetBaseMaxStamina();
+	return SenseComponent && SenseComponent->CanUseSense();
 }
 
 bool ALCOPlayerCharacter::IsSenseHolding() const
 {
-	return GetWorldTimerManager().IsTimerActive(SenseHoldTimer);
+	return SenseComponent && SenseComponent->IsSenseHolding();
 }
 
 float ALCOPlayerCharacter::GetSenseHoldProgress() const
 {
-	if (!IsSenseHolding())
-	{
-		return 0.f;
-	}
-
-	return FMath::Clamp(GetWorldTimerManager().GetTimerElapsed(SenseHoldTimer) / SenseHoldTime, 0.f, 1.f);
+	return SenseComponent ? SenseComponent->GetSenseHoldProgress() : 0.f;
 }
 
 void ALCOPlayerCharacter::SensePressed()
 {
 	// 메뉴가 열려 있거나 숨어 있으면 막기
-	if (IsActionBlocked())
+	if (IsActionBlocked() || !SenseComponent)
 	{
 		return;
 	}
 
-	// 조건이 안 되면 홀드도 시작하지 않음 (자원 소모 / 결과 브로드캐스트 없음)
-	if (!CanUseSense())
-	{
-		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense unavailable (Charges %d, Stamina %d / Base %d)"),
-			CurrentSenseCharges, StaminaComponent->GetCurrentStamina(), GetBaseMaxStamina());
-		NotifySenseDenied();
-		return;
-	}
-
-	GetWorldTimerManager().SetTimer(SenseHoldTimer, this, &ALCOPlayerCharacter::ActivateSense, SenseHoldTime, false);
+	SenseComponent->BeginSenseHold();
 }
 
 void ALCOPlayerCharacter::SenseReleased()
 {
 	// 홀드 시간 전에 떼면 취소
-	if (IsSenseHolding())
+	if (SenseComponent)
 	{
-		GetWorldTimerManager().ClearTimer(SenseHoldTimer);
-		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense canceled"));
+		SenseComponent->CancelSenseHold();
 	}
-}
-
-void ALCOPlayerCharacter::ActivateSense()
-{
-	// 홀드하는 동안 상태가 바뀌었을 수 있으므로 다시 확인 (달리기로 스태미나 소모, 메뉴 열림 등)
-	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
-	if ((PC && PC->IsInUIMode()) || !CanUseSense())
-	{
-		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense blocked on activate"));
-		return;
-	}
-
-	SetSenseCharges(CurrentSenseCharges - 1);
-	StaminaComponent->ConsumeStamina(GetBaseMaxStamina());
-
-	if (SenseActivateSound)
-	{
-		UGameplayStatics::PlaySound2D(this, SenseActivateSound);
-	}
-
-	ALCOSenseVolume* Volume = FindSenseVolume();
-	const bool bSuccess = (Volume != nullptr);
-
-	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense %s (%s) Charges %d/%d"),
-		bSuccess ? TEXT("Success") : TEXT("Fail"), *GetNameSafe(Volume), CurrentSenseCharges, MaxSenseCharges);
-
-	if (Volume)
-	{
-		Volume->NotifySensed(this);
-	}
-
-	OnSenseUsed.Broadcast(bSuccess);
-}
-
-void ALCOPlayerCharacter::NotifySenseDenied()
-{
-	// CanUseSense가 false인 이유: 횟수 0 또는 스태미나 부족
-	const bool bNoCharges = CurrentSenseCharges < 1;
-
-	if (SenseDeniedSound)
-	{
-		const double Now = FPlatformTime::Seconds();
-		if (Now - LastSenseDeniedSoundTime >= SenseDeniedSoundInterval)
-		{
-			LastSenseDeniedSoundTime = Now;
-			UGameplayStatics::PlaySound2D(this, SenseDeniedSound);
-		}
-	}
-
-	// 스태미나 부족일 때만 독백 (기존 큐 / 반복 쿨다운 그대로 사용). 횟수 0은 HUD 강조로 대신함
-	if (!bNoCharges)
-	{
-		ULCOMonologueSubsystem::ShowMonologueByKey(this, SenseNotReadyMonologueKey);
-	}
-
-	OnSenseDenied.Broadcast(bNoCharges);
-}
-
-ALCOSenseVolume* ALCOPlayerCharacter::FindSenseVolume() const
-{
-	const FVector Location = GetActorLocation();
-	for (TActorIterator<ALCOSenseVolume> It(GetWorld()); It; ++It)
-	{
-		if (It->IsSenseEnabled() && It->IsLocationInside(Location))
-		{
-			return *It;
-		}
-	}
-	return nullptr;
 }
 
 // ---------- 숨기 ----------
@@ -1397,10 +1330,9 @@ void ALCOPlayerCharacter::HandleHidingChanged(bool bIsHiding, ALCOHidingSpot* Hi
 	SetSprinting(false);
 
 	// 감각 홀드 중이었으면 취소
-	if (IsSenseHolding())
+	if (SenseComponent)
 	{
-		GetWorldTimerManager().ClearTimer(SenseHoldTimer);
-		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Sense canceled (hiding)"));
+		SenseComponent->CancelSenseHold();
 	}
 }
 

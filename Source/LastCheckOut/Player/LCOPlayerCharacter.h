@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "CameraCapture/LCOCameraCaptureComponent.h"
+#include "Player/LCOSenseComponent.h"
 #include "LCOPlayerCharacter.generated.h"
 
 class USpringArmComponent;
@@ -18,7 +19,6 @@ class ULCOCameraOcclusionComponent;
 class ULCOHidingComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
-class ALCOSenseVolume;
 class UStaticMeshComponent;
 class UAnimMontage;
 class ALCOHidingSpot;
@@ -32,9 +32,6 @@ struct FInputActionValue;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOMoveStateChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSprintStateChanged, bool, bIsSprinting);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCrouchStateChanged, bool, bIsCrouching);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseUsed, bool, bSuccess);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOFlashlightToggled, bool, bIsOn);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOViewfinderChanged, bool, bInViewfinder);
 
@@ -106,6 +103,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Stamina")
 	ULCOStaminaComponent* GetStamina() const { return StaminaComponent; }
+
+	// 직감(감각) 능력 (사용 횟수 / 홀드 / 발동 / 이벤트는 컴포넌트가 담당)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sense")
+	TObjectPtr<ULCOSenseComponent> SenseComponent;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Sense")
+	ULCOSenseComponent* GetSenseComponent() const { return SenseComponent; }
 	
 	// ---------- 손전등 ----------
 
@@ -164,6 +168,12 @@ public:
 	// 웅크렸을 때 / 수납장 루팅 중에는 0 → 1인칭 메시가 3인칭 메시 자세를 그대로 따라감 (몸이 위로 늘어나지 않음)
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
 	float GetFirstPersonWarpAlpha() const { return 1.f - BodyFollowAlpha; }
+
+	// 눈 깜빡임 정도 0 ~ 1 (0 = 뜸, 1 = 감음). 몇 초마다 한 번씩 자동으로 깜빡임
+	// ABP_LCOPlayer에서 Modify Curve로 CTRL_expressions_eyeBlinkL / R 커브에 넣으면
+	// 메타휴먼 얼굴(ABP_Face)이 몸에서 커브까지 복사해 가서 실제로 눈을 감음
+	UFUNCTION(BlueprintPure, Category = "LCO|Appearance")
+	float GetEyeBlinkAlpha() const { return EyeBlinkAlpha; }
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Hiding")
 	ULCOHidingComponent* GetHiding() const { return HidingComponent; }
@@ -256,12 +266,13 @@ public:
 	int32 GetBaseMaxStamina() const;
 
 	// ---------- 감각(가칭) ----------
+	// 실제 처리는 SenseComponent. 아래 함수는 기존 호출 코드(인벤토리 / 세이브 / BP)가 그대로 동작하도록 남긴 전달용
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Sense")
-	int32 GetCurrentSenseCharges() const { return CurrentSenseCharges; }
+	int32 GetCurrentSenseCharges() const { return SenseComponent ? SenseComponent->GetCurrentSenseCharges() : 0; }
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Sense")
-	int32 GetMaxSenseCharges() const { return MaxSenseCharges; }
+	int32 GetMaxSenseCharges() const { return SenseComponent ? SenseComponent->GetMaxSenseCharges() : 0; }
 
 	// 사용 횟수 회복 (최대 횟수 초과 불가). 세이브 시 전체 회복은 GetMaxSenseCharges()를 넘기면 됨
 	UFUNCTION(BlueprintCallable, Category = "LCO|Sense")
@@ -301,17 +312,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Movement")
 	FOnLCOCrouchStateChanged OnCrouchStateChanged;
 	
-	// 감각 사용 횟수가 바뀔 때 (UI 갱신용)
-	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
-	FOnLCOSenseChargesChanged OnSenseChargesChanged;
-
-	// 감각을 사용했을 때 (true: 감각 볼륨 안에서 성공, false: 실패). 의심도 등 후속 처리는 구독해서 처리
-	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
-	FOnLCOSenseUsed OnSenseUsed;
-
-	// Tab을 눌렀지만 쓸 수 없을 때 (true: 횟수 0, false: 스태미나 부족). 메뉴/숨기 등으로 막힌 경우는 호출 안 됨
-	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
-	FOnLCOSenseDenied OnSenseDenied;
+	// 감각 이벤트(OnSenseChargesChanged / OnSenseUsed / OnSenseDenied)는 SenseComponent에 있음
 
 	// -------------------------------------------------------------------------------------------------------
 	
@@ -418,6 +419,8 @@ protected:
 	void FinishEnterViewfinder();
 	// 손에 든 카메라 쪽으로 시점이 다가가고 / 빠지는 연출 (Tick 마지막에 호출)
 	void UpdateViewfinderZoomIn(float DeltaSeconds);
+	// 눈 깜빡임 타이머 (외형 메시가 있을 때만)
+	void UpdateEyeBlink(float DeltaSeconds);
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
 	void SetInViewfinder(bool bNewInViewfinder);
 	// 대화를 시작한 NPC를 찾아서 시점 고정, 대화가 끝나면 해제
@@ -443,18 +446,9 @@ protected:
 	UMaterialInstanceDynamic* CreateBuffPostProcess(UMaterialInterface* Material);
 	void ApplyBuffPostProcess(UMaterialInstanceDynamic* MID, float Intensity);
 
-	// 감각 입력 (Tab 홀드). 누르면 홀드 시작, SenseHoldTime 전에 떼면 취소
+	// 감각 입력 (Tab 홀드). 누르면 SenseComponent 홀드 시작, 홀드 시간 전에 떼면 취소
 	void SensePressed();
 	void SenseReleased();
-
-	// 홀드 완료 시 호출. 조건 재확인 후 자원 소모 + 성공 판정
-	void ActivateSense();
-
-	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
-	void NotifySenseDenied();
-
-	// 현재 위치가 들어 있는 감각 볼륨 (없으면 nullptr)
-	ALCOSenseVolume* FindSenseVolume() const;
 	
 	// ---------- 컴포넌트 ----------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
@@ -528,6 +522,17 @@ protected:
 	// 메타휴먼 원본 BP의 LODSync가 없어서 자동으로 두면 조금만 멀어져도 머리카락이 사라짐
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
 	int32 AppearanceGroomForcedLOD = 0;
+
+	// 눈 깜빡임 간격 (초, 이 사이에서 랜덤)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
+	float EyeBlinkIntervalMin = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
+	float EyeBlinkIntervalMax = 6.f;
+
+	// 한 번 깜빡이는 데 걸리는 시간 (감았다 뜨는 전체, 초)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.05"))
+	float EyeBlinkDuration = 0.18f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UStaticMeshComponent> HeldCameraMesh;
@@ -910,30 +915,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
 	bool bToggleCrouch = true;
 	
-	// ---------- 감각 설정 ----------
-	// 최대 사용 횟수
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0"))
-	int32 MaxSenseCharges = 3;
-
-	// 이 시간(초) 동안 누르고 있어야 발동
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1"))
-	float SenseHoldTime = 1.f;
-
-	// 감각이 실제로 발동될 때 사운드 (비어 있으면 재생 안 함)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
-	TObjectPtr<USoundBase> SenseActivateSound;
-
-	// 쓸 수 없을 때 사운드 (비어 있으면 재생 안 함)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
-	TObjectPtr<USoundBase> SenseDeniedSound;
-
-	// 거부 사운드 최소 재생 간격(초). 연타 시 겹침 방지
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.0"))
-	float SenseDeniedSoundInterval = 0.5f;
-
-	// 스태미나가 다 안 찼을 때 독백 키 (UI.csv). 횟수 0일 때는 독백 없이 HUD 강조만
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Monologue")
-	FName SenseNotReadyMonologueKey = TEXT("MONOLOGUE_SENSE_NOT_READY");
+	// 감각 설정(최대 횟수 / 홀드 시간 / 사운드 / 독백)은 SenseComponent의 Details에서
 
 private:
 	ELCOViewMode ViewMode = ELCOViewMode::FirstPerson;
@@ -962,6 +944,10 @@ private:
 	bool bEnteringViewfinder = false;
 	// 손에 든 카메라 쪽으로 다가간 정도 0 ~ 1 (1이면 카메라에 눈을 댄 위치)
 	float ViewfinderZoomInAlpha = 0.f;
+	// 눈 깜빡임 상태 (현재 값 / 다음 깜빡임까지 남은 시간 / 깜빡이는 중 경과 시간, 음수면 깜빡이는 중 아님)
+	float EyeBlinkAlpha = 0.f;
+	float EyeBlinkCountdown = 3.f;
+	float EyeBlinkElapsed = -1.f;
 	FTimerHandle ViewfinderTimerHandle;
 
 	// 카메라를 들기 전 시점 (내리면 이 시점으로 복귀)
@@ -1004,12 +990,6 @@ private:
 	FTimerHandle MoveSpeedBuffTimer;
 	FTimerHandle MaxStaminaBuffTimer;
 	
-	FTimerHandle SenseHoldTimer;
-
-	int32 CurrentSenseCharges = 0;
-
-	// 마지막 거부 사운드 재생 시각 (FPlatformTime::Seconds)
-	double LastSenseDeniedSoundTime = -1.0e9;
 
 	// 버프 화면 효과 진행도 (0 ~ 1)
 	float MoveSpeedBuffAlpha = 0.f;

@@ -325,6 +325,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
 	float GetPermanentMoveSpeedMultiplier() const { return PermanentMoveSpeedMultiplier; }
 
+	// 1막 서브퀘스트 "보고서용 현장 사진" 보상: 영구 이동속도 증가율 (0.05 = 5%)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Buff", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PhotoQuestSpeedBonus = 0.05f;
+
 protected:
 	virtual void BeginPlay() override;
 	// 에디터 뷰포트에서도 외형 메시가 원래 메시를 따라가게 (원래 메시와 겹쳐 보이지 않게)

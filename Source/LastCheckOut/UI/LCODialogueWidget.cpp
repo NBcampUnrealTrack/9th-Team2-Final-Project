@@ -125,7 +125,7 @@ namespace
 ULCODialogueWidget::ULCODialogueWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	ChoiceWidgetClass = TSoftClassPtr<ULCODialogueChoiceWidget>(FSoftObjectPath(TEXT("/Game/HJ/UI_Test/Widget_Test/WBP_DialogueChoice.WBP_DialogueChoice_C")));
+	ChoiceWidgetClass = TSoftClassPtr<ULCODialogueChoiceWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_DialogueChoice.WBP_DialogueChoice_C")));
 	FallbackSpeakerName = NSLOCTEXT("LCODialogue", "FallbackSpeakerName", "NPC");
 	WorkSeniorVoiceSettingsBySpeakerID.Add(WorkSeniorDialogueID, FLCODialogueVoiceSettings());
 	WorkSeniorVoiceSettingsBySpeakerID.Add(ProtagonistSpeakerID, FLCODialogueVoiceSettings());
@@ -1737,6 +1737,9 @@ bool ULCODialogueWidget::IsSingleConditionMet(FName Condition) const
 	if (const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
 	{
 		if (Story->IsCurrentObjective(Condition)) return true;
+
+		// 선배 통화: 상태 플래그도 조건으로 사용 (예: PhotoQuest_ReadyToReport)
+		if (ActiveDialogueID == FName(TEXT("WorkSenior")) && Story->HasStateFlag(Condition)) return true;
 	}
 
 	if (UsesActOneNotebookConditions())

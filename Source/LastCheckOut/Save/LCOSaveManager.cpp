@@ -289,10 +289,8 @@ bool ULCOSaveManager::ApplyLoadedData()
 	{
 		NotebookSubsystem->ClearAll();
 
-		for (const FLCONotebookEntry& Entry : LoadedSaveGame->NotebookEntries)
-		{
-			NotebookSubsystem->AddEntry(Entry);
-		}
+		// 항목마다 AddEntry를 부르면 "새 기록" 이벤트가 항목 수만큼 나가므로 한 번에 복원
+		NotebookSubsystem->RestoreEntries(LoadedSaveGame->NotebookEntries);
 
 		// 받은 대화 이벤트 (ClearAll에서 비워졌으므로 여기서 복원)
 		NotebookSubsystem->RestoreReceivedDialogueEvents(LoadedSaveGame->ReceivedDialogueEvents);

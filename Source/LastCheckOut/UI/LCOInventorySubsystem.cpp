@@ -11,7 +11,7 @@
 
 ULCOInventorySubsystem::ULCOInventorySubsystem()
 {
-	InventoryWidgetClass = TSoftClassPtr<ULCOInventoryWidget>(FSoftObjectPath(TEXT("/Game/HJ/UI_Test/Widget_Test/WBP_Inventory.WBP_Inventory_C")));
+	InventoryWidgetClass = TSoftClassPtr<ULCOInventoryWidget>(FSoftObjectPath(TEXT("/Game/UI/Inventory/WBP_Inventory.WBP_Inventory_C")));
 }
 
 void ULCOInventorySubsystem::Initialize(FSubsystemCollectionBase& Collection)

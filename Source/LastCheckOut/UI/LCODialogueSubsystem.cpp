@@ -20,7 +20,7 @@
 
 ULCODialogueSubsystem::ULCODialogueSubsystem()
 {
-	DialogueWidgetClass = TSoftClassPtr<ULCODialogueWidget>(FSoftObjectPath(TEXT("/Game/HJ/UI_Test/Widget_Test/WBP_Dialogue.WBP_Dialogue_C")));
+	DialogueWidgetClass = TSoftClassPtr<ULCODialogueWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_Dialogue.WBP_Dialogue_C")));
 }
 
 void ULCODialogueSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -187,6 +187,11 @@ void ULCODialogueSubsystem::HandleDialogueClosed(ALCONPCBase* NPC, FName Dialogu
 
 	// The replacement has its own identity and is never an original NPC completion.
 	if (!bConfiscationOnly) OnDialogueFinished.Broadcast(DialogueID, bCompletedNormally);
+}
+
+bool ULCODialogueSubsystem::IsDialogueActive() const
+{
+	return DialogueWidget && DialogueWidget->IsDialogueActive();
 }
 
 void ULCODialogueSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)

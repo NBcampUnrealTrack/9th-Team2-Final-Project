@@ -11,17 +11,36 @@
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Game/LCOPhotoQuestSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
 
 
 ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
 {
     PrimaryComponentTick.bCanEverTick = false;
+
+    // 촬영 실패 독백 기본값 (BP에서 바꿀 수 있음)
+    FailMonologueKeys.Add(ELCOCameraCaptureResult::TooClose, TEXT("PHOTO_FAIL_TOO_CLOSE"));
+    FailMonologueKeys.Add(ELCOCameraCaptureResult::TooFar, TEXT("PHOTO_FAIL_TOO_FAR"));
+    FailMonologueKeys.Add(ELCOCameraCaptureResult::NoTarget, TEXT("PHOTO_FAIL_NOT_SPOT"));
+    FailMonologueKeys.Add(ELCOCameraCaptureResult::AlreadyCaptured, TEXT("PHOTO_FAIL_ALREADY"));
+    FailMonologueKeys.Add(ELCOCameraCaptureResult::QuestOrderLocked, TEXT("PHOTO_FAIL_OUTDOOR_FIRST"));
 }
 
-// 플레이어가 바라보는 방향에서 촬영 가능한 대상을 찾는다.
+// 플레이어가 바라보는 방향에서 촬영 가능한 대상을 찾는다. (기존 동작: 지점별 최대 거리 안에 있을 때만)
 ULCOCameraCapturePointComponent*
 ULCOCameraCaptureComponent::FindCaptureTarget() const
 {
+    float Distance = 0.0f;
+    ULCOCameraCapturePointComponent* CapturePoint = TraceCaptureTarget(Distance);
+    return (CapturePoint && Distance <= GetMaxDistanceFor(CapturePoint)) ? CapturePoint : nullptr;
+}
+
+ULCOCameraCapturePointComponent*
+ULCOCameraCaptureComponent::TraceCaptureTarget(float& OutDistance) const
+{
+    OutDistance = 0.0f;
+
     // 컴포넌트를 소유한 액터를 가져온다.
     // 일반적으로 플레이어 캐릭터가 소유자다.
     AActor* Owner = GetOwner();
@@ -60,7 +79,7 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
 
     PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
 
-    // 카메라와 캐릭터 사이의 거리를 계산한다.
+    // 카메라와 캐릭터 사이의 거리를 계산한다. (3인칭이면 카메라가 캐릭터 뒤에 있음)
     const float CameraToPawn =
         FVector::Dist(
             ViewLocation,
@@ -70,10 +89,10 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
     // 현재 화면의 카메라 위치에서 탐색을 시작한다.
     const FVector Start = ViewLocation;
 
-    // 화면이 바라보는 방향으로 탐색한다.
+    // 지점별 촬영 거리가 기본값보다 길 수 있으므로 MaxTraceDistance까지 탐색한다.
     const FVector End =
         Start + ViewRotation.Vector()
-            * (CameraToPawn + CaptureDistance);
+            * (CameraToPawn + FMath::Max(CaptureDistance, MaxTraceDistance));
 
     // 충돌한 대상의 정보가 저장될 변수다.
     FHitResult HitResult;
@@ -83,7 +102,6 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
     QueryParams.AddIgnoredActor(Owner);
 
     // 카메라 정면 방향으로 Visibility 채널 Line Trace를 실행한다.
-    // 첫 번째로 감지된 충돌 대상의 정보를 HitResult에 저장한다.
     const bool bHit = World->LineTraceSingleByChannel(
         HitResult,
         Start,
@@ -98,154 +116,219 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
         return nullptr;
     }
 
+    // 캐릭터 기준 거리 (카메라가 캐릭터 뒤에 있는 만큼은 빼고 계산)
+    OutDistance = FMath::Max(0.0f, HitResult.Distance - CameraToPawn);
+
     // 충돌한 액터에 촬영 대상 컴포넌트가 있는지 확인한다.
-    // 해당 컴포넌트가 없으면 일반 물체이므로 촬영할 수 없다.
     return HitResult.GetActor()
         ->FindComponentByClass<ULCOCameraCapturePointComponent>();
 }
 
-ELCOCameraCaptureResult
-ULCOCameraCaptureComponent::ProcessCapture(
-    ULCOCameraCapturePointComponent* CapturePoint)
+float ULCOCameraCaptureComponent::GetMaxDistanceFor(const ULCOCameraCapturePointComponent* CapturePoint) const
 {
+    return (CapturePoint && CapturePoint->MaxCaptureDistance > 0.0f) ? CapturePoint->MaxCaptureDistance : CaptureDistance;
+}
+
+ELCOCameraCaptureResult ULCOCameraCaptureComponent::CheckBeforeCapture(
+    ULCOCameraCapturePointComponent* CapturePoint, float Distance) const
+{
+    if (!CapturePoint)
+    {
+        return ELCOCameraCaptureResult::NoTarget;
+    }
+
+    // 서브퀘스트 스팟: 수락 전에는 없는 것처럼, 야외를 다 찍기 전에는 본관 스팟 막기
+    const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
+    const ELCOPhotoSpotState SpotState =
+        PhotoQuest ? PhotoQuest->GetSpotState(CapturePoint->CaptureID) : ELCOPhotoSpotState::NotQuestSpot;
+    const bool bQuestSpot = SpotState != ELCOPhotoSpotState::NotQuestSpot;
+
+    if (SpotState == ELCOPhotoSpotState::NotAccepted || SpotState == ELCOPhotoSpotState::Finished)
+    {
+        return ELCOCameraCaptureResult::NoTarget;
+    }
+
+    // 이미 찍은 곳 (거리와 상관없이 먼저 알려줌)
+    const UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+    const ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+    if (CapturePoint->bHasBeenCaptured ||
+        (NotebookSubsystem && NotebookSubsystem->HasEntry(CapturePoint->CaptureID)))
+    {
+        return Distance <= GetMaxDistanceFor(CapturePoint) || bQuestSpot
+            ? ELCOCameraCaptureResult::AlreadyCaptured
+            : ELCOCameraCaptureResult::NoTarget;
+    }
+
+    if (SpotState == ELCOPhotoSpotState::OutdoorFirst)
+    {
+        return ELCOCameraCaptureResult::QuestOrderLocked;
+    }
+
+    // 거리 판정. 일반 단서는 범위 밖이면 대상 없음 (안 찍은 단서 위치를 알려주지 않기 위해)
+    if (Distance > GetMaxDistanceFor(CapturePoint))
+    {
+        return bQuestSpot ? ELCOCameraCaptureResult::TooFar : ELCOCameraCaptureResult::NoTarget;
+    }
+    if (CapturePoint->MinCaptureDistance > 0.0f && Distance < CapturePoint->MinCaptureDistance)
+    {
+        return ELCOCameraCaptureResult::TooClose;
+    }
+
+    return ELCOCameraCaptureResult::Success;
+}
+
+void ULCOCameraCaptureComponent::ShowFailMonologue(ELCOCameraCaptureResult Result) const
+{
+    // 대상 없음은 서브퀘스트 진행 중에만 ("여기는 찍을 필요 없겠다.")
+    if (Result == ELCOCameraCaptureResult::NoTarget)
+    {
+        const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
+        if (!PhotoQuest || !PhotoQuest->IsInProgress())
+        {
+            return;
+        }
+    }
+
+    if (const FName* Key = FailMonologueKeys.Find(Result))
+    {
+        ULCOMonologueSubsystem::ShowMonologueByKey(this, *Key);
+    }
+}
+
+ELCOCameraCaptureResult
+ULCOCameraCaptureComponent::ValidateCapturePoint(
+    const ULCOCameraCapturePointComponent* CapturePoint,
+    const FLCONotebookEntry*& OutRow,
+    bool bLogWarnings) const
+{
+    OutRow = nullptr;
+
     // 1. 촬영 대상 확인
     if (!CapturePoint)
     {
         return ELCOCameraCaptureResult::NoTarget;
     }
-    
-    // 2. GameInstance 가져오기
-    UWorld* World = GetWorld();
 
-    UGameInstance* GameInstance =
+    // 2. 수첩 Subsystem 가져오기
+    const UWorld* World = GetWorld();
+    const UGameInstance* GameInstance =
         World ? World->GetGameInstance() : nullptr;
-
-    if (!GameInstance)
-    {
-        return ELCOCameraCaptureResult::SystemError;
-    }
-
-    // 3. 수첩 Subsystem 가져오기
-    ULCONotebookSubsystem* NotebookSubsystem =
-        GameInstance->GetSubsystem<ULCONotebookSubsystem>();
+    const ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
 
     if (!NotebookSubsystem)
     {
         return ELCOCameraCaptureResult::SystemError;
     }
 
-    // 4. 이미 촬영했거나 수첩에 등록된 대상인지 확인
+    // 3. 이미 촬영했거나 수첩에 등록된 대상인지 확인
     if (CapturePoint->bHasBeenCaptured ||
         NotebookSubsystem->HasEntry(CapturePoint->CaptureID))
     {
         return ELCOCameraCaptureResult::AlreadyCaptured;
     }
 
-    // 5. 촬영 가능 상태 확인
+    // 4. 촬영 가능 상태 확인
     if (!CapturePoint->CanCapture())
     {
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 6. 수첩 DataTable 확인
+    // 5. 수첩 DataTable 확인
     if (!NotebookTable)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] NotebookTable이 설정되지 않았습니다.")
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] NotebookTable이 설정되지 않았습니다."));
+        }
         return ELCOCameraCaptureResult::SystemError;
     }
 
-    // 7. 촬영 ID 확인
+    // 6. 촬영 ID 확인
     const FName EntryID = CapturePoint->CaptureID;
-
     if (EntryID.IsNone())
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] CaptureID가 설정되지 않았습니다.")
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] CaptureID가 설정되지 않았습니다."));
+        }
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 8. 촬영 ID에 해당하는 수첩 데이터 검색
+    // 7. 촬영 ID에 해당하는 수첩 데이터 검색
     const FLCONotebookEntry* NotebookRow =
-        NotebookTable->FindRow<FLCONotebookEntry>(
-            EntryID,
-            TEXT("CameraCapture")
-        );
-
+        NotebookTable->FindRow<FLCONotebookEntry>(EntryID, TEXT("CameraCapture"), bLogWarnings);
     if (!NotebookRow)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] 수첩 데이터를 찾을 수 없습니다: %s"),
-            *EntryID.ToString()
-        );
-
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] 수첩 데이터를 찾을 수 없습니다: %s"), *EntryID.ToString());
+        }
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 9. 사진 이미지 확인
+    // 8. 사진 이미지 확인 (팝업 / 수첩에 표시되는 사진은 수첩 행의 Image)
     if (!NotebookRow->Image)
     {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"),
-            *EntryID.ToString()
-        );
-
-        return ELCOCameraCaptureResult::InvalidData;
-    }
-    
-    // 10. 이미 수첩에 등록된 사진인지 확인
-    const bool bAlreadyRegistered =
-        NotebookSubsystem->HasEntry(EntryID);
-
-    // 11. 신규 사진의 EntryID 검증
-    if (!bAlreadyRegistered &&
-        !NotebookRow->EntryID.IsNone() &&
-        NotebookRow->EntryID != EntryID)
-    {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("[Camera] EntryID가 일치하지 않습니다: %s"),
-            *EntryID.ToString()
-        );
-
-        return ELCOCameraCaptureResult::InvalidData;
-    }
-
-    // 12. 신규 사진만 수첩에 등록
-    if (!bAlreadyRegistered)
-    {
-        if (!NotebookSubsystem->AddEntryFromTable(
-                NotebookTable,
-                EntryID))
+        if (bLogWarnings)
         {
-            UE_LOG(
-                LogTemp,
-                Warning,
-                TEXT("[Camera] 수첩 등록에 실패했습니다: %s"),
-                *EntryID.ToString()
-            );
-
-            return ELCOCameraCaptureResult::SystemError;
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"), *EntryID.ToString());
         }
+        return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 13. 촬영 완료 상태 기록
+    // 9. 수첩 행의 EntryID가 촬영 ID와 다르면 등록 후 찾을 수 없으므로 거부
+    if (!NotebookRow->EntryID.IsNone() && NotebookRow->EntryID != EntryID)
+    {
+        if (bLogWarnings)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] EntryID가 일치하지 않습니다: %s"), *EntryID.ToString());
+        }
+        return ELCOCameraCaptureResult::InvalidData;
+    }
+
+    OutRow = NotebookRow;
+    return ELCOCameraCaptureResult::Success;
+}
+
+ELCOCameraCaptureResult
+ULCOCameraCaptureComponent::ProcessCapture(
+    ULCOCameraCapturePointComponent* CapturePoint)
+{
+    // 1. 판정 (IsAimingAtCapturedTarget과 같은 기준)
+    const FLCONotebookEntry* NotebookRow = nullptr;
+    const ELCOCameraCaptureResult ValidationResult =
+        ValidateCapturePoint(CapturePoint, NotebookRow, /*bLogWarnings*/ true);
+
+    if (ValidationResult != ELCOCameraCaptureResult::Success || !NotebookRow)
+    {
+        return ValidationResult;
+    }
+
+    UWorld* World = GetWorld();
+    UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+    ULCONotebookSubsystem* NotebookSubsystem =
+        GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+
+    if (!NotebookSubsystem)
+    {
+        return ELCOCameraCaptureResult::SystemError;
+    }
+
+    const FName EntryID = CapturePoint->CaptureID;
+
+    // 2. 수첩에 등록 (판정에서 미등록 대상만 통과하므로 항상 신규)
+    if (!NotebookSubsystem->AddEntryFromTable(NotebookTable, EntryID))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[Camera] 수첩 등록에 실패했습니다: %s"), *EntryID.ToString());
+        return ELCOCameraCaptureResult::SystemError;
+    }
+
+    // 3. 촬영 완료 상태 기록
     CapturePoint->MarkCaptured();
 
-    // 14. UI에 사진 정보 전달 (Notebook.csv 번역이 있으면 현재 언어로)
+    // 4. UI에 사진 정보 전달 (Notebook.csv 번역이 있으면 현재 언어로)
     FText PhotoTitle = NotebookRow->Title;
     FText PhotoDescription = NotebookRow->Description;
     if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
@@ -261,8 +344,27 @@ ULCOCameraCaptureComponent::ProcessCapture(
         PhotoDescription
     );
 
-    // 15. 촬영 성공
+    // 5. 서브퀘스트 진행도 (퀘스트 스팟이 아니면 무시)
+    if (ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
+    {
+        PhotoQuest->HandleSpotCaptured(EntryID);
+    }
+
+    // 6. 촬영 성공
     return ELCOCameraCaptureResult::Success;
+}
+
+bool ULCOCameraCaptureComponent::IsAimingAtCapturedTarget() const
+{
+    const FLCONotebookEntry* NotebookRow = nullptr;
+    return ValidateCapturePoint(FindCaptureTarget(), NotebookRow, /*bLogWarnings*/ false)
+        == ELCOCameraCaptureResult::AlreadyCaptured;
+}
+
+float ULCOCameraCaptureComponent::GetCooldownRemaining() const
+{
+    const UWorld* World = GetWorld();
+    return World ? FMath::Max(0.0f, NextCaptureAllowedTime - World->GetTimeSeconds()) : 0.0f;
 }
 
 
@@ -289,30 +391,35 @@ bool ULCOCameraCaptureComponent::Capture()
         return false;
     }
 
-    // 촬영 시도 즉시 쿨타임 적용
-    NextCaptureAllowedTime = CurrentTime + CaptureCooldown;
+    // 촬영 시도 즉시 짧은 대기 적용 (성공하면 아래에서 CaptureCooldown으로 늘림)
+    NextCaptureAllowedTime = CurrentTime + FailCaptureCooldown;
 
-    // 촬영 대상 탐색
+    // 촬영 대상 탐색 (거리 판정은 CheckBeforeCapture에서)
+    float Distance = 0.0f;
     ULCOCameraCapturePointComponent* CapturePoint =
-        FindCaptureTarget();
+        TraceCaptureTarget(Distance);
 
-    if (!CapturePoint)
-    {
-        OnCaptureFailed.Broadcast(
-            ELCOCameraCaptureResult::NoTarget
-        );
-        return false;
-    }
+    // 서브퀘스트 조건 / 이미 찍음 / 거리
+    ELCOCameraCaptureResult Result = CheckBeforeCapture(CapturePoint, Distance);
 
     // 실제 촬영 처리
-    const ELCOCameraCaptureResult Result =
-        ProcessCapture(CapturePoint);
+    if (Result == ELCOCameraCaptureResult::Success)
+    {
+        Result = ProcessCapture(CapturePoint);
+    }
+
+    // Log Test
+    UE_LOG(LogTemp, Log, TEXT("[Camera] Capture %s (Distance = %.0f, Result = %s)"),
+        CapturePoint ? *CapturePoint->CaptureID.ToString() : TEXT("None"), Distance, *UEnum::GetValueAsString(Result));
 
     if (Result != ELCOCameraCaptureResult::Success)
     {
         OnCaptureFailed.Broadcast(Result);
+        ShowFailMonologue(Result);
         return false;
     }
+
+    NextCaptureAllowedTime = CurrentTime + CaptureCooldown;
 
     return true;
 }

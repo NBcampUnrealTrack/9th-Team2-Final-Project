@@ -9,8 +9,8 @@ ULCOCameraCapturePointComponent::ULCOCameraCapturePointComponent()
 bool ULCOCameraCapturePointComponent::CanCapture() const
 {
 	// 이미 촬영한 대상은 다시 촬영할 수 없다.
-	return !bHasBeenCaptured
-		&& PhotoImage != nullptr;
+	// (사진이 있는지는 LCOCameraCaptureComponent가 수첩 DataTable 행으로 확인)
+	return !bHasBeenCaptured;
 }
 
 // 촬영이 성공했을 때 대상의 촬영 완료 상태를 변경한다.
@@ -48,13 +48,6 @@ void ULCOCameraCapturePointComponent::CheckForErrors()
 	{
 		AddWarning(FText::Format(
 			LOCTEXT("MapCheck_CaptureIDEmpty", "{0} : 촬영 지점의 CaptureID가 비어 있습니다 (촬영해도 수첩에 등록되지 않음)"),
-			ActorName));
-	}
-
-	if (!PhotoImage)
-	{
-		AddWarning(FText::Format(
-			LOCTEXT("MapCheck_PhotoImageEmpty", "{0} : 촬영 지점의 PhotoImage가 비어 있습니다 (촬영이 항상 실패함)"),
 			ActorName));
 	}
 }

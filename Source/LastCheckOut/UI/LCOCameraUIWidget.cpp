@@ -1,6 +1,7 @@
 #include "UI/LCOCameraUIWidget.h"
 
 #include "Components/Image.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/Widget.h"
 #include "Engine/GameInstance.h"
@@ -39,6 +40,8 @@ void ULCOCameraUIWidget::NativeOnInitialized()
 	{
 		CameraModePanel->SetVisibility(ESlateVisibility::Collapsed);
 	}
+
+	ResetAimDisplay();
 
 	// 위젯 자체는 클릭을 막지 않음 (게임 조작 유지)
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -79,6 +82,8 @@ void ULCOCameraUIWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	const bool bUIOpen = (PlayerController && PlayerController->bShowMouseCursor) || UGameplayStatics::IsGamePaused(this);
 	if (!bUIOpen)
 	{
+		UpdateAimState(InDeltaTime);
+		UpdateCooldownBar();
 		return;
 	}
 
@@ -229,6 +234,10 @@ void ULCOCameraUIWidget::SetCameraMode(bool bEquipped)
 		CameraModePanel->SetVisibility(bCameraMode ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
+	// 들면 다음 Tick에서 바로 판정, 내리면 표시 초기화
+	ResetAimDisplay();
+	AimCheckElapsed = AimCheckInterval;
+
 	BP_OnCameraModeChanged(bCameraMode);
 }
 
@@ -309,4 +318,79 @@ FText ULCOCameraUIWidget::GetUIText(FName Key) const
 	}
 
 	return FText::FromName(Key);
+}
+
+// ---------- 조준 판정 ----------
+
+ULCOCameraCaptureComponent* ULCOCameraUIWidget::GetCaptureComponent() const
+{
+	const APawn* Pawn = GetOwningPlayerPawn();
+	return Pawn ? Pawn->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr;
+}
+
+void ULCOCameraUIWidget::UpdateAimState(float DeltaTime)
+{
+	AimCheckElapsed += DeltaTime;
+	if (AimCheckElapsed < AimCheckInterval)
+	{
+		return;
+	}
+	AimCheckElapsed = 0.f;
+
+	const ULCOCameraCaptureComponent* CaptureComponent = GetCaptureComponent();
+	ApplyAimState(CaptureComponent && CaptureComponent->IsAimingAtCapturedTarget(), false);
+}
+
+void ULCOCameraUIWidget::ApplyAimState(bool bAimingAtCaptured, bool bForce)
+{
+	if (!bForce && bAimingAtCaptured == bAimingAtCapturedTarget)
+	{
+		return;
+	}
+
+	bAimingAtCapturedTarget = bAimingAtCaptured;
+
+	if (Txt_AimState)
+	{
+		if (bCameraMode && bAimingAtCaptured && !AlreadyCapturedTextKey.IsNone())
+		{
+			Txt_AimState->SetText(GetUIText(AlreadyCapturedTextKey));
+			Txt_AimState->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			Txt_AimState->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	BP_OnAimingAtCapturedTargetChanged(bAimingAtCaptured);
+}
+
+void ULCOCameraUIWidget::UpdateCooldownBar()
+{
+	if (!Bar_CaptureCooldown)
+	{
+		return;
+	}
+
+	const ULCOCameraCaptureComponent* CaptureComponent = GetCaptureComponent();
+	const float Remaining = CaptureComponent ? CaptureComponent->GetCooldownRemaining() : 0.f;
+	if (!CaptureComponent || Remaining <= 0.f || CaptureComponent->CaptureCooldown <= 0.f)
+	{
+		Bar_CaptureCooldown->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	Bar_CaptureCooldown->SetPercent(1.f - FMath::Clamp(Remaining / CaptureComponent->CaptureCooldown, 0.f, 1.f));
+	Bar_CaptureCooldown->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void ULCOCameraUIWidget::ResetAimDisplay()
+{
+	ApplyAimState(false, true);
+
+	if (Bar_CaptureCooldown)
+	{
+		Bar_CaptureCooldown->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }

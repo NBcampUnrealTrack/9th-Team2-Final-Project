@@ -149,7 +149,8 @@ ULCOInteractComponent* ALCOPuzzle_FuseBox::FindSlot(FName SlotID) const
 	TInlineComponentArray<ULCOInteractComponent*> InteractComponents(this);
 	for (ULCOInteractComponent* Component : InteractComponents)
 	{
-		if (Component->GetInputID() == SlotID)
+		// 판정 전용 박스는 칸 메시가 아님
+		if (!Component->IsHitboxOnly() && Component->GetInputID() == SlotID)
 		{
 			return Component;
 		}
@@ -180,12 +181,6 @@ void ALCOPuzzle_FuseBox::FillSlot(FName SlotID, bool bInstant)
 
 void ALCOPuzzle_FuseBox::ShowEmptySlot(FName SlotID, ULCOInteractComponent* Slot)
 {
-	if (!GhostMaterial)
-	{
-		Slot->SetVisibility(false);
-		return;
-	}
-
 	if (GhostedSlots.Contains(SlotID))
 	{
 		return;
@@ -193,11 +188,26 @@ void ALCOPuzzle_FuseBox::ShowEmptySlot(FName SlotID, ULCOInteractComponent* Slot
 
 	FLCOFuseSlotOriginalLook& Original = GhostedSlots.Add(SlotID);
 	Original.bCastShadow = Slot->CastShadow;
+	Original.bRenderInMainPass = Slot->bRenderInMainPass;
+	Original.bForceDisableNanite = Slot->IsForceDisableNanite();
+	Original.bRenderInDepthPass = Slot->bRenderInDepthPass;
 
-	for (int32 Index = 0; Index < Slot->GetNumMaterials(); ++Index)
+	if (GhostMaterial)
 	{
-		Original.Materials.Add(Slot->GetMaterial(Index));
-		Slot->SetMaterial(Index, GhostMaterial);
+		for (int32 Index = 0; Index < Slot->GetNumMaterials(); ++Index)
+		{
+			Original.Materials.Add(Slot->GetMaterial(Index));
+			Slot->SetMaterial(Index, GhostMaterial);
+		}
+	}
+	else
+	{
+		// 숨기는 대신 화면에만 안 그림 → CustomDepth에는 그려져서 바라볼 때 외곽선이 보임
+		// Nanite는 Render In Main Pass = false를 지원하지 않으므로 빈 칸인 동안 Nanite를 끔
+		// Depth Pass에도 그리지 않아야 함 (켜져 있으면 색 없이 깊이만 남아 뒤가 뚫려 보임)
+		Slot->SetForceDisableNanite(true);
+		Slot->SetRenderInMainPass(false);
+		Slot->SetRenderInDepthPass(false);
 	}
 
 	Slot->SetCastShadow(false);
@@ -215,6 +225,9 @@ void ALCOPuzzle_FuseBox::ShowFilledSlot(FName SlotID, ULCOInteractComponent* Slo
 		}
 
 		Slot->SetCastShadow(Original.bCastShadow);
+		Slot->SetRenderInMainPass(Original.bRenderInMainPass);
+		Slot->SetRenderInDepthPass(Original.bRenderInDepthPass);
+		Slot->SetForceDisableNanite(Original.bForceDisableNanite);
 	}
 
 	Slot->SetVisibility(true);

@@ -14,6 +14,8 @@
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCONotebookWidget.h"
 #include "UI/LCOPhoneMenuWidget.h"
+#include "UI/Settings/LCOSettingsWidget.h"
+#include "UI/LCOUIDebug.h"
 
 void ULCOPauseMenuWidget::NativeOnInitialized()
 {
@@ -112,6 +114,13 @@ void ULCOPauseMenuWidget::OpenPauseMenu()
 	}
 	UGameplayStatics::SetGamePaused(this, true);
 	SetPlayerUIMode(true);
+
+	// 열자마자 키보드 / 패드로 메뉴를 고를 수 있도록 계속하기 버튼에 포커스 (UI 모드 전환 뒤에 설정)
+	if (Btn_Resume)
+	{
+		Btn_Resume->SetKeyboardFocus();
+	}
+	LCO_UI_DEBUG_FOCUS(TEXT("PauseMenu.Open"));
 }
 
 void ULCOPauseMenuWidget::ClosePauseMenu()
@@ -209,7 +218,42 @@ void ULCOPauseMenuWidget::CloseOtherMenus()
 
 void ULCOPauseMenuWidget::HandleOptionsRequested()
 {
+	{
+		const ULCOSettingsWidget* DebugSettings = Cast<ULCOSettingsWidget>(SettingsWidget);
+		LCO_UI_DEBUG_LOG(TEXT("[PauseMenu.OptionsRequested] PauseOpen=%d SettingsWidget=%s SettingsOpen=%d"),
+			IsInViewport() ? 1 : 0, *GetNameSafe(SettingsWidget), (DebugSettings && DebugSettings->IsSettingsOpen()) ? 1 : 0);
+	}
+
+	// O / Esc(IA_Options): 설정창이 떠 있으면 설정창만 닫고 일시정지 메뉴로 돌아감
+	if (IsInViewport() && CloseSettingsWidget())
+	{
+		return;
+	}
+
 	TogglePauseMenu();
+}
+
+bool ULCOPauseMenuWidget::CloseSettingsWidget()
+{
+	ULCOSettingsWidget* Settings = Cast<ULCOSettingsWidget>(SettingsWidget);
+	if (!Settings || !Settings->IsSettingsOpen())
+	{
+		return false;
+	}
+
+	// 돌아가기 버튼과 같은 닫기 처리 → OnSettingsClosed → HandleSettingsClosed
+	Settings->CloseSettings();
+	return true;
+}
+
+void ULCOPauseMenuWidget::HandleSettingsClosed()
+{
+	// 일시정지 메뉴로 돌아왔을 때 키보드 / 패드 포커스는 설정 버튼에 (일시정지 메뉴까지 닫히는 중이면 무시)
+	if (IsInViewport() && Btn_Settings)
+	{
+		Btn_Settings->SetKeyboardFocus();
+	}
+	LCO_UI_DEBUG_FOCUS(TEXT("PauseMenu.SettingsClosed"));
 }
 
 void ULCOPauseMenuWidget::SetPlayerUIMode(bool bEnable)
@@ -262,7 +306,13 @@ void ULCOPauseMenuWidget::HandleSettingsClicked()
 	SettingsWidget = CreateWidget<UUserWidget>(GetOwningPlayer(), SettingsWidgetClass);
 	if (SettingsWidget)
 	{
-		// 일시정지 메뉴보다 위에 표시 (닫기는 설정 위젯이 RemoveFromParent로 처리)
+		// 닫힘 알림 (돌아가기 버튼 / O / Esc 모두 ULCOSettingsWidget::CloseSettings를 거침)
+		if (ULCOSettingsWidget* Settings = Cast<ULCOSettingsWidget>(SettingsWidget))
+		{
+			Settings->OnSettingsClosed.AddUniqueDynamic(this, &ThisClass::HandleSettingsClosed);
+		}
+
+		// 일시정지 메뉴보다 위에 표시
 		SettingsWidget->AddToViewport(10);
 	}
 }

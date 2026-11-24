@@ -94,6 +94,13 @@ private:
 	UFUNCTION()
 	void HandleLanguageChanged(FName NewLanguage);
 
+	// 설정창(ULCOSettingsWidget)이 닫혔을 때 → Btn_Settings에 포커스 (돌아가기 / O / Esc 공통)
+	UFUNCTION()
+	void HandleSettingsClosed();
+
+	// 설정창이 떠 있으면 설정창의 닫기 처리를 호출 (닫았으면 true)
+	bool CloseSettingsWidget();
+
 	// UI 모드 전환 (LCOPlayerController면 SetUIMode 사용, 아니면 직접 처리)
 	void SetPlayerUIMode(bool bEnable);
 

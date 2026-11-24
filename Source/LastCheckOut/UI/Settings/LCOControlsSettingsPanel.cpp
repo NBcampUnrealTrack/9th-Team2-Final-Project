@@ -36,7 +36,7 @@ void ULCOControlsSettingsPanel::NativeDestruct()
 void ULCOControlsSettingsPanel::RefreshLocalizedTexts()
 {
 	SetUIText(ControlsTitleText, TEXT("SETTINGS_CONTROLS_TITLE"));
-	SetUIText(ResetKeysButtonText, TEXT("SETTINGS_RESET_KEYS"));
+	SetUIText(ResetKeysButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 	
 	RefreshKeyBindings();
 }

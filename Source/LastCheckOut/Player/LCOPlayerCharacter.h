@@ -169,12 +169,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
 	float GetFirstPersonWarpAlpha() const { return 1.f - BodyFollowAlpha; }
 
-	// 눈 깜빡임 정도 0 ~ 1 (0 = 뜸, 1 = 감음). 몇 초마다 한 번씩 자동으로 깜빡임
-	// ABP_LCOPlayer에서 Modify Curve로 CTRL_expressions_eyeBlinkL / R 커브에 넣으면
-	// 메타휴먼 얼굴(ABP_Face)이 몸에서 커브까지 복사해 가서 실제로 눈을 감음
-	UFUNCTION(BlueprintPure, Category = "LCO|Appearance")
-	float GetEyeBlinkAlpha() const { return EyeBlinkAlpha; }
-
 	UFUNCTION(BlueprintPure, Category = "LCO|Hiding")
 	ULCOHidingComponent* GetHiding() const { return HidingComponent; }
 
@@ -419,8 +413,10 @@ protected:
 	void FinishEnterViewfinder();
 	// 손에 든 카메라 쪽으로 시점이 다가가고 / 빠지는 연출 (Tick 마지막에 호출)
 	void UpdateViewfinderZoomIn(float DeltaSeconds);
-	// 눈 깜빡임 타이머 (외형 메시가 있을 때만)
-	void UpdateEyeBlink(float DeltaSeconds);
+	// 1인칭 손 카메라에 위치 / 회전 보정을 적용 (BP에서 정한 원래 상대 위치 기준, 3인칭에서는 원래 위치)
+	void UpdateHeldCameraOffset();
+	// 1인칭으로 카메라를 든 동안 팔 전체를 FirstPersonCameraHoldOffset / Rotation 만큼 옮김 (들고 내릴 때 부드럽게)
+	void UpdateCameraHoldView(float DeltaSeconds);
 	// 뷰파인더 상태 변경 (팔 숨김 / 이벤트 알림)
 	void SetInViewfinder(bool bNewInViewfinder);
 	// 대화를 시작한 NPC를 찾아서 시점 고정, 대화가 끝나면 해제
@@ -523,17 +519,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance")
 	int32 AppearanceGroomForcedLOD = 0;
 
-	// 눈 깜빡임 간격 (초, 이 사이에서 랜덤)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
-	float EyeBlinkIntervalMin = 2.5f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.5"))
-	float EyeBlinkIntervalMax = 6.f;
-
-	// 한 번 깜빡이는 데 걸리는 시간 (감았다 뜨는 전체, 초)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mesh|Appearance", meta = (ClampMin = "0.05"))
-	float EyeBlinkDuration = 0.18f;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UStaticMeshComponent> HeldCameraMesh;
 
@@ -600,6 +585,28 @@ protected:
 	// 손에 드는 카메라 메시를 붙일 소켓
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Held")
 	FName HeldCameraSocket = TEXT("hand_r");
+
+	// 1인칭에서 손에 든 카메라 위치 미세 조정 (cm, 카메라 메시 자체 축 기준. 소켓 / BP 위치는 그대로 두고 그 위에 더함)
+	// 게임 실행 중 아웃라이너에서 플레이어를 선택해 디테일 패널에서 바꾸면 화면에 바로 반영됨
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.1"))
+	FVector FirstPersonHeldCameraOffset = FVector::ZeroVector;
+
+	// 1인칭에서 손에 든 카메라 회전 미세 조정 (도). 카메라 메시 가운데를 기준으로 제자리에서 돎 (피벗이 멀어도 날아가지 않음)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
+	FRotator FirstPersonHeldCameraRotation = FRotator::ZeroRotator;
+
+	// 1인칭으로 카메라를 든 동안 팔 전체(카메라 포함)를 화면 안쪽으로 옮김 (cm, 시점 기준 X: 앞 / Y: 오른쪽 / Z: 위)
+	// 손과 카메라 사이 관계는 그대로, 애니메이션 / 3인칭 자세에는 영향 없음. 게임 실행 중 바꾸면 바로 반영
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
+	FVector FirstPersonCameraHoldOffset = FVector::ZeroVector;
+
+	// 1인칭으로 카메라를 든 동안 팔 전체 회전 (도, 시점 기준. 눈 위치를 중심으로 돎)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
+	FRotator FirstPersonCameraHoldRotation = FRotator::ZeroRotator;
+
+	// 카메라를 들고 / 내릴 때 위 위치로 옮겨 가는 속도 (클수록 빠름)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (ClampMin = "0.1"))
+	float FirstPersonCameraHoldInterpSpeed = 8.f;
 
 	// 카메라를 들 때 / 내릴 때 몽타주 (비워두면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Held")
@@ -696,6 +703,18 @@ protected:
 	// 카메라를 들 때 검은 화면에서 밝아지는 시간 (0이면 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
 	float ViewfinderFadeTime = 0.2f;
+
+	// 뷰파인더에 들어가기 직전 화면이 어두워지는 시간 (다가가는 연출 끝부분과 겹침, 0이면 예전처럼 바로 검은 화면)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
+	float ViewfinderDipTime = 0.1f;
+
+	// 카메라를 내릴 때 검은 화면에서 밝아지는 시간 (뷰파인더 UI가 갑자기 사라지는 걸 가림, 0이면 끔)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
+	float ViewfinderExitFadeTime = 0.15f;
+
+	// 시야각 줌인을 다가가는 연출 진행도에 맞춰 같이 움직임 (끄면 예전처럼 ViewfinderZoomSpeed로 따로 줌)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
+	bool bSyncViewfinderFOVWithZoomIn = true;
 	
 	// 카메라를 눈앞으로 드는 동작을 보여주는 시간 (이후 뷰파인더로 들어감, 0이면 바로 들어감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
@@ -944,10 +963,15 @@ private:
 	bool bEnteringViewfinder = false;
 	// 손에 든 카메라 쪽으로 다가간 정도 0 ~ 1 (1이면 카메라에 눈을 댄 위치)
 	float ViewfinderZoomInAlpha = 0.f;
-	// 눈 깜빡임 상태 (현재 값 / 다음 깜빡임까지 남은 시간 / 깜빡이는 중 경과 시간, 음수면 깜빡이는 중 아님)
-	float EyeBlinkAlpha = 0.f;
-	float EyeBlinkCountdown = 3.f;
-	float EyeBlinkElapsed = -1.f;
+	// 뷰파인더에 들어가기 직전 어두워지는 연출을 이미 시작했는지
+	bool bViewfinderDipStarted = false;
+	// BP에서 정한 손 카메라 원래 상대 위치 (보정값은 이 위에 더함)
+	FTransform HeldCameraBaseRelative = FTransform::Identity;
+	bool bHeldCameraBaseCaptured = false;
+	// 카메라 든 팔 위치로 옮겨 간 정도 0 ~ 1 / BP에서 정한 1인칭 메시 원래 상대 위치
+	float CameraHoldViewAlpha = 0.f;
+	FTransform FirstPersonMeshBaseRelative = FTransform::Identity;
+	bool bFirstPersonMeshBaseCaptured = false;
 	FTimerHandle ViewfinderTimerHandle;
 
 	// 카메라를 들기 전 시점 (내리면 이 시점으로 복귀)

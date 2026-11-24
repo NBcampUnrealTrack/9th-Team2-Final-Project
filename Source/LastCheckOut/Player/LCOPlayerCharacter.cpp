@@ -19,6 +19,7 @@
 #include "EngineUtils.h"
 #include "TimerManager.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Player/LCOFootstepComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -215,45 +216,15 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateCameraHeight(DeltaSeconds);
 	UpdateContainerCrouch();
 	UpdateFirstPersonArms();
+	// 카메라를 든 팔을 화면 안쪽으로 (손 카메라 위치가 정해진 다음 다가가는 연출이 그걸 보고 따라가도록 먼저)
+	UpdateCameraHoldView(DeltaSeconds);
 	// 카메라 위치가 다 정해진 뒤에 손에 든 카메라 쪽으로 옮기는 연출을 덧붙임
 	UpdateViewfinderZoomIn(DeltaSeconds);
-	UpdateEyeBlink(DeltaSeconds);
-}
-
-void ALCOPlayerCharacter::UpdateEyeBlink(float DeltaSeconds)
-{
-	// 메타휴먼 같은 외형 얼굴이 있을 때만
-	if (!HasAppearanceMesh())
+	// 1인칭 손 카메라 위치 / 회전 보정 (게임 실행 중 디테일 패널에서 값을 바꾸면 바로 반영)
+	if (bCameraEquipped)
 	{
-		EyeBlinkAlpha = 0.f;
-		return;
+		UpdateHeldCameraOffset();
 	}
-
-	// 깜빡이는 중이 아니면 다음 깜빡임까지 카운트다운
-	if (EyeBlinkElapsed < 0.f)
-	{
-		EyeBlinkCountdown -= DeltaSeconds;
-		if (EyeBlinkCountdown > 0.f)
-		{
-			EyeBlinkAlpha = 0.f;
-			return;
-		}
-
-		EyeBlinkElapsed = 0.f;
-		EyeBlinkCountdown = FMath::FRandRange(EyeBlinkIntervalMin, FMath::Max(EyeBlinkIntervalMin, EyeBlinkIntervalMax));
-	}
-
-	// 0 → 1 (감기) → 0 (뜨기), 전체 EyeBlinkDuration
-	EyeBlinkElapsed += DeltaSeconds;
-	const float Progress = EyeBlinkElapsed / FMath::Max(EyeBlinkDuration, 0.05f);
-	if (Progress >= 1.f)
-	{
-		EyeBlinkElapsed = -1.f;
-		EyeBlinkAlpha = 0.f;
-		return;
-	}
-
-	EyeBlinkAlpha = Progress < 0.5f ? Progress * 2.f : (1.f - Progress) * 2.f;
 }
 
 void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -493,7 +464,15 @@ void ALCOPlayerCharacter::UpdateCameraFOV(float DeltaSeconds)
 	TargetFOV -= SenseZoomFOV * SenseZoomAlpha;
 	// 카메라 뷰파인더: 들면 서서히 줌인 (카메라 안으로 들어가는 느낌), 내리면 원래대로
 	// 손에 든 카메라 쪽으로 다가가는 동안에도 같이 줌인 (빨려 들어가는 느낌)
-	ViewfinderAlpha = FMath::FInterpTo(ViewfinderAlpha, (bInViewfinder || bEnteringViewfinder) ? 1.f : 0.f, DeltaSeconds, ViewfinderZoomSpeed);
+	// 1인칭으로 손 카메라에 다가가는 연출이 있으면 그 진행도에 맞춰 같이 줌 (위치와 줌이 따로 놀지 않게)
+	if (bSyncViewfinderFOVWithZoomIn && bZoomIntoHeldCamera && ViewMode == ELCOViewMode::FirstPerson)
+	{
+		ViewfinderAlpha = FMath::SmoothStep(0.f, 1.f, ViewfinderZoomInAlpha);
+	}
+	else
+	{
+		ViewfinderAlpha = FMath::FInterpTo(ViewfinderAlpha, (bInViewfinder || bEnteringViewfinder) ? 1.f : 0.f, DeltaSeconds, ViewfinderZoomSpeed);
+	}
 	TargetFOV -= ViewfinderZoomFOV * ViewfinderAlpha;
 	
 	// 대화 중 살짝 줌인, 끝나면 원래대로
@@ -769,6 +748,26 @@ void ALCOPlayerCharacter::HandleCameraEquipChanged(bool bEquipped)
 	}
 	else
 	{
+		// 뷰파인더 화면에서 내리면 짧게 검은 화면에서 밝아지게 (UI가 갑자기 사라지는 걸 가림)
+		// 다가가는 도중 어두워지던 중이면 그것도 같이 풀어줌
+		if ((bInViewfinder || bViewfinderDipStarted) && ViewfinderExitFadeTime > 0.f)
+		{
+			const APlayerController* PC = Cast<APlayerController>(GetController());
+			if (PC && PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ViewfinderExitFadeTime, FLinearColor::Black);
+			}
+		}
+		else if (bViewfinderDipStarted)
+		{
+			const APlayerController* PC = Cast<APlayerController>(GetController());
+			if (PC && PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StopCameraFade();
+			}
+		}
+		bViewfinderDipStarted = false;
+
 		// 다가가는 연출 도중에 내려도 바로 멈추고 원래 눈 위치로 빠짐
 		bEnteringViewfinder = false;
 		SetInViewfinder(false);
@@ -1351,6 +1350,8 @@ void ALCOPlayerCharacter::AttachHeldCamera()
 	HeldCameraMesh->SetOwnerNoSee(false);
 	// 1인칭 카메라 메시는 그림자를 그림자용 메시에 맡김 (3인칭에서는 원래대로 직접 그림자)
 	HeldCameraMesh->SetCastShadow(!bFirstPerson);
+	// 시점에 맞게 보정값 적용 (1인칭만 보정, 3인칭은 BP 원래 위치)
+	UpdateHeldCameraOffset();
 	UpdateHeldCameraShadow();
 
 	// 전신용 손전등 모델은 항상 3인칭 몸 손에 부착 (1인칭에서는 카메라에 붙은 손전등 팔이 대신 보여줌)
@@ -1377,6 +1378,87 @@ void ALCOPlayerCharacter::UpdateHeldCameraShadow()
 	}
 
 	HeldCameraShadowMesh->SetVisibility(bShow);
+}
+
+void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
+{
+	// BP에서 정한 1인칭 메시 원래 상대 위치를 처음 한 번 기억
+	if (!bFirstPersonMeshBaseCaptured)
+	{
+		FirstPersonMeshBaseRelative = FirstPersonMesh->GetRelativeTransform();
+		bFirstPersonMeshBaseCaptured = true;
+	}
+
+	// 1인칭으로 카메라를 든 동안만 옮김, 내리면 원래 자리로
+	const bool bFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
+	const bool bHasHoldOffset = !FirstPersonCameraHoldOffset.IsNearlyZero() || !FirstPersonCameraHoldRotation.IsNearlyZero();
+	const float TargetAlpha = (bFirstPerson && bCameraEquipped && bHasHoldOffset) ? 1.f : 0.f;
+	const float PrevAlpha = CameraHoldViewAlpha;
+	CameraHoldViewAlpha = FMath::FInterpTo(CameraHoldViewAlpha, TargetAlpha, DeltaSeconds, FirstPersonCameraHoldInterpSpeed);
+	if (CameraHoldViewAlpha < 0.001f)
+	{
+		CameraHoldViewAlpha = 0.f;
+	}
+
+	// 다 내려왔으면 원래 위치로 한 번 돌려놓고 끝
+	if (CameraHoldViewAlpha <= 0.f)
+	{
+		if (PrevAlpha > 0.f)
+		{
+			FirstPersonMesh->SetRelativeTransform(FirstPersonMeshBaseRelative);
+		}
+		return;
+	}
+
+	// 눈 위치 / 바라보는 방향 기준 (헤드밥 / 뷰파인더 연출로 움직이기 전 위치라 서로 영향 없음)
+	const USceneComponent* EyeParent = Camera->GetAttachParent();
+	const FVector EyeLocation = EyeParent ? EyeParent->GetSocketLocation(Camera->GetAttachSocketName()) : Camera->GetComponentLocation();
+	const FQuat ViewQuat = Camera->GetComponentQuat();
+
+	// 원래 위치에서 시점 기준으로 회전(눈 중심) + 이동
+	const float EasedAlpha = FMath::SmoothStep(0.f, 1.f, CameraHoldViewAlpha);
+	const FTransform BaseWorld = FirstPersonMeshBaseRelative * GetMesh()->GetComponentTransform();
+	const FQuat LocalRotation = FQuat::Slerp(FQuat::Identity, FirstPersonCameraHoldRotation.Quaternion(), EasedAlpha);
+	const FQuat WorldRotation = ViewQuat * LocalRotation * ViewQuat.Inverse();
+	const FVector NewLocation = EyeLocation + WorldRotation.RotateVector(BaseWorld.GetLocation() - EyeLocation)
+		+ ViewQuat.RotateVector(FirstPersonCameraHoldOffset * EasedAlpha);
+	FirstPersonMesh->SetWorldLocationAndRotation(NewLocation, WorldRotation * BaseWorld.GetRotation());
+}
+
+void ALCOPlayerCharacter::UpdateHeldCameraOffset()
+{
+	// BP에서 정한 원래 상대 위치를 처음 한 번 기억 (보정값은 항상 이 위에 새로 계산해서 누적되지 않음)
+	if (!bHeldCameraBaseCaptured)
+	{
+		HeldCameraBaseRelative = HeldCameraMesh->GetRelativeTransform();
+		bHeldCameraBaseCaptured = true;
+	}
+
+	FTransform Target = HeldCameraBaseRelative;
+	const bool bHasOffset = !FirstPersonHeldCameraOffset.IsNearlyZero() || !FirstPersonHeldCameraRotation.IsNearlyZero();
+	if (ViewMode == ELCOViewMode::FirstPerson && bHasOffset)
+	{
+		// 메시 피벗이 아니라 메시 가운데를 기준으로 돌림 (피벗이 멀리 있어도 크게 원을 그리며 날아가지 않음)
+		FVector Pivot = FVector::ZeroVector;
+		if (const UStaticMesh* CameraStaticMesh = HeldCameraMesh->GetStaticMesh())
+		{
+			Pivot = CameraStaticMesh->GetBounds().Origin;
+		}
+
+		const FQuat AdjustRotation = FirstPersonHeldCameraRotation.Quaternion();
+		const FTransform Adjust(AdjustRotation, Pivot - AdjustRotation.RotateVector(Pivot) + FirstPersonHeldCameraOffset);
+		Target = Adjust * HeldCameraBaseRelative;
+	}
+
+	// 값이 바뀌었을 때만 적용
+	if (!HeldCameraMesh->GetRelativeTransform().Equals(Target, 0.001f))
+	{
+		HeldCameraMesh->SetRelativeTransform(Target);
+		if (HeldCameraShadowMesh->IsVisible())
+		{
+			HeldCameraShadowMesh->SetRelativeTransform(Target);
+		}
+	}
 }
 // ---------- 헤드밥 ----------
 
@@ -1650,14 +1732,20 @@ void ALCOPlayerCharacter::FinishEnterViewfinder()
 	}
 
 	// 팔이 사라지는 순간을 짧은 암전으로 가림 (카메라에 눈을 대는 느낌)
-	if (ViewfinderFadeTime > 0.f)
+	// 다가가는 끝부분에 이미 어두워졌으면 거기서 이어서 밝아짐
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (PC && PC->PlayerCameraManager)
 	{
-		const APlayerController* PC = Cast<APlayerController>(GetController());
-		if (PC && PC->PlayerCameraManager)
+		if (ViewfinderFadeTime > 0.f)
 		{
 			PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ViewfinderFadeTime, FLinearColor::Black);
 		}
+		else if (bViewfinderDipStarted)
+		{
+			PC->PlayerCameraManager->StopCameraFade();
+		}
 	}
+	bViewfinderDipStarted = false;
 
 	SetInViewfinder(true);
 }
@@ -1680,6 +1768,21 @@ void ALCOPlayerCharacter::UpdateViewfinderZoomIn(float DeltaSeconds)
 	const bool bTowardCamera = bEnteringViewfinder || bInViewfinder;
 	const float Step = DeltaSeconds / (bTowardCamera ? ViewfinderZoomInTime : ViewfinderZoomOutTime);
 	ViewfinderZoomInAlpha = FMath::Clamp(ViewfinderZoomInAlpha + (bTowardCamera ? Step : -Step), 0.f, 1.f);
+
+	// 다가가는 끝부분에서 서서히 어두워짐 (뷰파인더 화면으로 바뀌는 순간이 뚝 끊기지 않게)
+	if (bEnteringViewfinder && !bViewfinderDipStarted && ViewfinderDipTime > 0.f)
+	{
+		const float RemainingTime = (1.f - ViewfinderZoomInAlpha) * ViewfinderZoomInTime;
+		if (RemainingTime <= ViewfinderDipTime)
+		{
+			const APlayerController* PC = Cast<APlayerController>(GetController());
+			if (PC && PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, FMath::Max(RemainingTime, 0.01f), FLinearColor::Black, false, true);
+				bViewfinderDipStarted = true;
+			}
+		}
+	}
 
 	// 다 다가갔으면 뷰파인더 화면으로
 	if (bEnteringViewfinder && ViewfinderZoomInAlpha >= 1.f)

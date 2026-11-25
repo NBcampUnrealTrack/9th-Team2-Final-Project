@@ -3,6 +3,7 @@
 #include "LastCheckOut/Core/LCOGameInstance.h"
 #include "LastCheckOut/Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Player/LCOStaminaComponent.h"
 #include "Inventory/InventoryComponent.h"
@@ -167,6 +168,12 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 		NotebookSubsystem->ClearAll();
 	}
 
+	// 1-1) 이번 플레이 사진(Saved/Photos/_Session) 비우기 (기존 세이브 슬롯 사진은 다음 저장 때 교체)
+	if (ULCOPhotoSubsystem* PhotoSubsystem = LCOGameInstance->GetSubsystem<ULCOPhotoSubsystem>())
+	{
+		PhotoSubsystem->ClearSession();
+	}
+
 	// 2) 맵 이동용 보관함 비우기 (이전 플레이의 인벤토리가 복원되지 않도록)
 	LCOGameInstance->ClearCarryData();
 
@@ -207,7 +214,7 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 	LCOGameInstance->SetCurrentTimeOfDay(ELCOTimeOfDay::Noon);
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartNewGameProgress: Notebook / Carry / WorldState / Puzzle / Story / Dialogue / Guide / TimeOfDay reset"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartNewGameProgress: Notebook / Photo / Carry / WorldState / Puzzle / Story / Dialogue / Guide / TimeOfDay reset"));
 }
 
 void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStartTag, bool bAutoSaveOnArrival)

@@ -82,6 +82,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void CloseNotebook();
 
+	// 플레이어가 직접 닫을 때 (토글 키, Btn_Close, 일시정지 쪽 Esc). CloseNotebook + 닫는 소리
+	void CloseNotebookByPlayer();
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void ToggleNotebook();
 
@@ -675,9 +678,6 @@ private:
 
 	// 추리 결과 효과음 재생 (bIsUISound = true, 일시정지 중에도 들림)
 	void PlayDeductionSound(const TSoftObjectPtr<USoundBase>& Sound);
-
-	// 플레이어가 직접 닫을 때 (토글 키, Btn_Close). CloseNotebook + 닫는 소리
-	void CloseNotebookByPlayer();
 
 	// 여닫는 소리 재생 (bIsUISound = true, NotebookSoundMinInterval 안에 다시 요청하면 무시)
 	void PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound, float VolumeMultiplier = 1.0f);

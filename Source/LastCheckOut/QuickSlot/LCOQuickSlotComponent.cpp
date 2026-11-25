@@ -30,7 +30,7 @@ void ULCOQuickSlotComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// BP에서 배열 크기를 바꿨어도 항상 4칸 유지
+	// BP에서 배열 크기를 바꿨어도 항상 NumSlots(5)칸 유지
 	SlotItemIDs.SetNum(NumSlots);
 
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
@@ -662,11 +662,43 @@ bool ULCOQuickSlotComponent::UseSlot(int32 SlotIndex)
 	);
 
 	OnQuickSlotItemUsed.Broadcast(SlotIndex, ItemID);
+	PlayItemUseSound(ItemID);
 
 	// UI를 갱신한다.
 	RefreshWidgets();
 
 	return true;
+}
+
+bool ULCOQuickSlotComponent::UseItemFromInventory(FName ItemID)
+{
+	UInventoryComponent* Inventory = GetInventory();
+	if (ItemID.IsNone() || !Inventory || !Inventory->UseItem(ItemID))
+	{
+		return false;
+	}
+
+	OnQuickSlotItemUsed.Broadcast(INDEX_NONE, ItemID);
+	PlayItemUseSound(ItemID);
+	RefreshWidgets();
+	return true;
+}
+
+void ULCOQuickSlotComponent::PlayItemUseSound(FName ItemID) const
+{
+	// 소비 아이템만 (손전등 등 장비는 자체 소리가 있음)
+	const UInventoryComponent* Inventory = GetInventory();
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	if (ItemUseSound.IsNull() || !ItemData || ItemData->ItemType != EItemType::Consumable)
+	{
+		return;
+	}
+
+	// 작은 SoundCue라 처음 한 번만 동기 로드 (이후에는 메모리에 있음)
+	if (USoundBase* Sound = ItemUseSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound);
+	}
 }
 
 

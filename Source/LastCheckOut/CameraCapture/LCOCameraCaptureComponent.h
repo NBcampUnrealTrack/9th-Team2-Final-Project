@@ -33,6 +33,15 @@ enum class ELCOCameraCaptureResult : uint8
 
 };
 
+// 뷰파인더 조준 상태 (초점 맞물림 연출용)
+UENUM(BlueprintType)
+enum class ELCOCameraAimState : uint8
+{
+	None        UMETA(DisplayName = "대상 없음"),
+	Capturable  UMETA(DisplayName = "찍을 수 있는 단서"),
+	Captured    UMETA(DisplayName = "이미 찍은 곳"),
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FOnCameraCaptureFailed,
 	ELCOCameraCaptureResult,
@@ -65,6 +74,10 @@ public:
 	// 아직 안 찍은 단서인지는 일부러 알려주지 않음 → 카메라로 훑어서 단서를 찾는 악용 방지
 	UFUNCTION(BlueprintPure, Category="LCO|Camera")
 	bool IsAimingAtCapturedTarget() const;
+
+	// 뷰파인더용 조준 상태: 지금 셔터를 누르면 성공할 대상이면 Capturable (초점선이 맞물림)
+	UFUNCTION(BlueprintPure, Category="LCO|Camera")
+	ELCOCameraAimState GetAimState() const;
 
 	// 다음 촬영까지 남은 시간(초). 0이면 바로 촬영 가능
 	UFUNCTION(BlueprintPure, Category="LCO|Camera")
@@ -111,8 +124,20 @@ public:
 	// 다음 촬영이 가능한 월드 시간
 	float NextCaptureAllowedTime = 0.0f;
 
-protected:
+	// ---------- 실사진 (촬영 성공 시 플레이어 화면을 캡처해 수첩 사진으로 사용) ----------
 
+	// 실제 화면(UI 제외 스크린샷)을 찍어 수첩 사진으로 쓸지 (끄면 DT_NotebookData 이미지만 사용)
+	// 보이는 화면 그대로라 맵의 Post Process Volume(1993 필름 톤 등)이 그대로 들어감
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera|Photo")
+	bool bCaptureRealPhoto = true;
+
+	// 사진 해상도 (PNG 저장 크기). 화면을 이 비율로 가운데 잘라 줄임
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera|Photo",
+		meta=(EditCondition="bCaptureRealPhoto", ClampMin="64", ClampMax="4096"))
+	FIntPoint PhotoResolution = FIntPoint(1024, 576);
+
+
+protected:
 	// 조준 중인 촬영 지점과 거리 (MaxTraceDistance까지 탐색, 거리 판정 없음)
 	ULCOCameraCapturePointComponent* TraceCaptureTarget(float& OutDistance) const;
 
@@ -128,6 +153,9 @@ protected:
 		ULCOCameraCapturePointComponent* CapturePoint
 	);
 
+	// 지금 화면을 사진으로 찍고, 완성되면(다음 그리기) OnPhotoCaptured 방송. 실패 / 꺼짐이면 FallbackImage로 바로 방송
+	void TakePhotoAndBroadcast(FName EntryID, UTexture2D* FallbackImage, const FText& Title, const FText& Description);
+
 	// 촬영 가능 여부 판정 (Capture와 IsAimingAtCapturedTarget이 같은 기준을 쓰도록 공용)
 	// 성공이면 OutRow에 수첩 DataTable 행을 담음. bLogWarnings = false면 매 프레임 호출해도 로그를 남기지 않음
 	ELCOCameraCaptureResult ValidateCapturePoint(
@@ -135,4 +163,4 @@ protected:
 		const FLCONotebookEntry*& OutRow,
 		bool bLogWarnings
 	) const;
-};
+};

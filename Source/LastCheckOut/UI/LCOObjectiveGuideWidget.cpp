@@ -81,6 +81,7 @@ ULCOObjectiveGuideWidget::ULCOObjectiveGuideWidget(const FObjectInitializer& Obj
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_SPRINT"), { TEXT("Sprint") }, TEXT("IA_Sprint")));
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_CROUCH"), { TEXT("Crouch") }, TEXT("IA_Crouch")));
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_INTERACT"), { TEXT("Interact") }, TEXT("IA_Interact")));
+	ControlHints.Add(MakeHint(TEXT("KEYBIND_INVENTORY"), { TEXT("Inventory") }, TEXT("IA_Inventory")));
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_NOTEBOOK"), { TEXT("Notebook") }, TEXT("IA_Notebook")));
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_QUICKSLOT"), { TEXT("QuickSlot") }, TEXT("IA_QuickSlot")));
 }

@@ -32,6 +32,7 @@ struct FLCONotificationEntry
  * - 기능 쪽 이벤트를 받아서 띄움. 기능 코드가 이 서브시스템을 직접 부르지 않아도 됨
  *   UInventoryComponent::OnItemAdded      → 아이템 획득 알림 (필드 아이템 / 수납장 / 대화 지급 모두)
  *   ULCONotebookSubsystem::OnNotebookEntryAdded → NotebookNotificationIds에 있는 분류만 알림 (기본: 증언)
+ *   사진 분류(카메라 촬영)는 bShowPhotoNotification이면 PhotoNotificationDelay 뒤 썸네일 알림 ("수첩에 기록됨" + 대상 이름)
  * - 대화 중에 생긴 알림은 모아 두었다가 대화가 끝나면 표시 (대사를 읽는 동안 놓치지 않도록)
  *   수첩 알림은 같은 분류끼리 한 줄로 합침 (예: "증언 2건 기록  [J]")
  * - 세이브 불러오기는 인벤토리 직접 복원 / 수첩 RestoreEntries를 쓰므로 알림이 뜨지 않음
@@ -54,6 +55,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notification", meta = (DisplayName = "Show Item Acquired Notification", CPP_Default_DisplayTime = "3.0"))
 	bool ShowItemAcquiredNotification(FName ItemID, float DisplayTime = 3.0f);
+
+	// 사진 기록 알림 (실사진 → 없으면 수첩 항목 Image). 수첩에 없는 EntryID면 false
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notification", meta = (DisplayName = "Show Photo Notification"))
+	bool ShowPhotoNotification(FName EntryID);
 
 private:
 	UFUNCTION()
@@ -86,6 +91,10 @@ private:
 	void RequestPendingFlush();
 	bool TickPendingFlush(float DeltaTime);
 	void FlushPendingNotifications();
+
+	// PhotoNotificationDelay 뒤 사진 알림 (대화 중이면 보류)
+	void QueuePhotoNotification(FName EntryID);
+	TArray<FTSTicker::FDelegateHandle> PhotoDelayHandles;
 
 	// 수첩 알림 키 안내 (키 설정의 NotebookKeyMappingName 키 이름, 없으면 빈 칸)
 	FText GetNotebookKeyHint() const;
@@ -133,9 +142,21 @@ private:
 	bool bShowItemAcquiredOnInventoryAdd = true;
 
 	// 수첩 분류 → 알림 문구 키(UI.csv). 여기 있는 분류만 기록 시 알림
-	// (단서 = 아이템 획득 알림, 사진 = 카메라 팝업, 목표 = 이정표, 추리 = 독백으로 이미 표시되므로 기본은 증언만)
+	// (단서 = 아이템 획득 알림, 사진 = 아래 사진 알림, 목표 = 이정표, 추리 = 독백으로 이미 표시되므로 기본은 증언만)
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification")
 	TMap<ELCONotebookCategory, FName> NotebookNotificationIds;
+
+	// 사진 분류가 수첩에 기록되면 "수첩에 기록됨" 사진 알림 (카메라 촬영 / 자동 촬영)
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification|Photo")
+	bool bShowPhotoNotification = true;
+
+	// 사진 알림이 뜨기까지 지연(초): 촬영 플래시가 빠진 뒤 뜨도록
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification|Photo", meta = (ClampMin = "0.0"))
+	float PhotoNotificationDelay = 0.35f;
+
+	// 사진 알림 표시 시간(초)
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification|Photo", meta = (ClampMin = "0.1"))
+	float PhotoNotificationDisplayTime = 3.0f;
 
 	// 대화 중 알림을 대화가 끝난 뒤로 미룰지
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification")
@@ -150,6 +171,7 @@ private:
 
 	// 보류 중인 알림 (들어온 순서)
 	TArray<FName> PendingItemIDs;
+	TArray<FName> PendingPhotoIDs;
 	TArray<TPair<ELCONotebookCategory, int32>> PendingNotebookCounts;
 	FTSTicker::FDelegateHandle PendingFlushHandle;
 

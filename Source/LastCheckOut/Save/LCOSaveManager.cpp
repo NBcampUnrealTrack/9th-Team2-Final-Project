@@ -6,6 +6,7 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "Save/LCOWorldStateSubsystem.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -196,6 +197,15 @@ void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int
 {
 	bIsSaving = false;
 
+	// [사진] 저장에 성공했을 때만 이번 플레이 사진(_Session)을 슬롯 폴더로 복사 → 세이브와 사진이 항상 같은 시점
+	if (bSuccess)
+	{
+		if (ULCOPhotoSubsystem* PhotoSubsystem = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+		{
+			PhotoSubsystem->CommitSessionToSlot(SlotName);
+		}
+	}
+
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame finished: Slot = %s, Success = %s"),
 		*SlotName, bSuccess ? TEXT("true") : TEXT("false"));
@@ -282,6 +292,19 @@ bool ULCOSaveManager::ApplyLoadedData()
 		StorySubsystem->RestoreStoryState(LoadedSaveGame->ChapterID, LoadedSaveGame->ObjectiveID, LoadedSaveGame->CompletedObjectives);
 		StorySubsystem->RestoreStoryFlags(LoadedSaveGame->StoryFlags);
 		StorySubsystem->RestoreStateFlags(LoadedSaveGame->StateFlags);
+	}
+
+	// [사진] 슬롯 폴더 사진을 다시 로드 (수첩 복원 전에 해야 수첩 UI가 처음부터 실사진을 씀)
+	// 파일 이름이 CaptureID = 수첩 EntryID라 세이브에 따로 저장한 항목 없이 수첩 항목 ID로 찾음
+	if (ULCOPhotoSubsystem* PhotoSubsystem = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+	{
+		TArray<FName> EntryIDs;
+		EntryIDs.Reserve(LoadedSaveGame->NotebookEntries.Num());
+		for (const FLCONotebookEntry& Entry : LoadedSaveGame->NotebookEntries)
+		{
+			EntryIDs.Add(Entry.EntryID);
+		}
+		PhotoSubsystem->RestoreFromSlot(SaveSlotName, EntryIDs);
 	}
 
 	// [수첩] 기존 기록을 비우고 저장된 기록으로 다시 채움

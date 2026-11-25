@@ -106,6 +106,10 @@ private:
 
 	// 일시정지 메뉴를 열기 전에 수첩 / 인벤토리 / 수납장 닫기
 	void CloseOtherMenus();
+
+	// Esc(IA_Options)용: 인벤토리 / 수첩 / 수납장 / 휴대폰 메뉴 중 열린 창이 있으면 그 창만 닫고 true
+	// 휴대폰 보고 대기 중이면 닫지 않고 true (Esc 무시). 대화창은 대상 아님 (일시정지로 대화가 취소되는 기존 동작 유지)
+	bool CloseOpenGameWindows();
 	void BindLocalizationEvents();
 	void UnbindLocalizationEvents();
 	void RefreshLocalizedTexts();

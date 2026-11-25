@@ -230,7 +230,83 @@ void ULCOPauseMenuWidget::HandleOptionsRequested()
 		return;
 	}
 
+	// 일시정지가 닫혀 있을 때: 인벤토리 / 수첩 / 수납장 / 휴대폰 메뉴가 열려 있으면 그 창만 닫고 끝
+	if (!IsInViewport() && CloseOpenGameWindows())
+	{
+		return;
+	}
+
 	TogglePauseMenu();
+}
+
+bool ULCOPauseMenuWidget::CloseOpenGameWindows()
+{
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC)
+	{
+		return false;
+	}
+
+	bool bClosedAny = false;
+	TArray<UUserWidget*> FoundWidgets;
+
+	// 휴대폰 메뉴 (보고 대기 중이면 Esc 무시)
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
+	for (UUserWidget* Widget : FoundWidgets)
+	{
+		ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
+		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == PC && PhoneMenu->IsInViewport())
+		{
+			if (PhoneMenu->IsPauseBlockedByReport())
+			{
+				return true;
+			}
+
+			PhoneMenu->ClosePhoneMenu();
+			bClosedAny = true;
+		}
+	}
+
+	// 수첩 (닫는 소리 포함)
+	FoundWidgets.Reset();
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCONotebookWidget::StaticClass(), false);
+	for (UUserWidget* Widget : FoundWidgets)
+	{
+		ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
+		if (Notebook && Notebook->GetOwningPlayer() == PC && Notebook->IsNotebookOpen())
+		{
+			Notebook->CloseNotebookByPlayer();
+			bClosedAny = true;
+		}
+	}
+
+	// 인벤토리
+	FoundWidgets.Reset();
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOInventoryWidget::StaticClass(), false);
+	for (UUserWidget* Widget : FoundWidgets)
+	{
+		ULCOInventoryWidget* Inventory = Cast<ULCOInventoryWidget>(Widget);
+		if (Inventory && Inventory->GetOwningPlayer() == PC && Inventory->IsInventoryOpen())
+		{
+			Inventory->CloseInventory();
+			bClosedAny = true;
+		}
+	}
+
+	// 수납장 (CloseContainer가 수납장 액터 닫기 + 입력 모드 복구까지)
+	FoundWidgets.Reset();
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOContainerWidget::StaticClass(), false);
+	for (UUserWidget* Widget : FoundWidgets)
+	{
+		ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
+		if (ContainerWidget && ContainerWidget->GetOwningPlayer() == PC && ContainerWidget->IsInViewport())
+		{
+			ContainerWidget->CloseContainer();
+			bClosedAny = true;
+		}
+	}
+
+	return bClosedAny;
 }
 
 bool ULCOPauseMenuWidget::CloseSettingsWidget()

@@ -21,6 +21,7 @@ MENU_NEW_GAME,새 게임,New Game,ニューゲーム,新游戏,新遊戲,Nueva p
 MENU_CONTINUE,이어하기,Continue,続きから,继续,繼續,Continuar,Continuer,Fortsetzen,Continuar,Jatka
 MENU_SETTINGS,설정,Settings,設定,设置,設定,Ajustes,Paramètres,Einstellungen,Configurações,Asetukset
 MENU_QUIT,게임 종료,Quit Game,ゲームを終了,退出游戏,離開遊戲,Salir del juego,Quitter le jeu,Spiel beenden,Sair do jogo,Lopeta peli
+TITLE_PRESS_ANY_KEY,아무 키나 누르세요,Press Any Key,いずれかのキーを押してください,按任意键,按任意鍵,Pulsa cualquier tecla,Appuyez sur une touche,Beliebige Taste drücken,Pressione qualquer tecla,Paina mitä tahansa näppäintä
 MENU_RESUME,게임으로 돌아가기,Return to Game,ゲームに戻る,返回游戏,返回遊戲,Volver al juego,Retour au jeu,Zurück zum Spiel,Voltar ao jogo,Palaa peliin
 SETTINGS_TITLE,설정,Settings,設定,设置,設定,Ajustes,Paramètres,Einstellungen,Configurações,Asetukset
 SETTINGS_LANGUAGE,언어,Language,言語,语言,語言,Idioma,Langue,Sprache,Idioma,Kieli
@@ -46,6 +47,15 @@ CONTAINER_FRONT_DESK_DRAWER,프런트 서랍,Front Desk Drawer,フロントの�
 CONTAINER_SAFE,금고,Safe,金庫,保险箱,保險箱,Caja fuerte,Coffre-fort,Tresor,Cofre,Kassakaappi
 INVENTORY_TITLE,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
 INVENTORY_EMPTY,소지품이 없다.,No items in inventory.,持ち物は何もない。,没有携带任何物品。,沒有攜帶任何物品。,No llevas ningún objeto.,Vous ne portez aucun objet.,Du hast keine Gegenstände dabei.,Você não possui nenhum item.,Sinulla ei ole esineitä.
+INVENTORY_USE,사용,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
+INVENTORY_TAB_CONSUMABLES,소모품,Consumables,消耗品,消耗品,消耗品,Consumibles,Consommables,Verbrauchsgüter,Consumíveis,Kulutustavarat
+INVENTORY_TAB_ITEMS,소지품,Items,持ち物,物品,物品,Objetos,Objets,Gegenstände,Itens,Esineet
+INVENTORY_TAB_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Pruebas,Preuves,Beweise,Provas,Todisteet
+ITEM_TYPE_CONSUMABLE,소모품,Consumable,消耗品,消耗品,消耗品,Consumible,Consommable,Verbrauchsgegenstand,Consumível,Kulutustavara
+ITEM_TYPE_KEYITEM,중요 아이템,Key Item,重要アイテム,关键物品,關鍵物品,Objeto clave,Objet clé,Schlüsselgegenstand,Item-chave,Avainesine
+ITEM_TYPE_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Prueba,Preuve,Beweisstück,Evidência,Todiste
+ITEM_TYPE_PASSIVE,소지 효과,Passive,所持効果,被动物品,被動物品,Pasivo,Passif,Passiv,Passivo,Passiivinen
+ITEM_TYPE_EQUIPMENT,장비,Equipment,装備,装备,裝備,Equipo,Équipement,Ausrüstung,Equipamento,Varuste
 NOTEBOOK_OBJECTIVES,목표,Objectives,目標,目标,目標,Objetivos,Objectifs,Ziele,Objetivos,Tavoitteet
 NOTEBOOK_CLUES,단서,Clues,手がかり,线索,線索,Pistas,Indices,Hinweise,Pistas,Vihjeet
 NOTEBOOK_TESTIMONIES,증언,Testimonies,証言,证词,證詞,Testimonios,Témoignages,Aussagen,Depoimentos,Todistukset
@@ -168,7 +178,9 @@ OBJECTIVE_C1_INVESTIGATE_FALL,실족사를 조사하자,Look into the accidental
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
 NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
 NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu
+NOTIFICATION_NOTEBOOK_PHOTO,수첩에 기록됨,Recorded in notebook,手帳に記録,已记入笔记本,已記入筆記本,Anotado en la libreta,Noté dans le carnet,Im Notizbuch notiert,Anotado no caderno,Kirjattu muistikirjaan
 CAMERA_AIM_ALREADY_CAPTURED,이미 찍은 곳,Already photographed,撮影済み,已拍摄过,已拍攝過,Ya fotografiado,Déjà photographié,Bereits fotografiert,Já fotografado,Jo kuvattu
+CAMERA_FILM_WINDING,필름 감는 중,Winding film,フィルム巻き上げ中,正在卷片,正在捲片,Avanzando la película,Avance du film,Film wird transportiert,Avançando o filme,Filmiä kelataan
 PHOTO_FAIL_TOO_CLOSE,좀 더 멀리서 찍어야겠다.,I should step back a bit.,もう少し離れて撮らないと。,得站远一点再拍。,得站遠一點再拍。,Debería alejarme un poco.,Je devrais reculer un peu.,Ich sollte etwas zurückgehen.,Preciso me afastar um pouco.,Pitää ottaa vähän kauempaa.
 PHOTO_FAIL_TOO_FAR,좀 더 가까이서 찍어야겠다.,I should get a little closer.,もう少し近づいて撮らないと。,得靠近一点再拍。,得靠近一點再拍。,Debería acercarme un poco.,Je devrais m'approcher un peu.,Ich sollte etwas näher rangehen.,Preciso chegar mais perto.,Pitää mennä vähän lähemmäs.
 PHOTO_FAIL_OUTDOOR_FIRST,밖부터 다 찍고 오자.,Let's finish outside first.,先に外を全部撮ってこよう。,先把外面拍完吧。,先把外面拍完吧。,Primero terminaré fuera.,Finissons d'abord dehors.,Erst draußen fertig machen.,Primeiro termino lá fora.,Hoidetaan ensin ulkona.

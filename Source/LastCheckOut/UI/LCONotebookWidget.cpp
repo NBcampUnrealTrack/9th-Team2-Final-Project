@@ -2,6 +2,7 @@
 
 #include "UI/LCONotebookListItemWidget.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
@@ -916,13 +917,15 @@ void ULCONotebookWidget::RebuildEntryList()
 		{
 			ApplyEntryTags(Item, CurrentEntries[i]);
 		}
-		Item->SetThumbnail(CurrentEntries[i].Image);
+		// 카메라로 찍은 실사진이 있으면 실사진, 없으면 DT 이미지
+		UTexture2D* EntryImage = ULCOPhotoSubsystem::ResolveEntryImage(this, CurrentEntries[i]);
+		Item->SetThumbnail(EntryImage);
 		const bool bHasSubtitle = (TabCategory == ELCONotebookCategory::Deduction);
 		Item->SetSubtitle(bHasSubtitle
 			? FText::FromString(FString::Printf(TEXT("No.%d"), i + 1))
 			: FText::GetEmpty());
 		// 사진이 없으면 분류 아이콘 (추리 카드는 No.N 글자가 대신함)
-		Item->SetPlaceholderIcon((!CurrentEntries[i].Image && !bHasSubtitle) ? CategoryIcons.FindRef(TabCategory).Get() : nullptr);
+		Item->SetPlaceholderIcon((!EntryImage && !bHasSubtitle) ? CategoryIcons.FindRef(TabCategory).Get() : nullptr);
 		Item->SetCheckboxVisible(TabCategory == ELCONotebookCategory::Objective);
 		const bool bDone = IsEntryDone(CurrentEntries[i]);
 		Item->SetDone(bDone);
@@ -994,9 +997,9 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 
 	if (Img_DetailImage)
 	{
-		if (Entry.Image)
+		if (UTexture2D* EntryImage = ULCOPhotoSubsystem::ResolveEntryImage(this, Entry))
 		{
-			Img_DetailImage->SetBrushFromTexture(Entry.Image);
+			Img_DetailImage->SetBrushFromTexture(EntryImage);
 			Img_DetailImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 			SetDetailPhotoVisible(true);
 		}
@@ -2129,7 +2132,7 @@ void ULCONotebookWidget::UpdateDeductionSlotVisual(int32 SlotIndex, const FLCONo
 		return;
 	}
 
-	UTexture2D* PhotoTexture = Entry ? Entry->Image.Get() : nullptr;
+	UTexture2D* PhotoTexture = Entry ? ULCOPhotoSubsystem::ResolveEntryImage(this, *Entry) : nullptr;
 	UTexture2D* IconTexture = (Entry && !PhotoTexture) ? CategoryIcons.FindRef(Entry->Category).Get() : nullptr;
 
 	auto Show = [](UImage* Image, bool bShow)
@@ -2375,4 +2378,4 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 	}
 
 	OnDeductionResult(Result);
-}
+}

@@ -17,6 +17,7 @@
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "Sound/SoundBase.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCONotificationPopupWidget.h"
@@ -82,7 +83,13 @@ void ULCONotificationSubsystem::Deinitialize()
 		FTSTicker::GetCoreTicker().RemoveTicker(PendingFlushHandle);
 		PendingFlushHandle.Reset();
 	}
+	for (FTSTicker::FDelegateHandle& Handle : PhotoDelayHandles)
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+	}
+	PhotoDelayHandles.Empty();
 	PendingItemIDs.Empty();
+	PendingPhotoIDs.Empty();
 	PendingNotebookCounts.Empty();
 
 	CleanupNotifications();
@@ -151,6 +158,72 @@ bool ULCONotificationSubsystem::ShowItemAcquiredNotification(FName ItemID, float
 		*GetNameSafe(Icon),
 		*GetNameSafe(NotificationWidget));
 	return true;
+}
+
+bool ULCONotificationSubsystem::ShowPhotoNotification(FName EntryID)
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+
+	FLCONotebookEntry Entry;
+	if (!Notebook || !Notebook->FindEntry(EntryID, Entry))
+	{
+		return false;
+	}
+
+	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget();
+	if (!NotificationWidget)
+	{
+		return false;
+	}
+
+	const ULCOPhotoSubsystem* PhotoSubsystem = GameInstance->GetSubsystem<ULCOPhotoSubsystem>();
+	UTexture2D* Photo = PhotoSubsystem ? PhotoSubsystem->GetEntryImage(Entry) : Entry.Image.Get();
+
+	NotificationWidget->SetPhotoNotification(EntryID, Photo, Entry.Title);
+	StartNotification(NotificationWidget, EntryID, PhotoNotificationDisplayTime);
+	return true;
+}
+
+void ULCONotificationSubsystem::QueuePhotoNotification(FName EntryID)
+{
+	auto ShowOrDefer = [this](FName InEntryID)
+	{
+		if (ShouldDeferNotifications())
+		{
+			PendingPhotoIDs.Add(InEntryID);
+			RequestPendingFlush();
+			return;
+		}
+		ShowPhotoNotification(InEntryID);
+	};
+
+	if (PhotoNotificationDelay <= 0.0f)
+	{
+		ShowOrDefer(EntryID);
+		return;
+	}
+
+	// 코어 티커: 게임 시간이 느려지거나 멈춰도(퀵슬롯 휠 0.3배 등) 실제 시간 기준으로 뜸
+	TSharedRef<FTSTicker::FDelegateHandle> HandleRef = MakeShared<FTSTicker::FDelegateHandle>();
+	*HandleRef = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+		[this, EntryID, ShowOrDefer, HandleRef](float) -> bool
+		{
+			// 실사진(스크린샷)이 아직 안 왔으면 조금 더 기다림 (스크린샷 시간 초과가 상한)
+			const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+			const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+			const ULCOPhotoSubsystem* PhotoSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOPhotoSubsystem>() : nullptr;
+			if (PhotoSubsystem && PhotoSubsystem->IsPhotoPending(EntryID))
+			{
+				return true;
+			}
+
+			PhotoDelayHandles.Remove(*HandleRef);
+			ShowOrDefer(EntryID);
+			return false; // 한 번만
+		}), PhotoNotificationDelay);
+	PhotoDelayHandles.Add(*HandleRef);
 }
 
 void ULCONotificationSubsystem::StartNotification(ULCONotificationPopupWidget* NotificationWidget, FName EntryId, float DisplayTime)
@@ -535,6 +608,13 @@ void ULCONotificationSubsystem::HandleInventoryItemAdded(FName ItemID, int32 /*Q
 
 void ULCONotificationSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
 {
+	// 사진: 플래시가 빠진 뒤 썸네일 알림 (같은 분류 합치기 없이 장마다)
+	if (Entry.Category == ELCONotebookCategory::Photo && bShowPhotoNotification)
+	{
+		QueuePhotoNotification(Entry.EntryID);
+		return;
+	}
+
 	const FName* NotificationId = NotebookNotificationIds.Find(Entry.Category);
 	if (!NotificationId || NotificationId->IsNone())
 	{
@@ -597,6 +677,8 @@ bool ULCONotificationSubsystem::TickPendingFlush(float /*DeltaTime*/)
 void ULCONotificationSubsystem::FlushPendingNotifications()
 {
 	const TArray<FName> ItemIDs = MoveTemp(PendingItemIDs);
+	const TArray<FName> PhotoIDs = MoveTemp(PendingPhotoIDs);
+	PendingPhotoIDs.Reset();
 	const TArray<TPair<ELCONotebookCategory, int32>> NotebookCounts = MoveTemp(PendingNotebookCounts);
 	PendingItemIDs.Reset();
 	PendingNotebookCounts.Reset();
@@ -604,6 +686,11 @@ void ULCONotificationSubsystem::FlushPendingNotifications()
 	for (const FName& ItemID : ItemIDs)
 	{
 		ShowItemAcquiredNotification(ItemID);
+	}
+
+	for (const FName& PhotoID : PhotoIDs)
+	{
+		ShowPhotoNotification(PhotoID);
 	}
 
 	const FText KeyHint = GetNotebookKeyHint();

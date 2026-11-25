@@ -13,7 +13,7 @@ public class LastCheckOut : ModuleRules
 				"NavigationSystem", "GameplayTasks", "UMG", "Slate", "SlateCore", "MoviePlayer", 
 				"GameplayTags","PhysicsCore", "DeveloperSettings", "Slate", "SlateCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ImageWrapper" }); // 카메라 실사진 PNG 저장 / 불러오기 (LCOPhotoSubsystem)
 
 		PublicIncludePaths.AddRange(new string[]
 		{

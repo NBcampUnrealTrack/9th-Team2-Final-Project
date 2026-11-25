@@ -214,7 +214,9 @@ void ULCOCameraUISubsystem::HandlePhotoCaptured(FName CaptureID, UTexture2D* Pho
 {
 	if (CameraUIWidget)
 	{
-		CameraUIWidget->ShowPhoto(CaptureID, PhotoImage, PhotoTitle, PhotoDescription);
+		// 실사진이 완성된 뒤 호출됨 (사진 밝기에 맞춘 플래시 + 필름 감는 중)
+		// 사진 팝업은 띄우지 않음 → "수첩에 기록됨" 알림(LCONotificationSubsystem)이 대신 알려 줌
+		CameraUIWidget->PlayCaptureFlash(true);
 	}
 }
 
@@ -222,6 +224,11 @@ void ULCOCameraUISubsystem::HandleCaptureFailed(ELCOCameraCaptureResult Result)
 {
 	if (CameraUIWidget)
 	{
+		// 셔터는 눌린 경우 (대상 없음 / 이미 찍음)는 연출만 (캐릭터 촬영 동작과 같은 기준)
+		if (Result == ELCOCameraCaptureResult::NoTarget || Result == ELCOCameraCaptureResult::AlreadyCaptured)
+		{
+			CameraUIWidget->PlayCaptureFlash(false);
+		}
 		CameraUIWidget->ShowCaptureFailed(Result);
 	}
 }

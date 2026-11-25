@@ -1,9 +1,6 @@
 #include "UI/LCOInventoryItemWidget.h"
 
-#include "UI/LCOQuickSlotDragOperation.h"
-#include "UI/LCOQuickSlotEntryWidget.h"
-#include "QuickSlot/LCOQuickSlotComponent.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/Button.h"
 #include "Components/Image.h"
 #include "GameFramework/Pawn.h"
 #include "InputCoreTypes.h"
@@ -13,6 +10,25 @@
 #include "Inventory/InventoryComponent.h"
 #include "Item/ItemData.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+
+void ULCOInventoryItemWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	if (ItemButton)
+	{
+		ItemButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleItemButtonClicked);
+		ItemButton->OnClicked.AddDynamic(this, &ThisClass::HandleItemButtonClicked);
+	}
+}
+
+void ULCOInventoryItemWidget::HandleItemButtonClicked()
+{
+	if (!ItemID.IsNone())
+	{
+		OnItemSelected.Broadcast(ItemID);
+	}
+}
 
 void ULCOInventoryItemWidget::SetItem(FName InItemID, int32 InQuantity, const FText& InDisplayName, UTexture2D* InIcon)
 {
@@ -26,9 +42,17 @@ void ULCOInventoryItemWidget::SetItem(FName InItemID, int32 InQuantity, const FT
 		ItemNameText->SetText(InDisplayName);
 	}
 
+	// 빈 칸이면 채움 표시 숨김
+	if (Img_SlotFilled)
+	{
+		Img_SlotFilled->SetVisibility(ItemID.IsNone() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+	}
+
 	if (QuantityText)
 	{
+		// 수량은 2개 이상일 때만 표시
 		QuantityText->SetText(FText::AsNumber(Quantity));
+		QuantityText->SetVisibility(Quantity >= 2 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	if (ItemIconImage)
@@ -50,77 +74,51 @@ void ULCOInventoryItemWidget::SetItem(FName InItemID, int32 InQuantity, const FT
 void ULCOInventoryItemWidget::SetSelected(bool bInSelected)
 {
 	bSelected = bInSelected;
-
-	if (Img_Selected)
-	{
-		Img_Selected->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	}
-
+	ApplySelectionVisual();
 	OnSelectedChanged(bSelected);
 }
 
-// ======================================================================
-// 퀵슬롯 드래그
-// ======================================================================
-
-ULCOQuickSlotComponent* ULCOInventoryItemWidget::GetQuickSlotComponent() const
+void ULCOInventoryItemWidget::ApplySelectionVisual()
 {
-	const APawn* Pawn = GetOwningPlayerPawn();
-	return Pawn ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
-}
-
-bool ULCOInventoryItemWidget::CanDragToQuickSlot() const
-{
-	const ULCOQuickSlotComponent* QuickSlot = GetQuickSlotComponent();
-	return QuickSlot && QuickSlot->CanAssignItem(ItemID);
-}
-
-FReply ULCOInventoryItemWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
-{
-	// 열쇠 / 증거품은 기존처럼 버튼 클릭으로 처리
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && CanDragToQuickSlot())
+	if (Img_Selected)
 	{
-		return UWidgetBlueprintLibrary::DetectDragIfPressed(InMouseEvent, this, EKeys::LeftMouseButton).NativeReply;
+		Img_Selected->SetVisibility((bSelected || bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 
-	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+	if (Img_Focus)
+	{
+		Img_Focus->SetVisibility((bFocused && !bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
 }
 
-void ULCOInventoryItemWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
+void ULCOInventoryItemWidget::FocusSlot()
 {
-	Super::NativeOnDragDetected(InGeometry, InMouseEvent, OutOperation);
-
-	if (!CanDragToQuickSlot())
+	if (ItemButton)
 	{
-		return;
+		ItemButton->SetKeyboardFocus();
 	}
-
-	ULCOQuickSlotDragOperation* Operation = NewObject<ULCOQuickSlotDragOperation>(this);
-	Operation->ItemID = ItemID;
-	Operation->SourceSlotIndex = INDEX_NONE;
-	Operation->QuickSlot = GetQuickSlotComponent();
-	Operation->Pivot = EDragPivot::CenterCenter;
-
-	// 마우스를 따라다니는 미리보기
-	// DragVisualClass 지정 시 퀵슬롯 칸과 같은 모양 (인벤토리 ↔ 퀵슬롯 이미지 통일)
-	if (DragVisualClass)
+	else
 	{
-		if (ULCOQuickSlotEntryWidget* DragVisual = CreateWidget<ULCOQuickSlotEntryWidget>(GetOwningPlayer(), DragVisualClass))
-		{
-			DragVisual->SetSlotData(INDEX_NONE, ItemID, Icon, DisplayName, Quantity);
-			DragVisual->SetVisibility(ESlateVisibility::HitTestInvisible);
-			Operation->DefaultDragVisual = DragVisual;
-		}
+		SetKeyboardFocus();
 	}
-	else if (ULCOInventoryItemWidget* DragVisual = CreateWidget<ULCOInventoryItemWidget>(GetOwningPlayer(), GetClass()))
-	{
-		DragVisual->SetItem(ItemID, Quantity, DisplayName, Icon);
-		DragVisual->SetVisibility(ESlateVisibility::HitTestInvisible);
-		Operation->DefaultDragVisual = DragVisual;
-	}
-
-	OutOperation = Operation;
 }
+
+void ULCOInventoryItemWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnAddedToFocusPath(InFocusEvent);
+	bFocused = true;
+	ApplySelectionVisual();
+}
+
+void ULCOInventoryItemWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
+	bFocused = false;
+	ApplySelectionVisual();
+}
+
+// (삭제) 퀵슬롯 드래그: GetQuickSlotComponent / CanDragToQuickSlot / NativeOnPreviewMouseButtonDown / NativeOnDragDetected
+//        모든 아이템의 클릭은 ItemButton OnClicked → HandleItemButtonClicked 하나로 처리
 
 // ======================================================================
 // 마우스 올리기 → 테두리
@@ -129,13 +127,15 @@ void ULCOInventoryItemWidget::NativeOnDragDetected(const FGeometry& InGeometry, 
 void ULCOInventoryItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
-	SetSelected(true);
+	bHovered = true;
+	ApplySelectionVisual();
 }
 
 void ULCOInventoryItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 {
 	Super::NativeOnMouseLeave(InMouseEvent);
-	SetSelected(false);
+	bHovered = false;
+	ApplySelectionVisual();
 }
 
 // ======================================================================

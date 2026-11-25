@@ -104,8 +104,12 @@ private:
 
 	bool TryResolveNotificationContainer(APlayerController* PlayerController);
 
+	// 사진 알림 전용 패널 (없으면 nullptr → 일반 패널 사용)
+	UPanelWidget* ResolvePhotoNotificationContainer(APlayerController* PlayerController);
+
 	// 위젯 생성 + 컨테이너에 추가 (bNewestAtBottom에 따라 맨 아래/맨 위). 내용 설정 후 StartLifetime은 호출한 쪽에서
-	ULCONotificationPopupWidget* CreateNotificationWidget();
+	// bPhoto면 사진 알림 패널(PhotoNotificationContainerName)에 추가 - 모양은 같고 위치만 다름
+	ULCONotificationPopupWidget* CreateNotificationWidget(bool bPhoto = false);
 	void StartNotification(ULCONotificationPopupWidget* NotificationWidget, FName EntryId, float DisplayTime);
 
 	void CleanupNotifications();
@@ -130,6 +134,11 @@ private:
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification")
 	FName NotificationContainerName = TEXT("VerticalBox_Notifications");
+
+	// "수첩에 기록됨" 사진 알림 전용 패널 이름 (같은 HUD 안). 카메라를 들면 이 패널만 뷰파인더에 맞춰 움직임
+	// 없으면 일반 알림 패널에 같이 쌓임
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Notification|Photo")
+	FName PhotoNotificationContainerName = TEXT("VerticalBox_PhotoNotifications");
 
 	UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Notification", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", ClampMax = "1.0"))
 	float OpacityStep = 0.2f;
@@ -168,6 +177,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPanelWidget> NotificationContainer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPanelWidget> PhotoNotificationContainer;
 
 	// 보류 중인 알림 (들어온 순서)
 	TArray<FName> PendingItemIDs;

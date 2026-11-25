@@ -1,15 +1,11 @@
 #include "UI/LCOCameraUIWidget.h"
 
 #include "Components/Image.h"
-#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/Widget.h"
 #include "Engine/GameInstance.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "EnhancedInputComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "InputAction.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "TimerManager.h"
 #include "GameFramework/Pawn.h"
@@ -42,7 +38,6 @@ void ULCOCameraUIWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 
 	// 시작 시 전부 숨김
-	SetPhotoPanelVisible(false);
 	SetMessagePanelVisible(false);
 
 	if (CameraModePanel)
@@ -75,23 +70,15 @@ void ULCOCameraUIWidget::NativeOnInitialized()
 	// 위젯 자체는 클릭을 막지 않음 (게임 조작 유지)
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
-	if (Txt_CloseHint)
-	{
-		Txt_CloseHint->SetText(GetUIText(TEXT("CAMERA_PHOTO_CLOSE_HINT")));
-	}
-
-	BindCloseInput();
 }
 
 void ULCOCameraUIWidget::NativeDestruct()
 {
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(PhotoTimerHandle);
 		World->GetTimerManager().ClearTimer(MessageTimerHandle);
 	}
 
-	UnbindCloseInput();
 	StopFilmWindSound(0.f);
 
 	Super::NativeDestruct();
@@ -121,7 +108,6 @@ void ULCOCameraUIWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	{
 		UpdateAimState(InDeltaTime);
 		UpdateFocusVisual(InDeltaTime);
-		UpdateCooldownBar();
 		return;
 	}
 
@@ -136,63 +122,6 @@ void ULCOCameraUIWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		// 퀵슬롯이 없으면 화면만 정리
 		SetCameraMode(false);
 	}
-}
-
-// ---------- 사진 팝업 ----------
-
-void ULCOCameraUIWidget::ShowPhoto(FName CaptureID, UTexture2D* PhotoImage, const FText& Title, const FText& Description)
-{
-	if (Img_Photo)
-	{
-		Img_Photo->SetBrushFromTexture(PhotoImage, false);
-	}
-
-	if (Txt_PhotoTitle)
-	{
-		Txt_PhotoTitle->SetText(Title);
-	}
-
-	if (Txt_PhotoDescription)
-	{
-		Txt_PhotoDescription->SetText(Description);
-	}
-
-	// 성공 팝업이 뜨면 실패 문구는 정리
-	HideMessage();
-
-	SetPhotoPanelVisible(true);
-	bPhotoVisible = true;
-
-	// 자동 닫힘 타이머 (이미 떠 있던 경우에도 재시작)
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(PhotoTimerHandle);
-
-		if (PhotoDisplayTime > 0.f)
-		{
-			World->GetTimerManager().SetTimer(PhotoTimerHandle, this, &ThisClass::HidePhoto, PhotoDisplayTime, false);
-		}
-	}
-
-	BP_OnPhotoShown(CaptureID);
-}
-
-void ULCOCameraUIWidget::HidePhoto()
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(PhotoTimerHandle);
-	}
-
-	if (!bPhotoVisible)
-	{
-		return;
-	}
-
-	SetPhotoPanelVisible(false);
-	bPhotoVisible = false;
-
-	BP_OnPhotoHidden();
 }
 
 // ---------- 실패 문구 ----------
@@ -279,62 +208,7 @@ void ULCOCameraUIWidget::SetCameraMode(bool bEquipped)
 	BP_OnCameraModeChanged(bCameraMode);
 }
 
-// ---------- 닫기 키 ----------
-
-void ULCOCameraUIWidget::BindCloseInput()
-{
-	if (bCloseInputBound || !ClosePhotoAction)
-	{
-		return;
-	}
-
-	APlayerController* PlayerController = GetOwningPlayer();
-	UEnhancedInputComponent* EIC = PlayerController ? Cast<UEnhancedInputComponent>(PlayerController->InputComponent) : nullptr;
-	if (!EIC)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOCameraUIWidget] EnhancedInputComponent not found - 닫기 키 바인딩 실패 (자동 닫힘만 동작)"));
-		return;
-	}
-
-	CloseBindingHandle = EIC->BindAction(ClosePhotoAction, ETriggerEvent::Started, this, &ThisClass::HandleClosePressed).GetHandle();
-	bCloseInputBound = true;
-}
-
-void ULCOCameraUIWidget::UnbindCloseInput()
-{
-	if (!bCloseInputBound)
-	{
-		return;
-	}
-
-	APlayerController* PlayerController = GetOwningPlayer();
-	if (UEnhancedInputComponent* EIC = PlayerController ? Cast<UEnhancedInputComponent>(PlayerController->InputComponent) : nullptr)
-	{
-		EIC->RemoveBindingByHandle(CloseBindingHandle);
-	}
-
-	bCloseInputBound = false;
-	CloseBindingHandle = 0;
-}
-
-void ULCOCameraUIWidget::HandleClosePressed()
-{
-	// 팝업이 없을 때는 아무것도 하지 않음 (같은 키를 다른 기능과 공유해도 안전)
-	if (bPhotoVisible)
-	{
-		HidePhoto();
-	}
-}
-
 // ---------- 내부 ----------
-
-void ULCOCameraUIWidget::SetPhotoPanelVisible(bool bVisible)
-{
-	if (PhotoPanel)
-	{
-		PhotoPanel->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	}
-}
 
 void ULCOCameraUIWidget::SetMessagePanelVisible(bool bVisible)
 {
@@ -412,25 +286,6 @@ void ULCOCameraUIWidget::ApplyAimState(bool bAimingAtCaptured, bool bForce)
 	BP_OnAimingAtCapturedTargetChanged(bAimingAtCaptured);
 }
 
-void ULCOCameraUIWidget::UpdateCooldownBar()
-{
-	if (!Bar_CaptureCooldown)
-	{
-		return;
-	}
-
-	const ULCOCameraCaptureComponent* CaptureComponent = GetCaptureComponent();
-	const float Remaining = CaptureComponent ? CaptureComponent->GetCooldownRemaining() : 0.f;
-	if (!CaptureComponent || Remaining <= 0.f || CaptureComponent->CaptureCooldown <= 0.f)
-	{
-		Bar_CaptureCooldown->SetVisibility(ESlateVisibility::Collapsed);
-		return;
-	}
-
-	Bar_CaptureCooldown->SetPercent(1.f - FMath::Clamp(Remaining / CaptureComponent->CaptureCooldown, 0.f, 1.f));
-	Bar_CaptureCooldown->SetVisibility(ESlateVisibility::HitTestInvisible);
-}
-
 void ULCOCameraUIWidget::ResetAimDisplay()
 {
 	ApplyAimState(false, true);
@@ -439,11 +294,6 @@ void ULCOCameraUIWidget::ResetAimDisplay()
 	bFocusLocked = false;
 	FocusAlpha = 0.f;
 	UpdateFocusVisual(0.f);
-
-	if (Bar_CaptureCooldown)
-	{
-		Bar_CaptureCooldown->SetVisibility(ESlateVisibility::Collapsed);
-	}
 }
 
 // ---------- 뷰파인더 초점 연출 ----------

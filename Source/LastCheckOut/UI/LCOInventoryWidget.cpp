@@ -17,9 +17,7 @@
 #include "Player/LCOPlayerController.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOInventoryItemWidget.h"
-#include "UI/LCOQuickSlotWidget.h"
 #include "UI/LCOContainerWidget.h"
-#include "QuickSlot/LCOQuickSlotComponent.h"
 
 void ULCOInventoryWidget::NativeOnInitialized()
 {
@@ -53,7 +51,6 @@ void ULCOInventoryWidget::NativeConstruct()
 void ULCOInventoryWidget::NativeDestruct()
 {
 	UnbindLocalizationEvents();
-	UnbindQuickSlotEvents();
 
 	if (bInventoryInputModeApplied && bRestoreGameInputOnClose)
 	{
@@ -106,15 +103,10 @@ void ULCOInventoryWidget::OpenInventory()
 	// 열 때마다 선택 초기화 (상세 패널 닫힌 상태로 시작)
 	SelectedItemID = NAME_None;
 	RefreshItems();
-
-	BindQuickSlotEvents();
-	RefreshQuickSlotPanel();
 }
 
 void ULCOInventoryWidget::CloseInventory()
 {
-	UnbindQuickSlotEvents();
-
 	if (bInventoryInputModeApplied && bRestoreGameInputOnClose)
 	{
 		RestoreGameInputMode();
@@ -281,66 +273,6 @@ void ULCOInventoryWidget::RestoreGameInputMode()
 	bInventoryInputModeApplied = false;
 }
 
-ULCOQuickSlotComponent* ULCOInventoryWidget::GetPlayerQuickSlot() const
-{
-	const APlayerController* PC = GetOwningPlayer();
-	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	return IsValid(Pawn) ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
-}
-
-void ULCOInventoryWidget::BindQuickSlotEvents()
-{
-	ULCOQuickSlotComponent* QuickSlot = GetPlayerQuickSlot();
-	if (BoundQuickSlot.Get() == QuickSlot)
-	{
-		return;
-	}
-
-	UnbindQuickSlotEvents();
-
-	if (QuickSlot)
-	{
-		QuickSlot->OnQuickSlotsChanged.AddUniqueDynamic(this, &ThisClass::HandleQuickSlotsChanged);
-		BoundQuickSlot = QuickSlot;
-	}
-}
-
-void ULCOInventoryWidget::UnbindQuickSlotEvents()
-{
-	if (ULCOQuickSlotComponent* QuickSlot = BoundQuickSlot.Get())
-	{
-		QuickSlot->OnQuickSlotsChanged.RemoveDynamic(this, &ThisClass::HandleQuickSlotsChanged);
-	}
-
-	BoundQuickSlot.Reset();
-}
-
-void ULCOInventoryWidget::HandleQuickSlotsChanged()
-{
-	RefreshQuickSlotPanel();
-}
-
-void ULCOInventoryWidget::RefreshQuickSlotPanel()
-{
-	if (!QuickSlotPanel)
-	{
-		return;
-	}
-
-	ULCOQuickSlotComponent* QuickSlot = GetPlayerQuickSlot();
-	if (!QuickSlot)
-	{
-		QuickSlotPanel->SetVisibility(ESlateVisibility::Collapsed);
-		return;
-	}
-
-	// HUD용 WBP를 재사용해도 항상 보이고, 칸은 드래그 앤 드롭 가능하게
-	QuickSlotPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	QuickSlotPanel->SetEntriesInteractive(true);
-	QuickSlotPanel->SetSelectedIndex(INDEX_NONE);
-	QuickSlotPanel->RefreshSlots(QuickSlot);
-}
-
 UInventoryComponent* ULCOInventoryWidget::GetPlayerInventory() const
 {
 	const APlayerController* PC = GetOwningPlayer();
@@ -481,7 +413,6 @@ void ULCOInventoryWidget::HandleLanguageChanged(FName NewLanguage)
 
 	RefreshLocalizedTexts();
 	RefreshItems();
-	RefreshQuickSlotPanel();
 }
 
 void ULCOInventoryWidget::BindLocalizationEvents()

@@ -1,6 +1,7 @@
 #include "QuickSlot/LCOQuickSlotComponent.h"
 
 #include "UI/LCOQuickSlotWidget.h"
+#include "UI/LCODialogueSubsystem.h"
 #include "Inventory/InventoryComponent.h"
 #include "Item/ItemData.h"
 #include "Player/LCOPlayerController.h"
@@ -14,16 +15,29 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
-#include "TimerManager.h"
-#include "UI/LCOInventoryWidget.h"
-#include "UI/LCODialogueWidget.h"
-#include "UI/LCODialogueSubsystem.h"
+#include "Sound/SoundBase.h"
 
 ULCOQuickSlotComponent::ULCOQuickSlotComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SlotItemIDs.Init(NAME_None, NumSlots);
+}
+
+float ULCOQuickSlotComponent::GetWheelEntryAngle(int32 WheelIndex)
+{
+	// 위쪽 0도, 시계 방향. 카메라는 위쪽 왼쪽, 손전등은 위쪽 오른쪽 (위쪽 가운데 기준 대칭), 소비 칸은 손전등 다음부터 시계 방향
+	if (WheelIndex < 0 || WheelIndex >= NumWheelEntries)
+	{
+		return 0.f;
+	}
+
+	const float Step = 360.f / NumWheelEntries;
+	if (WheelIndex == WheelCameraIndex)
+	{
+		return 360.f - Step * 0.5f;
+	}
+
+	return Step * 0.5f + Step * (WheelIndex - WheelFlashlightIndex);
 }
 
 void ULCOQuickSlotComponent::BeginPlay()
@@ -49,177 +63,6 @@ void ULCOQuickSlotComponent::BeginPlay()
 	OwnerPawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleControllerChanged);
 	TrySetupForController(OwnerPawn->GetController());
 }
-
-void ULCOQuickSlotComponent::BindOwnerEvents()
-{
-	// 달리기 / 걷기 상태
-	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
-	{
-		Character->OnSprintStarted.AddUniqueDynamic(this, &ThisClass::HandleSprintStarted);
-		Character->OnWalkStarted.AddUniqueDynamic(this, &ThisClass::HandleWalkStarted);
-		bIsSprinting = Character->IsSprinting();
-
-		// 손전등이 켜지면 UV 라이트 끄기
-		Character->OnFlashlightToggled.AddUniqueDynamic(this, &ThisClass::HandleFlashlightToggled);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOQuickSlot] Owner가 LCOPlayerCharacter가 아님 - 달리기 상태 자동 연결 안 됨"));
-	}
-
-	// 인벤토리 변경
-	if (UInventoryComponent* Inventory = GetInventory())
-	{
-		Inventory->OnInventoryChanged.AddUniqueDynamic(this, &ThisClass::HandleInventoryChanged);
-	}
-}
-
-void ULCOQuickSlotComponent::UnbindOwnerEvents()
-{
-	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
-	{
-		Character->OnSprintStarted.RemoveDynamic(this, &ThisClass::HandleSprintStarted);
-		Character->OnWalkStarted.RemoveDynamic(this, &ThisClass::HandleWalkStarted);
-		Character->OnFlashlightToggled.RemoveDynamic(this, &ThisClass::HandleFlashlightToggled);
-	}
-
-	if (UInventoryComponent* Inventory = GetInventory())
-	{
-		Inventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
-	}
-}
-
-void ULCOQuickSlotComponent::HandleSprintStarted()
-{
-	HandleSprintStateChanged(true);
-}
-
-void ULCOQuickSlotComponent::HandleWalkStarted()
-{
-	HandleSprintStateChanged(false);
-}
-
-void ULCOQuickSlotComponent::HandleInventoryChanged()
-{
-	// UV 라이트 아이템을 잃으면 끄기
-	if (bUVLightOn)
-	{
-		const UInventoryComponent* Inventory = GetInventory();
-		if (!Inventory || !Inventory->HasItem(UVLightItemID))
-		{
-			SetUVLightEquipped(false);
-		}
-	}
-
-	// 슬롯 구성이 바뀌면 NotifySlotsChanged 안에서 위젯도 갱신됨
-	if (AutoAssignFromInventory())
-	{
-		NotifySlotsChanged();
-		return;
-	}
-
-	RefreshWidgets();
-}
-
-
-bool ULCOQuickSlotComponent::AutoAssignFromInventory()
-{
-    const UInventoryComponent* Inventory = GetInventory();
-    if (!Inventory)
-    {
-        return false;
-    }
-
-    bool bChanged = false;
-
-    // 1. 수량이 없거나 퀵슬롯에 넣을 수 없는 아이템을 비운다.
-    for (int32 i = 0; i < NumSlots; ++i)
-    {
-        if (IsPinnedSlot(i))
-        {
-            continue;
-        }
-
-        if (!SlotItemIDs[i].IsNone()
-            && (Inventory->GetItemCount(SlotItemIDs[i]) <= 0
-                || !CanAssignItem(SlotItemIDs[i])))
-        {
-            SlotItemIDs[i] = NAME_None;
-            bChanged = true;
-        }
-    }
-
-    // 2. 현재 인벤토리에 존재하는 아이템 목록을 갱신한다.
-    TSet<FName> CurrentItems;
-
-    for (const FInventorySlot& InvSlot : Inventory->InventorySlots)
-    {
-        if (InvSlot.ItemID.IsNone() || InvSlot.Quantity <= 0)
-        {
-            continue;
-        }
-
-        CurrentItems.Add(InvSlot.ItemID);
-    }
-
-    // 3. 자동 등록 기능이 켜져 있다면 빈 슬롯을 채운다.
-    if (bAutoAssignConsumables)
-    {
-        for (const FInventorySlot& InvSlot : Inventory->InventorySlots)
-        {
-            if (InvSlot.ItemID.IsNone() || InvSlot.Quantity <= 0)
-            {
-                continue;
-            }
-
-            // 소비 아이템이 아니면 건너뛴다.
-            if (!CanAssignItem(InvSlot.ItemID))
-            {
-                continue;
-            }
-
-            // 이미 다른 퀵슬롯에 등록된 아이템이면 건너뛴다.
-            if (FindSlotOfItem(InvSlot.ItemID) != INDEX_NONE)
-            {
-                continue;
-            }
-
-            // 빈 슬롯을 찾는다.
-            int32 EmptyIndex = INDEX_NONE;
-
-            for (int32 i = 0; i < NumSlots; ++i)
-            {
-                if (!IsPinnedSlot(i) && SlotItemIDs[i].IsNone())
-                {
-                    EmptyIndex = i;
-                    break;
-                }
-            }
-
-            if (EmptyIndex == INDEX_NONE)
-            {
-                break;
-            }
-
-            SlotItemIDs[EmptyIndex] = InvSlot.ItemID;
-            bChanged = true;
-
-            UE_LOG(
-                LogTemp,
-                Log,
-                TEXT("[LCOQuickSlot] 자동 등록: %d번 슬롯 = %s"),
-                EmptyIndex + 1,
-                *InvSlot.ItemID.ToString()
-            );
-        }
-    }
-
-    // 다음 인벤토리 변경을 비교하기 위한 목록을 저장한다.
-    KnownInventoryItems = MoveTemp(CurrentItems);
-
-    return bChanged;
-}
-
 
 void ULCOQuickSlotComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
@@ -253,6 +96,103 @@ void ULCOQuickSlotComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ULCOQuickSlotComponent::BindOwnerEvents()
+{
+	// 손전등이 켜지면 UV 라이트 끄기
+	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
+	{
+		Character->OnFlashlightToggled.AddUniqueDynamic(this, &ThisClass::HandleFlashlightToggled);
+	}
+
+	// 인벤토리 변경
+	if (UInventoryComponent* Inventory = GetInventory())
+	{
+		Inventory->OnInventoryChanged.AddUniqueDynamic(this, &ThisClass::HandleInventoryChanged);
+	}
+}
+
+void ULCOQuickSlotComponent::UnbindOwnerEvents()
+{
+	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
+	{
+		Character->OnFlashlightToggled.RemoveDynamic(this, &ThisClass::HandleFlashlightToggled);
+	}
+
+	if (UInventoryComponent* Inventory = GetInventory())
+	{
+		Inventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
+	}
+}
+
+void ULCOQuickSlotComponent::HandleInventoryChanged()
+{
+	// UV 라이트 아이템을 잃으면 끄기
+	if (bUVLightOn && !HasUVLight())
+	{
+		SetUVLightEquipped(false);
+	}
+
+	if (!HasUVLight())
+	{
+		bUVModeSelected = false;
+	}
+
+	// 슬롯 구성이 바뀌면 NotifySlotsChanged 안에서 위젯도 갱신됨
+	if (AutoAssignFromInventory())
+	{
+		NotifySlotsChanged();
+		return;
+	}
+
+	RefreshWidgets();
+}
+
+bool ULCOQuickSlotComponent::AutoAssignFromInventory()
+{
+	const UInventoryComponent* Inventory = GetInventory();
+	if (!Inventory)
+	{
+		return false;
+	}
+
+	bool bChanged = false;
+
+	// 1. 수량이 없거나 퀵슬롯에 넣을 수 없는 아이템은 비움
+	for (int32 i = 0; i < NumSlots; ++i)
+	{
+		if (!SlotItemIDs[i].IsNone()
+			&& (Inventory->GetItemCount(SlotItemIDs[i]) <= 0 || !CanAssignItem(SlotItemIDs[i])))
+		{
+			SlotItemIDs[i] = NAME_None;
+			bChanged = true;
+		}
+	}
+
+	// 2. 등록 안 된 소비 아이템으로 빈 칸 채우기 (얻은 순서대로)
+	for (const FInventorySlot& InvSlot : Inventory->InventorySlots)
+	{
+		if (InvSlot.ItemID.IsNone() || InvSlot.Quantity <= 0
+			|| !CanAssignItem(InvSlot.ItemID)
+			|| FindSlotOfItem(InvSlot.ItemID) != INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 EmptyIndex = SlotItemIDs.IndexOfByKey(NAME_None);
+		if (EmptyIndex == INDEX_NONE)
+		{
+			break;
+		}
+
+		SlotItemIDs[EmptyIndex] = InvSlot.ItemID;
+		bChanged = true;
+
+		UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] 자동 등록: %d번 슬롯 = %s"), EmptyIndex + 1, *InvSlot.ItemID.ToString());
+	}
+
+	return bChanged;
+}
+
 // ======================================================================
 // 컨트롤러 / 입력 / 위젯 준비
 // ======================================================================
@@ -271,7 +211,6 @@ void ULCOQuickSlotComponent::TrySetupForController(AController* NewController)
 	}
 
 	CachedPC = PC;
-	bInputBound = false;
 
 	// 퀵슬롯 전용 IMC 등록
 	if (QuickSlotMappingContext)
@@ -282,7 +221,7 @@ void ULCOQuickSlotComponent::TrySetupForController(AController* NewController)
 		}
 	}
 
-	// 컨트롤러의 InputComponent에 Q 바인딩 (PlayerController 파일 수정 없이)
+	// 컨트롤러의 InputComponent에 바인딩 (PlayerController 파일 수정 없이)
 	UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(PC->InputComponent);
 	if (EIC && QuickSlotAction)
 	{
@@ -290,7 +229,6 @@ void ULCOQuickSlotComponent::TrySetupForController(AController* NewController)
 		EIC->BindAction(QuickSlotAction, ETriggerEvent::Triggered, this, &ThisClass::HandleWheelTriggered);
 		EIC->BindAction(QuickSlotAction, ETriggerEvent::Completed, this, &ThisClass::HandleWheelCompleted);
 		EIC->BindAction(QuickSlotAction, ETriggerEvent::Canceled, this, &ThisClass::HandleWheelCanceled);
-		bInputBound = true;
 	}
 	else
 	{
@@ -302,42 +240,15 @@ void ULCOQuickSlotComponent::TrySetupForController(AController* NewController)
 	{
 		EIC->BindAction(CaptureAction, ETriggerEvent::Started, this, &ThisClass::HandleCapturePressed);
 	}
-	else if (bPinCameraToFirstSlot)
+	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOQuickSlot] CaptureAction 미지정 - 카메라를 들어도 촬영 키 없음"));
 	}
-	
-	// 숫자키 1: 카메라 장착
-	if (EIC && CameraKeyAction)
-	{
-		EIC->BindAction(
-			CameraKeyAction,
-			ETriggerEvent::Started,
-			this,
-			&ThisClass::HandleCameraKeyPressed
-		);
-	}
 
-	// 숫자키 2: 손전등 켜기 / 끄기
-	if (EIC && FlashlightKeyAction)
-	{
-		EIC->BindAction(
-			FlashlightKeyAction,
-			ETriggerEvent::Started,
-			this,
-			&ThisClass::HandleFlashlightKeyPressed
-		);
-	}
-
-	// 숫자키 3: UV 라이트 켜기 / 끄기
+	// 마우스 휠: 일반 ↔ UV
 	if (EIC && UVLightKeyAction)
 	{
-		EIC->BindAction(
-			UVLightKeyAction,
-			ETriggerEvent::Started,
-			this,
-			&ThisClass::HandleUVLightKeyPressed
-		);
+		EIC->BindAction(UVLightKeyAction, ETriggerEvent::Started, this, &ThisClass::HandleLightModeInput);
 	}
 
 	CreateWidgets(PC);
@@ -346,64 +257,24 @@ void ULCOQuickSlotComponent::TrySetupForController(AController* NewController)
 void ULCOQuickSlotComponent::CreateWidgets(APlayerController* PC)
 {
 	RemoveWidgets();
-	
-	// 일반 HUD 퀵슬롯 위젯 생성
-	HUDWidget = CreateWidget<ULCOQuickSlotWidget>(PC, HUDWidgetClass);
 
-	if (HUDWidget)
-	{
-		// HUD는 일반 퀵슬롯 표시 모드로 설정
-		HUDWidget->SetWheelMode(false);
-
-		HUDWidget->AddToViewport(HUDZOrder);
-		HUDWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOQuickSlot] HUDWidgetClass가 비어 있음"));
-	}
-	
-	// Q 입력 시 표시할 원형 퀵슬롯 휠 위젯 생성
-	WheelWidget = CreateWidget<ULCOQuickSlotWidget>(PC, WheelWidgetClass);
-
-	if (WheelWidget)
-	{
-		// Q 휠은 소비 아이템 전용 표시 모드로 설정
-		WheelWidget->SetWheelMode(true);
-
-		WheelWidget->AddToViewport(WheelZOrder);
-		WheelWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	else
+	if (!WheelWidgetClass)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOQuickSlot] WheelWidgetClass가 비어 있음"));
+		return;
 	}
 
-	RefreshWidgets();
-	bHUDShown = false;
-	UpdateHUDVisibility();
-
-	// 인벤토리 / 대화창 열림은 따로 알려주는 이벤트가 없어서 주기적으로 확인
-	if (UWorld* World = GetWorld())
+	WheelWidget = CreateWidget<ULCOQuickSlotWidget>(PC, WheelWidgetClass);
+	if (WheelWidget)
 	{
-		World->GetTimerManager().SetTimer(HUDCheckTimerHandle, this, &ThisClass::UpdateHUDVisibility, 0.1f, true);
+		WheelWidget->AddToViewport(WheelZOrder);
+		WheelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		WheelWidget->RefreshSlots(this);
 	}
 }
 
 void ULCOQuickSlotComponent::RemoveWidgets()
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(HUDCheckTimerHandle);
-	}
-	bHUDShown = false;
-
-	if (HUDWidget)
-	{
-		HUDWidget->RemoveFromParent();
-		HUDWidget = nullptr;
-	}
-
 	if (WheelWidget)
 	{
 		WheelWidget->RemoveFromParent();
@@ -422,15 +293,13 @@ bool ULCOQuickSlotComponent::AssignSlot(int32 SlotIndex, FName ItemID)
 		return false;
 	}
 
-	// 고정 칸(카메라)은 변경 불가
-	if (IsPinnedSlot(SlotIndex))
-	{
-		return false;
-	}
-
 	if (ItemID.IsNone())
 	{
-		ClearSlot(SlotIndex);
+		if (!SlotItemIDs[SlotIndex].IsNone())
+		{
+			SlotItemIDs[SlotIndex] = NAME_None;
+			NotifySlotsChanged();
+		}
 		return true;
 	}
 
@@ -453,75 +322,21 @@ bool ULCOQuickSlotComponent::AssignSlot(int32 SlotIndex, FName ItemID)
 	return true;
 }
 
-void ULCOQuickSlotComponent::ClearSlot(int32 SlotIndex)
-{
-	if (!IsValidSlotIndex(SlotIndex) || SlotItemIDs[SlotIndex].IsNone() || IsPinnedSlot(SlotIndex))
-	{
-		return;
-	}
-
-	SlotItemIDs[SlotIndex] = NAME_None;
-	NotifySlotsChanged();
-}
-
-void ULCOQuickSlotComponent::SwapSlots(int32 SlotA, int32 SlotB)
-{
-	if (!IsValidSlotIndex(SlotA) || !IsValidSlotIndex(SlotB) || SlotA == SlotB || IsPinnedSlot(SlotA) || IsPinnedSlot(SlotB))
-	{
-		return;
-	}
-
-	SlotItemIDs.Swap(SlotA, SlotB);
-	NotifySlotsChanged();
-}
-
 FName ULCOQuickSlotComponent::GetSlotItem(int32 SlotIndex) const
 {
-	// 슬롯 번호가 유효하지 않으면 빈 아이템 ID를 반환한다.
-	if (SlotIndex < 0 || SlotIndex >= SlotItemIDs.Num())
-	{
-		return NAME_None;
-	}
-
-	// 해당 슬롯의 아이템 ID를 반환한다.
-	return SlotItemIDs[SlotIndex];
+	return SlotItemIDs.IsValidIndex(SlotIndex) ? SlotItemIDs[SlotIndex] : NAME_None;
 }
 
 int32 ULCOQuickSlotComponent::FindSlotOfItem(FName ItemID) const
 {
-	if (ItemID.IsNone())
-	{
-		return INDEX_NONE;
-	}
-
-	return SlotItemIDs.IndexOfByKey(ItemID);
+	return ItemID.IsNone() ? INDEX_NONE : SlotItemIDs.IndexOfByKey(ItemID);
 }
 
 int32 ULCOQuickSlotComponent::GetSlotItemCount(int32 SlotIndex) const
 {
-	// 슬롯 번호가 유효하지 않으면 수량 0을 반환한다.
-	if (SlotIndex < 0 || SlotIndex >= SlotItemIDs.Num())
-	{
-		return 0;
-	}
-
-	// 슬롯에 아이템이 없으면 수량 0을 반환한다.
-	const FName ItemID = SlotItemIDs[SlotIndex];
-
-	if (ItemID.IsNone())
-	{
-		return 0;
-	}
-
-	// 인벤토리에서 실제 아이템 보유 수량을 조회한다.
+	const FName ItemID = GetSlotItem(SlotIndex);
 	const UInventoryComponent* Inventory = GetInventory();
-
-	if (!Inventory)
-	{
-		return 0;
-	}
-
-	return Inventory->GetItemCount(ItemID);
+	return (Inventory && !ItemID.IsNone()) ? Inventory->GetItemCount(ItemID) : 0;
 }
 
 bool ULCOQuickSlotComponent::CanAssignItem(FName ItemID) const
@@ -532,41 +347,14 @@ bool ULCOQuickSlotComponent::CanAssignItem(FName ItemID) const
 	}
 
 	const UInventoryComponent* Inventory = GetInventory();
-	const FItemData* ItemData =
-		Inventory ? Inventory->GetItemData(ItemID) : nullptr;
-
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
 	if (!ItemData)
 	{
 		return false;
 	}
 
 	// 효과가 있는 소비 아이템만 퀵슬롯 등록 허용
-	return ItemData->ItemType == EItemType::Consumable
-		&& !ItemData->BuffEffects.IsEmpty();
-}
-
-bool ULCOQuickSlotComponent::IsPinnedSlot(int32 SlotIndex) const
-{
-	// 카메라는 더 이상 소비 아이템 퀵슬롯에 고정하지 않는다.
-	return false;
-}
-void ULCOQuickSlotComponent::ApplyPinnedSlot()
-{
-	if (!bPinCameraToFirstSlot || CameraItemID.IsNone())
-	{
-		return;
-	}
-
-	// 다른 칸에 카메라가 들어 있으면 비우고, 1번 칸에 고정 (1번 칸에 있던 소비 아이템은 자동 등록으로 다시 채워짐)
-	for (int32 i = 1; i < NumSlots; ++i)
-	{
-		if (SlotItemIDs[i] == CameraItemID)
-		{
-			SlotItemIDs[i] = NAME_None;
-		}
-	}
-
-	SlotItemIDs[0] = CameraItemID;
+	return ItemData->ItemType == EItemType::Consumable && !ItemData->BuffEffects.IsEmpty();
 }
 
 UInventoryComponent* ULCOQuickSlotComponent::GetInventory() const
@@ -581,6 +369,23 @@ const FItemData* ULCOQuickSlotComponent::GetSlotItemData(int32 SlotIndex) const
 	return (Inventory && !ItemID.IsNone()) ? Inventory->GetItemData(ItemID) : nullptr;
 }
 
+bool ULCOQuickSlotComponent::HasFlashlight() const
+{
+	const UInventoryComponent* Inventory = GetInventory();
+	return Inventory && !FlashlightItemID.IsNone() && Inventory->HasItem(FlashlightItemID);
+}
+
+bool ULCOQuickSlotComponent::HasUVLight() const
+{
+	const UInventoryComponent* Inventory = GetInventory();
+	return Inventory && !UVLightItemID.IsNone() && Inventory->HasItem(UVLightItemID);
+}
+
+bool ULCOQuickSlotComponent::IsAnyLightOn() const
+{
+	return bUVLightOn || IsFlashlightOn();
+}
+
 void ULCOQuickSlotComponent::NotifySlotsChanged()
 {
 	RefreshWidgets();
@@ -589,14 +394,27 @@ void ULCOQuickSlotComponent::NotifySlotsChanged()
 
 void ULCOQuickSlotComponent::RefreshWidgets()
 {
-	if (HUDWidget)
-	{
-		HUDWidget->RefreshSlots(this);
-	}
-
 	if (WheelWidget)
 	{
 		WheelWidget->RefreshSlots(this);
+	}
+}
+
+void ULCOQuickSlotComponent::PlayUISound(USoundBase* Sound) const
+{
+	if (Sound)
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, SoundVolume, 1.f, 0.f, nullptr, nullptr, true);
+	}
+}
+
+void ULCOQuickSlotComponent::SetHUDHiddenByCutscene(bool bHidden)
+{
+	bWheelBlockedByCutscene = bHidden;
+
+	if (bHidden && bWheelOpen)
+	{
+		CloseWheel(false);
 	}
 }
 
@@ -604,134 +422,60 @@ void ULCOQuickSlotComponent::RefreshWidgets()
 // 사용
 // ======================================================================
 
-
 bool ULCOQuickSlotComponent::UseSlot(int32 SlotIndex)
 {
-	// 슬롯 번호가 올바른지 확인한다.
 	if (!IsValidSlotIndex(SlotIndex))
 	{
 		return false;
 	}
 
-	// Q 휠 슬롯에서 소비 아이템 ID를 가져온다.
 	const FName ItemID = GetSlotItem(SlotIndex);
-
-	// 비어 있는 슬롯이면 사용하지 않는다.
 	if (ItemID.IsNone())
 	{
 		return false;
 	}
 
-	// 인벤토리에서 해당 아이템의 보유 수량을 확인한다.
 	if (GetSlotItemCount(SlotIndex) <= 0)
 	{
-		UE_LOG(
-			LogTemp,
-			Log,
-			TEXT("[LCOQuickSlot] %d번 슬롯 아이템(%s) 보유 수량 없음"),
-			SlotIndex + 1,
-			*ItemID.ToString()
-		);
-
+		UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] %d번 슬롯 아이템(%s) 보유 수량 없음"), SlotIndex + 1, *ItemID.ToString());
 		return false;
 	}
 
-	// 실제 아이템 효과 적용과 소모는 인벤토리에서 처리한다.
+	// 실제 효과 적용과 소모는 인벤토리에서 처리
 	UInventoryComponent* Inventory = GetInventory();
-
 	if (!Inventory || !Inventory->UseItem(ItemID))
 	{
-		UE_LOG(
-			LogTemp,
-			Log,
-			TEXT("[LCOQuickSlot] %d번 슬롯 아이템(%s) 사용 불가"),
-			SlotIndex + 1,
-			*ItemID.ToString()
-		);
-
+		UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] %d번 슬롯 아이템(%s) 사용 불가"), SlotIndex + 1, *ItemID.ToString());
 		return false;
 	}
 
-	// 아이템 사용 성공을 알린다.
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT("[LCOQuickSlot] %d번 슬롯 사용: %s"),
-		SlotIndex + 1,
-		*ItemID.ToString()
-	);
-
+	UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] %d번 슬롯 사용: %s"), SlotIndex + 1, *ItemID.ToString());
 	OnQuickSlotItemUsed.Broadcast(SlotIndex, ItemID);
-
-	// UI를 갱신한다.
 	RefreshWidgets();
-
 	return true;
 }
 
-
-// ======================================================================
-// 달리기 상태 → HUD 표시
-// ======================================================================
-
-void ULCOQuickSlotComponent::HandleSprintStateChanged(bool bInIsSprinting)
+bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 {
-	bIsSprinting = bInIsSprinting;
-	UpdateHUDVisibility();
-}
-
-void ULCOQuickSlotComponent::UpdateHUDVisibility()
-{
-	if (!HUDWidget)
+	if (WheelIndex == WheelCameraIndex)
 	{
-		return;
+		const bool bWasEquipped = bCameraEquipped;
+		SetCameraEquipped(!bCameraEquipped);
+		return bWasEquipped != bCameraEquipped;
 	}
 
-	// 평소엔 HUD 표시, 아래 경우엔 숨김
-	// - 달리는 동안
-	// - 휠이 열려 있을 때 (휠이 대신 보임)
-	// - 인벤토리 / 대화창이 열려 있을 때
-	// 카메라를 든 상태(촬영 모드)에서도 숨김 - 뷰파인더 화면을 가리지 않도록
-	const bool bShouldShow = !bHUDHiddenByCutscene && !bIsSprinting && !bWheelOpen && !bCameraEquipped && !IsHUDBlockingMenuOpen();
-
-	// 상태가 바뀔 때만 처리 (타이머로 자주 불리므로)
-	if (bShouldShow == bHUDShown)
+	if (WheelIndex == WheelFlashlightIndex)
 	{
-		return;
-	}
+		if (!HasFlashlight() && !HasUVLight())
+		{
+			return false;
+		}
 
-	bHUDShown = bShouldShow;
-
-	if (bShouldShow)
-	{
-		HUDWidget->RefreshSlots(this);
-		HUDWidget->ShowQuickSlot();
-	}
-	else
-	{
-		HUDWidget->HideQuickSlot();
-	}
-}
-
-void ULCOQuickSlotComponent::SetHUDHiddenByCutscene(bool bHidden)
-{
-	bHUDHiddenByCutscene = bHidden;
-	UpdateHUDVisibility();
-}
-
-bool ULCOQuickSlotComponent::IsHUDBlockingMenuOpen()
-{
-	// TopLevelOnly = true: 화면(뷰포트)에 올라가 있는 위젯만 찾음 = 열려 있는 창
-	TArray<UUserWidget*> FoundWidgets;
-
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, FoundWidgets, ULCOInventoryWidget::StaticClass(), true);
-	if (FoundWidgets.Num() > 0)
-	{
+		ToggleLight();
 		return true;
 	}
 
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, FoundWidgets, ULCODialogueWidget::StaticClass(), true);
-	return FoundWidgets.Num() > 0;
+	return UseSlot(WheelToSlotIndex(WheelIndex));
 }
 
 // ======================================================================
@@ -742,7 +486,6 @@ void ULCOQuickSlotComponent::HandleWheelStarted()
 {
 	OpenWheel();
 }
-
 
 void ULCOQuickSlotComponent::HandleWheelTriggered()
 {
@@ -758,7 +501,6 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 	PC->GetInputMouseDelta(DeltaX, DeltaY);
 
 	WheelCursor += FVector2D(DeltaX, DeltaY);
-
 	if (WheelCursor.Size() > WheelCursorMaxRadius)
 	{
 		WheelCursor = WheelCursor.GetSafeNormal() * WheelCursorMaxRadius;
@@ -768,38 +510,19 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 
 	if (WheelCursor.Size() >= SelectDeadZone)
 	{
-		// 위쪽 = 0도, 시계 방향으로 증가
-		// 1번: 위, 2번: 오른쪽, 3번: 아래,
-		// 4번: 왼쪽, 5번: 오른쪽 위
-		float AngleDeg = FMath::RadiansToDegrees(
-			FMath::Atan2(WheelCursor.X, WheelCursor.Y)
-		);
-
+		// 마우스 Y는 위쪽이 +. 위쪽 = 0도, 시계 방향으로 증가
+		float AngleDeg = FMath::RadiansToDegrees(FMath::Atan2(WheelCursor.X, WheelCursor.Y));
 		if (AngleDeg < 0.f)
 		{
 			AngleDeg += 360.f;
 		}
 
-		// 각 슬롯의 중심 각도
-		const float SlotAngles[5] =
-		{
-			0.f,    // 1번: 위
-			90.f,   // 2번: 오른쪽
-			180.f,  // 3번: 아래
-			270.f,  // 4번: 왼쪽
-			45.f    // 5번: 오른쪽 위
-		};
-
-		// 마우스 방향과 가장 가까운 슬롯을 선택
+		// 가장 가까운 칸 (칸 중심 각도 기준)
 		float BestDifference = TNumericLimits<float>::Max();
-
-		for (int32 i = 0; i < NumSlots; ++i)
+		for (int32 i = 0; i < NumWheelEntries; ++i)
 		{
-			float Difference = FMath::Abs(AngleDeg - SlotAngles[i]);
-
-			// 0도와 360도의 경계도 올바르게 계산
+			float Difference = FMath::Abs(AngleDeg - GetWheelEntryAngle(i));
 			Difference = FMath::Min(Difference, 360.f - Difference);
-
 			if (Difference < BestDifference)
 			{
 				BestDifference = Difference;
@@ -808,18 +531,21 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 		}
 	}
 
-	// 선택이 변경되었을 때만 UI 갱신
-	if (NewIndex != SelectedIndex)
+	if (NewIndex != SelectedWheelIndex)
 	{
-		SelectedIndex = NewIndex;
+		SelectedWheelIndex = NewIndex;
+
+		if (NewIndex != INDEX_NONE)
+		{
+			PlayUISound(WheelHoverSound);
+		}
 
 		if (WheelWidget)
 		{
-			WheelWidget->SetSelectedIndex(SelectedIndex);
+			WheelWidget->SetSelectedIndex(SelectedWheelIndex);
 		}
 	}
 }
-
 
 void ULCOQuickSlotComponent::HandleWheelCompleted()
 {
@@ -834,7 +560,7 @@ void ULCOQuickSlotComponent::HandleWheelCanceled()
 void ULCOQuickSlotComponent::OpenWheel()
 {
 	APlayerController* PC = CachedPC.Get();
-	if (bWheelOpen || !PC || !WheelWidget)
+	if (bWheelOpen || bWheelBlockedByCutscene || !PC || !WheelWidget)
 	{
 		return;
 	}
@@ -855,7 +581,7 @@ void ULCOQuickSlotComponent::OpenWheel()
 
 	bWheelOpen = true;
 	WheelCursor = FVector2D::ZeroVector;
-	SelectedIndex = INDEX_NONE;
+	SelectedWheelIndex = INDEX_NONE;
 
 	// 휠이 열린 동안 시점 고정 (SetIgnoreLookInput은 카운트 방식이라 닫을 때 false로 한 번 되돌림)
 	PC->SetIgnoreLookInput(true);
@@ -867,7 +593,7 @@ void ULCOQuickSlotComponent::OpenWheel()
 	WheelWidget->SetSelectedIndex(INDEX_NONE);
 	WheelWidget->ShowQuickSlot();
 
-	UpdateHUDVisibility();
+	PlayUISound(WheelOpenSound);
 }
 
 void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
@@ -891,30 +617,36 @@ void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 		WheelWidget->HideQuickSlot();
 	}
 
-	const int32 IndexToUse = SelectedIndex;
-	SelectedIndex = INDEX_NONE;
+	const int32 IndexToUse = SelectedWheelIndex;
+	SelectedWheelIndex = INDEX_NONE;
 	WheelCursor = FVector2D::ZeroVector;
 
-	if (bUseSelected && IndexToUse != INDEX_NONE)
+	if (!bUseSelected)
 	{
-		UseSlot(IndexToUse);
-	}
-	else if (bUseSelected)
-	{
-		// 휠 가운데(선택 없음)에서 떼면 맨손으로
-		SetCameraEquipped(false);
+		return;
 	}
 
-	UpdateHUDVisibility();
+	if (IndexToUse != INDEX_NONE)
+	{
+		if (UseWheelEntry(IndexToUse))
+		{
+			PlayUISound(WheelConfirmSound);
+		}
+	}
+	else
+	{
+		// 휠 가운데(선택 없음)에서 떼면 맨손 (카메라만 내림, 손전등은 그대로)
+		SetCameraEquipped(false);
+	}
 }
 
 // ======================================================================
-// 카메라 (1번 고정 칸)
+// 카메라
 // ======================================================================
 
 void ULCOQuickSlotComponent::SetCameraEquipped(bool bEquip)
 {
-	if (bEquip && (!bPinCameraToFirstSlot || IsCameraBlocked()))
+	if (bEquip && IsCameraBlocked())
 	{
 		return;
 	}
@@ -942,7 +674,6 @@ void ULCOQuickSlotComponent::SetCameraEquipped(bool bEquip)
 
 	OnCameraEquipChanged.Broadcast(bCameraEquipped);
 	RefreshWidgets();
-	UpdateHUDVisibility();
 }
 
 void ULCOQuickSlotComponent::SetCameraBlocked(FName Reason, bool bBlocked)
@@ -957,62 +688,134 @@ void ULCOQuickSlotComponent::SetCameraBlocked(FName Reason, bool bBlocked)
 		CameraBlockReasons.Remove(Reason);
 	}
 
-	// Log Test
 	UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] Camera blocked: %s (%s)"), bBlocked ? TEXT("true") : TEXT("false"), *Reason.ToString());
 }
 
-void ULCOQuickSlotComponent::HandleCameraKeyPressed()
+void ULCOQuickSlotComponent::HandleCapturePressed()
 {
-	// Q 휠이 열려 있는 동안에는 장비 입력을 무시한다.
-	if (bWheelOpen)
+	// 맨손 / 휠 열림 / 메뉴 열림 / 일시정지 중에는 무시
+	if (!bCameraEquipped || bWheelOpen)
 	{
 		return;
 	}
 
-	// 카메라가 켜져 있으면 끄고, 꺼져 있으면 켜기
-	SetCameraEquipped(!bCameraEquipped);
-}
+	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
+	{
+		if (LCOPC->IsInUIMode())
+		{
+			return;
+		}
+	}
 
-void ULCOQuickSlotComponent::HandleFlashlightKeyPressed()
-{
-	// Q 휠을 사용하는 동안에는 장비 입력을 무시한다.
-	if (bWheelOpen)
+	if (UGameplayStatics::IsGamePaused(this))
 	{
 		return;
 	}
 
-	UInventoryComponent* Inventory = GetInventory();
-	if (!Inventory)
+	// 결과(플래시 / 실패 문구)는 카메라 컴포넌트 델리게이트 → LCOCameraUISubsystem이 처리
+	if (ULCOCameraCaptureComponent* CameraCapture = GetOwner() ? GetOwner()->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr)
 	{
-		return;
+		CameraCapture->Capture();
 	}
-
-	const FName FlashlightID(TEXT("Flashlight"));
-
-	// 손전등을 획득한 경우에만 사용
-	if (!Inventory->HasItem(FlashlightID))
-	{
-		return;
-	}
-
-	// 손전등은 소모하지 않고 켜기 / 끄기
-	// (손전등이 켜지면 HandleFlashlightToggled에서 UV 라이트가 자동으로 꺼짐)
-	Inventory->UseEquipment(FlashlightID);
 }
 
 // ======================================================================
-// UV 라이트 (숫자키 3)
+// 손전등 / UV 라이트
 // ======================================================================
 
-void ULCOQuickSlotComponent::HandleUVLightKeyPressed()
+void ULCOQuickSlotComponent::SetFlashlightOn(bool bOn)
 {
-	// Q 휠을 사용하는 동안에는 장비 입력을 무시한다.
-	if (bWheelOpen)
+	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
+	{
+		Character->SetFlashlightOn(bOn);
+	}
+}
+
+bool ULCOQuickSlotComponent::IsFlashlightOn() const
+{
+	const ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner());
+	return Character && Character->IsFlashlightOn();
+}
+
+void ULCOQuickSlotComponent::ToggleLight()
+{
+	// 켜져 있으면 끄기
+	if (IsAnyLightOn())
+	{
+		SetUVLightEquipped(false);
+		SetFlashlightOn(false);
+		RefreshWidgets();
+		return;
+	}
+
+	// 꺼져 있으면 마지막 모드로 켜기 (손전등만 있으면 일반, UV만 있으면 UV)
+	const bool bUseUV = HasUVLight() && (bUVModeSelected || !HasFlashlight());
+	if (bUseUV)
+	{
+		SetUVLightEquipped(true);
+	}
+	else if (HasFlashlight())
+	{
+		SetFlashlightOn(true);
+	}
+
+	RefreshWidgets();
+}
+
+void ULCOQuickSlotComponent::SwitchLightMode()
+{
+	if (!IsAnyLightOn() || !HasUVLight())
 	{
 		return;
 	}
 
-	SetUVLightEquipped(!bUVLightOn);
+	if (bUVLightOn)
+	{
+		if (!HasFlashlight())
+		{
+			return;
+		}
+
+		SetUVLightEquipped(false);
+		SetFlashlightOn(true);
+		bUVModeSelected = false;
+	}
+	else
+	{
+		// SetUVLightEquipped 안에서 일반 손전등은 꺼짐
+		SetUVLightEquipped(true);
+	}
+
+	RefreshWidgets();
+}
+
+void ULCOQuickSlotComponent::HandleLightModeInput()
+{
+	// 휠이 열려 있으면 손전등 칸의 모드만 바꿈 (떼면 그 모드로 켜짐)
+	if (bWheelOpen)
+	{
+		if (HasUVLight() && HasFlashlight())
+		{
+			bUVModeSelected = !bUVModeSelected;
+			RefreshWidgets();
+		}
+		return;
+	}
+
+	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
+	{
+		if (LCOPC->IsInUIMode())
+		{
+			return;
+		}
+	}
+
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
+
+	SwitchLightMode();
 }
 
 void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
@@ -1025,8 +828,7 @@ void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
 	if (bOn)
 	{
 		// UV 라이트 아이템을 획득한 경우에만 켤 수 있음
-		const UInventoryComponent* Inventory = GetInventory();
-		if (!Inventory || !Inventory->HasItem(UVLightItemID))
+		if (!HasUVLight())
 		{
 			return;
 		}
@@ -1038,12 +840,10 @@ void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
 		}
 
 		bUVLightOn = true;
+		bUVModeSelected = true;
 
 		// 일반 손전등은 끔 (손에는 하나만)
-		if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
-		{
-			Character->SetFlashlightOn(false);
-		}
+		SetFlashlightOn(false);
 
 		// 모델 보이기 → 빛 켜기
 		UVLight->SetActorHiddenInGame(false);
@@ -1068,10 +868,16 @@ void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
 void ULCOQuickSlotComponent::HandleFlashlightToggled(bool bFlashlightOn)
 {
 	// 일반 손전등이 켜지면 UV 라이트는 끔
-	if (bFlashlightOn && bUVLightOn)
+	if (bFlashlightOn)
 	{
-		SetUVLightEquipped(false);
+		if (bUVLightOn)
+		{
+			SetUVLightEquipped(false);
+		}
+		bUVModeSelected = false;
 	}
+
+	RefreshWidgets();
 }
 
 AActor* ULCOQuickSlotComponent::GetOrSpawnUVLight()
@@ -1144,32 +950,4 @@ void ULCOQuickSlotComponent::CallUVLightSwitch(AActor* UVLight, bool bOn) const
 
 	FSwitchParams Params{ bOn };
 	UVLight->ProcessEvent(SwitchFunction, &Params);
-}
-
-void ULCOQuickSlotComponent::HandleCapturePressed()
-{
-	// 맨손 / 휠 열림 / 메뉴 열림 / 일시정지 중에는 무시
-	if (!bCameraEquipped || bWheelOpen)
-	{
-		return;
-	}
-
-	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
-	{
-		if (LCOPC->IsInUIMode())
-		{
-			return;
-		}
-	}
-
-	if (UGameplayStatics::IsGamePaused(this))
-	{
-		return;
-	}
-
-	// 결과(성공 팝업 / 실패 문구)는 카메라 컴포넌트 델리게이트 → LCOCameraUISubsystem이 처리
-	if (ULCOCameraCaptureComponent* CameraCapture = GetOwner() ? GetOwner()->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr)
-	{
-		CameraCapture->Capture();
-	}
 }

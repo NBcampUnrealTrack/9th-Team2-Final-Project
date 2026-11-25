@@ -12,6 +12,7 @@ class APlayerController;
 class AController;
 class APawn;
 class AActor;
+class USoundBase;
 struct FItemData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOQuickSlotsChanged);
@@ -20,28 +21,19 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCameraEquipChanged, bool, bEqu
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOUVLightChanged, bool, bOn);
 
 /**
- * 퀵슬롯(1~4) 컴포넌트
- * - BP_PlayerCharacter에 Add Component로 붙여서 사용 (캐릭터 / 컨트롤러 C++ 수정 없음)
- * - 슬롯 순서 등록: 인벤토리 UI에서 AssignSlot / SwapSlots / ClearSlot 호출
- * - Q 꾹 누르기: 원형 휠 표시 + 시간 느려짐 → 마우스 방향으로 선택 → 떼면 사용
- * - 평소엔 HUD 표시, 달리는 동안엔 숨김 (캐릭터 OnSprintStarted / OnWalkStarted 자동 바인딩)
- * - 인벤토리 / 대화창이 열려 있는 동안에도 HUD 숨김 (0.1초마다 확인)
- * - 사용 시 InventoryComponent::UseItem 호출 (효과·소모는 인벤토리에서 처리), 성공하면 OnQuickSlotItemUsed
- * - 인벤토리 OnInventoryChanged 자동 바인딩 → 수량 즉시 갱신
- * - 소비 아이템(Consumable)만 등록 가능
- * - 소비 아이템을 새로 획득하면 빈 슬롯에 자동 등록 (bAutoAssignConsumables), 다 쓴 슬롯은 자동으로 비움
- * - 인벤토리 창에서 드래그 앤 드롭으로 등록 / 순서 교체 / 해제 (LCOQuickSlotDragOperation)
- * - 1번 칸은 카메라 고정 (bPinCameraToFirstSlot): 등록 / 해제 / 교체 / 드래그 불가
- *   휠에서 1번 선택 = 카메라 들기(촬영 모드), 휠 가운데에서 떼기 = 맨손
- *   카메라를 든 상태에서만 CaptureAction(예: 좌클릭)으로 촬영
+ * 퀵슬롯 컴포넌트 (2026-11-25 Q 휠 7칸 구조)
+ * - BP_LCOPlayerCharacter에 붙어 있음
+ * - Q 꾹 누르기: 원형 휠(WBP_QuickSlotWheel) 표시 + 시간 느려짐 → 마우스 방향으로 선택 → 떼면 사용
+ *   휠 7칸 (위쪽 0도, 시계 방향, 칸마다 360/7도)
+ *     위쪽 왼쪽 카메라(고정) / 위쪽 오른쪽 손전등(고정) / 나머지 시계 방향으로 소비 아이템 1~5
+ *   휠 가운데에서 떼면 맨손 (카메라 내림, 손전등은 그대로)
+ * - 손전등(또는 UV)이 켜진 상태에서 마우스 휠(UVLightKeyAction) = 일반 손전등 ↔ UV 라이트 전환
+ * - 카메라를 든 상태에서만 CaptureAction(좌클릭)으로 촬영
+ * - 소비 아이템 5칸: 손으로 등록 / 교체하지 않음. 새로 얻은 소비 아이템은 빈 칸에 자동 등록, 다 쓴 칸은 자동으로 비움
+ *   (효과 있는 소비 아이템이 5종이라 전부 들어감)
+ * - 화면 HUD(평소 표시되던 1~4 칸)와 숫자키 1·2·3은 없앰. 왼쪽 아래에는 직감 / 필름 상태만 표시
  *
- * [장비 숫자키]
- * - 1: 카메라 / 2: 손전등 / 3: UV 라이트
- * - UV 라이트와 손전등은 동시에 켜지지 않음 (하나를 켜면 다른 하나는 꺼짐)
- * - UV 라이트는 BP_UVFlashlight(UVLightClass)를 처음 켤 때 스폰해서 손전등 위치에 부착
- *
- * 슬롯 인덱스: 0~3 (화면 표시 1~4)
- * 휠 방향:     위=1번, 오른쪽=2번, 아래=3번, 왼쪽=4번 (시계방향)
+ * 소비 슬롯 인덱스: 0~4 (화면 표시 1~5), 휠 인덱스: 0 카메라 / 1 손전등 / 2~6 소비 1~5
  */
 UCLASS(ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOQuickSlotComponent : public UActorComponent
@@ -51,34 +43,33 @@ class LASTCHECKOUT_API ULCOQuickSlotComponent : public UActorComponent
 public:
 	ULCOQuickSlotComponent();
 
-	// 퀵슬롯(1~5) 컴포넌트
-
-	// 슬롯 인덱스: 0~4 (화면 표시 1~5)
-	// 휠 방향: 위=1번, 오른쪽=2번, 아래=3번,
-	//          왼쪽=4번, 오른쪽 위=5번
+	// 소비 아이템 칸 수
 	static constexpr int32 NumSlots = 5;
 
-	// ---------- 슬롯 등록 (인벤토리 UI에서 호출) ----------
+	// 휠 칸 (고정 2 + 소비 4)
+	static constexpr int32 WheelCameraIndex = 0;
+	static constexpr int32 WheelFlashlightIndex = 1;
+	static constexpr int32 WheelConsumableStart = 2;
+	static constexpr int32 NumWheelEntries = 7;
 
-	// 퀵슬롯에 넣을 수 있는 아이템인지 (소비 아이템 + BuffType이 None이 아닌 것만 true)
-	// 카메라 필름처럼 직접 사용하지 않는 소비 아이템은 BuffType = None으로 두면 제외됨
+	// 휠 칸의 중심 각도 (위쪽 0도, 시계 방향)
+	static float GetWheelEntryAngle(int32 WheelIndex);
+
+	// 휠 인덱스 → 소비 슬롯 인덱스 (고정 칸이면 INDEX_NONE)
+	static int32 WheelToSlotIndex(int32 WheelIndex)
+	{
+		return (WheelIndex >= WheelConsumableStart && WheelIndex < NumWheelEntries) ? WheelIndex - WheelConsumableStart : INDEX_NONE;
+	}
+
+	// ---------- 소비 슬롯 등록 (자동 등록 / 세이브 불러오기용) ----------
+
+	// 퀵슬롯에 넣을 수 있는 아이템인지 (효과가 있는 소비 아이템만 true)
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool CanAssignItem(FName ItemID) const;
 
-	// 고정 칸인지 (카메라 고정 시 인덱스 0 = 화면 1번). 등록 / 해제 / 교체 / 드래그 불가
-	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
-	bool IsPinnedSlot(int32 SlotIndex) const;
-
-	// 슬롯에 아이템 등록 다른 슬롯에 같은 아이템이 있으면 그 슬롯은 비움. ItemID가 None이면 비우기
+	// 슬롯에 아이템 등록 (세이브 불러오기에서 순서 복원용). 다른 슬롯에 같은 아이템이 있으면 그 슬롯은 비움. ItemID가 None이면 비우기
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	bool AssignSlot(int32 SlotIndex, FName ItemID);
-
-	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
-	void ClearSlot(int32 SlotIndex);
-
-	// 두 슬롯 순서 교체
-	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
-	void SwapSlots(int32 SlotA, int32 SlotB);
 
 	// ---------- 조회 ----------
 
@@ -91,27 +82,46 @@ public:
 
 	// 슬롯 아이템의 현재 보유 수량 (인벤토리 기준)
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
-	int GetSlotItemCount(int32 SlotIndex) const;
+	int32 GetSlotItemCount(int32 SlotIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool IsWheelOpen() const { return bWheelOpen; }
 
-	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
-	bool IsSprinting() const { return bIsSprinting; }
-
 	UInventoryComponent* GetInventory() const;
 	const FItemData* GetSlotItemData(int32 SlotIndex) const;
 
+	FName GetCameraItemID() const { return CameraItemID; }
+	FName GetFlashlightItemID() const { return FlashlightItemID; }
+	FName GetUVLightItemID() const { return UVLightItemID; }
+
+	// 손전등 / UV 라이트를 가지고 있는지
+	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Light")
+	bool HasFlashlight() const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Light")
+	bool HasUVLight() const;
+
+	// 일반 손전등이나 UV 라이트 중 하나라도 켜져 있는지
+	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Light")
+	bool IsAnyLightOn() const;
+
+	// 손전등 칸을 고를 때 UV로 켤지 (마우스 휠로 마지막에 고른 모드)
+	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Light")
+	bool IsUVModeSelected() const { return bUVModeSelected; }
+
 	// ---------- 사용 ----------
 
-	// 보유 수량이 있을 때만 성공 → OnQuickSlotItemUsed 브로드캐스트
-	// 고정 칸(카메라)이면 카메라 들기
+	// 소비 슬롯 사용. 보유 수량이 있을 때만 성공 → OnQuickSlotItemUsed 브로드캐스트
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	bool UseSlot(int32 SlotIndex);
 
-	// ---------- 카메라 (1번 고정 칸) ----------
+	// 휠 칸 사용 (카메라 들기·내리기 / 손전등 켜기·끄기 / 소비 아이템 사용)
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
+	bool UseWheelEntry(int32 WheelIndex);
 
-	// 카메라 들기 / 내리기 (휠에서 1번 선택 = 들기, 휠 가운데에서 떼기 = 맨손)
+	// ---------- 카메라 ----------
+
+	// 카메라 들기 / 내리기
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|Camera")
 	void SetCameraEquipped(bool bEquip);
 
@@ -125,7 +135,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|Camera")
 	bool IsCameraBlocked() const { return CameraBlockReasons.Num() > 0; }
 
-	// ---------- UV 라이트 (숫자키 3) ----------
+	// ---------- 손전등 / UV 라이트 ----------
+
+	// 손전등 칸 사용: 불이 켜져 있으면 끄고, 꺼져 있으면 마지막 모드(일반 / UV)로 켬
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|Light")
+	void ToggleLight();
+
+	// 켜져 있는 불을 일반 ↔ UV로 전환 (마우스 휠). 꺼져 있거나 UV 라이트가 없으면 무시
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|Light")
+	void SwitchLightMode();
 
 	// UV 라이트 켜기 / 끄기 (켜면 일반 손전등은 꺼짐). UV 라이트 아이템이 없으면 켜지지 않음
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|UVLight")
@@ -136,30 +154,22 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot|UVLight")
 	bool IsUVLightOn() const { return bUVLightOn; }
-	
-	FName GetUVLightItemID() const { return UVLightItemID; }
 
-	// ---------- 달리기 상태 ----------
-
-	// 달리기 상태 변경 (캐릭터 델리게이트로 자동 호출됨, BP에서 직접 호출해 테스트도 가능)
-	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
-	void HandleSprintStateChanged(bool bInIsSprinting);
-
-	// HUD / 휠 위젯 다시 그리기 (인벤토리 수량이 바뀐 뒤 호출하면 즉시 반영)
+	// 휠 위젯 다시 그리기 (인벤토리 수량이 바뀐 뒤 호출하면 즉시 반영)
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	void RefreshWidgets();
 
-	// 연출(인트로, 컷신) 중 HUD 숨김. true면 다른 조건과 상관없이 숨김
+	// 연출(인트로, 컷신) 중 휠 막기. true면 휠이 열리지 않고 열려 있던 휠은 닫힘 (예전 HUD 숨김 함수 이름 유지)
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	void SetHUDHiddenByCutscene(bool bHidden);
 
 	// ---------- 델리게이트 ----------
 
-	// 슬롯 등록/교체/해제 시
+	// 소비 슬롯 등록/교체/해제 시
 	UPROPERTY(BlueprintAssignable, Category = "LCO|QuickSlot")
 	FOnLCOQuickSlotsChanged OnQuickSlotsChanged;
 
-	// 휠에서 아이템 사용 성공 시 (효과는 UseItem에서 처리됨, 여기선 사운드/연출 등)
+	// 소비 아이템 사용 성공 시 (효과는 UseItem에서 처리됨, 여기선 사운드/연출 등)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|QuickSlot")
 	FOnLCOQuickSlotItemUsed OnQuickSlotItemUsed;
 
@@ -181,7 +191,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
 	TObjectPtr<UInputAction> QuickSlotAction;
 
-	// 퀵슬롯 전용 IMC (Q 매핑). 비워두면 기존 IMC에 Q를 직접 추가해야 함
+	// 퀵슬롯 전용 IMC (Q / 마우스 휠 매핑)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
 	TObjectPtr<UInputMappingContext> QuickSlotMappingContext;
 
@@ -192,19 +202,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
 	TObjectPtr<UInputAction> CaptureAction;
 
-	// 숫자키 1: 카메라 장착
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
-	TObjectPtr<UInputAction> CameraKeyAction;
-
-	// 숫자키 2: 손전등 켜기 / 끄기
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
-	TObjectPtr<UInputAction> FlashlightKeyAction;
-
-	// 숫자키 3: UV 라이트 켜기 / 끄기
+	// 불이 켜진 상태에서 일반 ↔ UV 전환 (IA_UVLightKey, IMC_QuickSlot에서 마우스 휠 위 / 아래)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Input")
 	TObjectPtr<UInputAction> UVLightKeyAction;
 
-	// ---------- UV 라이트 ----------
+	// ---------- 손전등 / UV 라이트 ----------
+
+	// 손전등 아이템 ID (DT_ItemData 행 이름). 이 아이템이 있어야 손전등 칸을 쓸 수 있음
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Light")
+	FName FlashlightItemID = TEXT("Flashlight");
 
 	// UV 라이트 액터 (BP_UVFlashlight, SetUVLightOn(bool) 함수가 있어야 함)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight")
@@ -217,12 +223,8 @@ protected:
 	// UV 라이트 액터에서 호출할 켜기/끄기 함수 이름 (bool 파라미터 1개)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight")
 	FName UVLightSwitchFunctionName = TEXT("SetUVLightOn");
-	
-	// ---------- 카메라 고정 칸 ----------
 
-	// 1번 칸에 카메라 고정
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Camera")
-	bool bPinCameraToFirstSlot = true;
+	// ---------- 카메라 ----------
 
 	// 카메라 아이콘 / 이름용 DT_ItemData 행 이름 (인벤토리에는 넣지 않음)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Camera")
@@ -230,19 +232,29 @@ protected:
 
 	// ---------- 위젯 ----------
 
-	// 평소에 보이는 1~4 HUD, 달리는 동안엔 숨김 (WBP_QuickSlotHUD)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Widget")
-	TSubclassOf<ULCOQuickSlotWidget> HUDWidgetClass;
-
 	// Q 꾹 눌렀을 때 원형 휠 (WBP_QuickSlotWheel)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Widget")
 	TSubclassOf<ULCOQuickSlotWidget> WheelWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Widget")
-	int32 HUDZOrder = 1;
-
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Widget")
 	int32 WheelZOrder = 4;
+
+	// ---------- 사운드 (비워 두면 소리 없음. 일시정지 중에도 들리는 UI 사운드로 재생) ----------
+
+	// Q 휠 열기
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Sound")
+	TObjectPtr<USoundBase> WheelOpenSound;
+
+	// 휠에서 고른 칸이 바뀔 때 (틱 소리)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Sound")
+	TObjectPtr<USoundBase> WheelHoverSound;
+
+	// 휠에서 칸을 고르고 Q를 뗐을 때
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Sound")
+	TObjectPtr<USoundBase> WheelConfirmSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Sound", meta = (ClampMin = "0.0"))
+	float SoundVolume = 1.f;
 
 	// ---------- 휠 설정 ----------
 
@@ -250,7 +262,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Wheel", meta = (ClampMin = "0.01", ClampMax = "1.0"))
 	float WheelTimeDilation = 0.3f;
 
-	// 이 거리 이상 마우스를 움직여야 선택됨 (중앙 근처에서 떼면 취소)
+	// 이 거리 이상 마우스를 움직여야 선택됨 (중앙 근처에서 떼면 맨손)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Wheel", meta = (ClampMin = "0.0"))
 	float SelectDeadZone = 8.f;
 
@@ -258,12 +270,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Wheel", meta = (ClampMin = "1.0"))
 	float WheelCursorMaxRadius = 30.f;
 
-	// 소비 아이템을 "새로" 얻으면 비어 있는 슬롯(1번부터)에 자동 등록
-	// 직접 빼거나 옮긴 슬롯은 다시 자동으로 채우지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot")
-	bool bAutoAssignConsumables = true;
-
-	// 등록된 슬롯 아이템 (테스트용으로 디폴트 값 지정 가능)
+	// 등록된 소비 슬롯 아이템 (테스트용으로 디폴트 값 지정 가능)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot")
 	TArray<FName> SlotItemIDs;
 
@@ -271,20 +278,11 @@ private:
 	// 컨트롤러 확보 → 입력 바인딩 + 위젯 생성
 	void TrySetupForController(AController* NewController);
 
-	// 1번 칸에 카메라 고정 (BeginPlay에서 1회)
-	void ApplyPinnedSlot();
-
 	// 카메라를 든 상태에서 촬영 키 입력
 	void HandleCapturePressed();
-	
-	// 숫자키 1: 카메라 장착
-	void HandleCameraKeyPressed();
 
-	// 숫자키 2: 손전등 켜기 / 끄기
-	void HandleFlashlightKeyPressed();
-
-	// 숫자키 3: UV 라이트 켜기 / 끄기
-	void HandleUVLightKeyPressed();
+	// 마우스 휠: 일반 ↔ UV
+	void HandleLightModeInput();
 
 	// 캐릭터 손전등이 켜지면 UV 라이트는 끔 (둘이 동시에 켜지지 않도록)
 	UFUNCTION()
@@ -296,15 +294,12 @@ private:
 	// UV 라이트 액터의 SetUVLightOn(bool) 블루프린트 함수 호출
 	void CallUVLightSwitch(AActor* UVLight, bool bOn) const;
 
+	// 일반 손전등 켜기 / 끄기 (캐릭터)
+	void SetFlashlightOn(bool bOn);
+	bool IsFlashlightOn() const;
+
 	UFUNCTION()
 	void HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
-
-	// 캐릭터 OnSprintStarted / OnWalkStarted
-	UFUNCTION()
-	void HandleSprintStarted();
-
-	UFUNCTION()
-	void HandleWalkStarted();
 
 	// 인벤토리 OnInventoryChanged → 수량/아이콘 즉시 갱신
 	UFUNCTION()
@@ -327,16 +322,11 @@ private:
 
 	void OpenWheel();
 	void CloseWheel(bool bUseSelected);
-	void UpdateHUDVisibility();
 
-	// 인벤토리 / 대화창이 화면에 열려 있는지 (열려 있으면 HUD 숨김)
-	bool IsHUDBlockingMenuOpen();
+	void PlayUISound(USoundBase* Sound) const;
 
 	bool IsValidSlotIndex(int32 SlotIndex) const { return SlotIndex >= 0 && SlotIndex < NumSlots; }
 	void NotifySlotsChanged();
-
-	UPROPERTY(Transient)
-	TObjectPtr<ULCOQuickSlotWidget> HUDWidget;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOQuickSlotWidget> WheelWidget;
@@ -347,27 +337,19 @@ private:
 
 	TWeakObjectPtr<APlayerController> CachedPC;
 
-	// 직전에 인벤토리에 있던 아이템 (새로 획득한 아이템 판별용)
-	TSet<FName> KnownInventoryItems;
-
-	bool bInputBound = false;
 	bool bWheelOpen = false;
-	bool bIsSprinting = false;
 	bool bUVLightOn = false;
-
-	// HUD가 지금 보이는 상태인지 (바뀔 때만 Show / Hide 호출해서 BP 애니메이션이 반복 재생되지 않게)
-	bool bHUDShown = false;
-
-	// 연출 중 HUD 숨김
-	bool bHUDHiddenByCutscene = false;
-
-	// 인벤토리 / 대화창 열림 확인용 타이머
-	FTimerHandle HUDCheckTimerHandle;
+	bool bUVModeSelected = false;
 	bool bCameraEquipped = false;
+
+	// 연출 중 휠 막힘
+	bool bWheelBlockedByCutscene = false;
 
 	TSet<FName> CameraBlockReasons;
 
-	// 휠이 열린 동안 누적한 마우스 이동량 (위 = +Y)
+	// 휠이 열린 동안 누적한 마우스 이동량
 	FVector2D WheelCursor = FVector2D::ZeroVector;
-	int32 SelectedIndex = INDEX_NONE;
+
+	// 지금 고른 휠 칸 (INDEX_NONE = 가운데)
+	int32 SelectedWheelIndex = INDEX_NONE;
 };

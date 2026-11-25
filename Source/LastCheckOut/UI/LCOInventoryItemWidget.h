@@ -8,13 +8,11 @@ class UButton;
 class UImage;
 class UTextBlock;
 class UTexture2D;
-class ULCOQuickSlotComponent;
-class ULCOQuickSlotEntryWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOInventoryItemSelected, FName, ItemID);
 
 // 인벤토리 아이템 한 칸
-// 소비 아이템은 끌어서 인벤토리 창의 퀵슬롯 칸(QuickSlotPanel)에 놓으면 등록됨
+// 소비 아이템은 얻으면 Q 휠 퀵슬롯에 자동 등록됨 (인벤토리에서 끌어 놓는 등록 없음)
 // 마우스를 올리면 선택 테두리(Img_Selected) 표시, 내리면 숨김
 // 마우스를 올리면 TooltipWidgetClass(WBP_ItemTooltip)로 설명 창 표시
 UCLASS(Abstract)
@@ -44,10 +42,6 @@ public:
 	FOnLCOInventoryItemSelected OnItemSelected;
 
 protected:
-	// 버튼이 클릭을 먼저 가져가므로 Preview 단계에서 드래그 감지 (소비 아이템만)
-	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual void NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation) override;
-
 	// 마우스를 올리면 테두리 표시 (툴팁과 같이 동작)
 	virtual void NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
@@ -72,22 +66,12 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Inventory")
 	void OnSelectedChanged(bool bInSelected);
 
-	// 드래그할 때 마우스를 따라다니는 이미지 (퀵슬롯 칸과 같은 WBP를 지정하면 모양 통일)
-	// 비워두면 이 아이템 WBP를 그대로 복사해서 사용
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Inventory")
-	TSubclassOf<ULCOQuickSlotEntryWidget> DragVisualClass;
-
 	// 마우스를 올렸을 때 뜨는 설명 창 (WBP_ItemTooltip). 비워두면 툴팁 없음
 	// WBP 안에 Img_TooltipIcon / Txt_TooltipName / Txt_TooltipDescription 이름으로 배치 (전부 선택)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Inventory")
 	TSubclassOf<UUserWidget> TooltipWidgetClass;
 
 private:
-	ULCOQuickSlotComponent* GetQuickSlotComponent() const;
-
-	// 퀵슬롯에 넣을 수 있는 아이템인지 (소비 아이템)
-	bool CanDragToQuickSlot() const;
-
 	// 툴팁 생성 / 내용 채우기 (SetItem에서 호출)
 	void RefreshTooltip();
 

@@ -94,6 +94,7 @@ void ULCONotificationSubsystem::Deinitialize()
 
 	CleanupNotifications();
 	NotificationContainer = nullptr;
+	PhotoNotificationContainer = nullptr;
 
 	Super::Deinitialize();
 }
@@ -104,6 +105,7 @@ void ULCONotificationSubsystem::PlayerControllerChanged(APlayerController* NewPl
 
 	CleanupNotifications();
 	NotificationContainer = nullptr;
+	PhotoNotificationContainer = nullptr;
 	TryResolveNotificationContainer(NewPlayerController);
 	BindToPlayerController(NewPlayerController);
 }
@@ -172,7 +174,7 @@ bool ULCONotificationSubsystem::ShowPhotoNotification(FName EntryID)
 		return false;
 	}
 
-	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget();
+	ULCONotificationPopupWidget* NotificationWidget = CreateNotificationWidget(true);
 	if (!NotificationWidget)
 	{
 		return false;
@@ -294,6 +296,7 @@ void ULCONotificationSubsystem::HandleWorldCleanup(UWorld* World, bool /*bSessio
 	{
 		CleanupNotifications();
 		NotificationContainer = nullptr;
+		PhotoNotificationContainer = nullptr;
 	}
 
 	const APlayerController* PlayerController = BoundPlayerController.Get();
@@ -306,6 +309,7 @@ void ULCONotificationSubsystem::HandleWorldCleanup(UWorld* World, bool /*bSessio
 void ULCONotificationSubsystem::HandlePostLoadMapWithWorld(UWorld* LoadedWorld)
 {
 	NotificationContainer = nullptr;
+	PhotoNotificationContainer = nullptr;
 
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
@@ -347,7 +351,23 @@ bool ULCONotificationSubsystem::TryResolveNotificationContainer(APlayerControlle
 	return false;
 }
 
-ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget()
+UPanelWidget* ULCONotificationSubsystem::ResolvePhotoNotificationContainer(APlayerController* PlayerController)
+{
+	if (PhotoNotificationContainer)
+	{
+		return PhotoNotificationContainer;
+	}
+
+	if (!PlayerController || !PlayerController->IsLocalPlayerController() || PhotoNotificationContainerName.IsNone())
+	{
+		return nullptr;
+	}
+
+	PhotoNotificationContainer = LCOUIWidgetLookup::FindChildInPlayerWidgets<UPanelWidget>(PlayerController, HudWidgetName, PhotoNotificationContainerName);
+	return PhotoNotificationContainer;
+}
+
+ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget(bool bPhoto)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -394,12 +414,22 @@ ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget
 	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Notification popup widget created. Widget=%s"),
 		*GetNameSafe(NotificationWidget));
 
+	// 사진 알림은 전용 패널 (없으면 일반 패널)
+	UPanelWidget* TargetContainer = NotificationContainer;
+	if (bPhoto)
+	{
+		if (UPanelWidget* PhotoContainer = ResolvePhotoNotificationContainer(PlayerController))
+		{
+			TargetContainer = PhotoContainer;
+		}
+	}
+
 	// 새 줄을 맨 아래(AddChild) 또는 맨 위(InsertChildAt 0)에 추가
 	const ULCONotificationPopupWidget* PopupDefaults = GetDefault<ULCONotificationPopupWidget>(LoadedWidgetClass);
 	const bool bNewestAtBottom = PopupDefaults && PopupDefaults->IsNewestAtBottom();
 	UPanelSlot* NewSlot = bNewestAtBottom
-		? NotificationContainer->AddChild(NotificationWidget)
-		: NotificationContainer->InsertChildAt(0, NotificationWidget);
+		? TargetContainer->AddChild(NotificationWidget)
+		: TargetContainer->InsertChildAt(0, NotificationWidget);
 
 	// 컨테이너가 VerticalBox면 줄마다 왼쪽 정렬 (배경 띠 길이가 이름 길이를 따라가도록)
 	if (UVerticalBoxSlot* VerticalSlot = Cast<UVerticalBoxSlot>(NewSlot))
@@ -409,8 +439,8 @@ ULCONotificationPopupWidget* ULCONotificationSubsystem::CreateNotificationWidget
 
 	UE_LOG(LogTemp, Log, TEXT("[LCONotification] Notification popup added to container. Widget=%s Container=%s Children=%d NewestAtBottom=%s"),
 		*GetNameSafe(NotificationWidget),
-		*GetNameSafe(NotificationContainer),
-		NotificationContainer->GetChildrenCount(),
+		*GetNameSafe(TargetContainer),
+		TargetContainer->GetChildrenCount(),
 		bNewestAtBottom ? TEXT("true") : TEXT("false"));
 
 	return NotificationWidget;

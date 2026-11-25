@@ -117,7 +117,6 @@ void ULCOCameraUISubsystem::CleanupCameraUI()
 		return;
 	}
 
-	CameraUIWidget->UnbindCloseInput();
 	CameraUIWidget->RemoveFromParent();
 	CameraUIWidget = nullptr;
 }

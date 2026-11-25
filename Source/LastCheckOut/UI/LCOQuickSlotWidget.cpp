@@ -2,18 +2,85 @@
 
 #include "UI/LCOQuickSlotEntryWidget.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
+#include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "Item/ItemData.h"
-#include "Components/TextBlock.h"
-#include "Engine/GameInstance.h"
 #include "Inventory/InventoryComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/TextBlock.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/Pawn.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/RenderingCommon.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
+
+namespace LCOWheelPaint
+{
+	// 채운 도넛 조각 (R0 = 0이면 부채꼴 / 원). 굵은 선은 가장자리가 흐려져서 삼각형으로 직접 채움
+	static void FillAnnulus(FPaintContext& Context, const FVector2D& Center, float R0, float R1, float StartDeg, float EndDeg, const FLinearColor& Color)
+	{
+		if (R1 <= R0 || EndDeg <= StartDeg || Color.A <= 0.f || !FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
+		const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox"));
+		FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+		if (!Brush || !Renderer)
+		{
+			return;
+		}
+
+		const FSlateResourceHandle Handle = Renderer->GetResourceHandle(*Brush);
+		const FSlateRenderTransform& Transform = Context.AllottedGeometry.GetAccumulatedRenderTransform();
+
+		FLinearColor Tinted = Color;
+		Tinted.A *= Context.WidgetStyle.GetColorAndOpacityTint().A;
+		const FColor VertexColor = Tinted.ToFColor(true);
+
+		const float Span = EndDeg - StartDeg;
+		const int32 NumSegments = FMath::Clamp(FMath::CeilToInt(Span / 2.f), 2, 180);
+
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		Verts.Reserve((NumSegments + 1) * 2);
+		Indices.Reserve(NumSegments * 6);
+
+		for (int32 i = 0; i <= NumSegments; ++i)
+		{
+			const float Rad = FMath::DegreesToRadians(StartDeg + Span * i / NumSegments);
+			const FVector2D Dir(FMath::Sin(Rad), -FMath::Cos(Rad));
+			const FVector2D Inner = Center + Dir * R0;
+			const FVector2D Outer = Center + Dir * R1;
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(Inner.X, Inner.Y), FVector2f(0.f, 0.f), VertexColor));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(Outer.X, Outer.Y), FVector2f(1.f, 1.f), VertexColor));
+		}
+
+		for (int32 i = 0; i < NumSegments; ++i)
+		{
+			const SlateIndex Base = static_cast<SlateIndex>(i * 2);
+			Indices.Add(Base);
+			Indices.Add(Base + 1);
+			Indices.Add(Base + 2);
+			Indices.Add(Base + 1);
+			Indices.Add(Base + 3);
+			Indices.Add(Base + 2);
+		}
+
+		++Context.MaxLayer;
+		FSlateDrawElement::MakeCustomVerts(Context.OutDrawElements, Context.MaxLayer, Handle, Verts, Indices, nullptr, 0, 0);
+	}
+}
 
 void ULCOQuickSlotWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
 	BindLocalizationEvents();
-	UpdateSelectedName();
+	LayoutWheelEntries();
+	UpdateCenterTexts();
 }
 
 void ULCOQuickSlotWidget::NativeDestruct()
@@ -23,9 +90,9 @@ void ULCOQuickSlotWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetEntry(int32 Index) const
+ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetSlotEntry(int32 SlotIndex) const
 {
-	switch (Index)
+	switch (SlotIndex)
 	{
 	case 0: return Slot_1;
 	case 1: return Slot_2;
@@ -36,11 +103,44 @@ ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetEntry(int32 Index) const
 	}
 }
 
-void ULCOQuickSlotWidget::SetWheelMode(bool bInWheelMode)
+ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetWheelEntry(int32 WheelIndex) const
 {
-	// 위젯의 표시 모드를 설정한다.
-	// 실제 슬롯 표시 방식은 RefreshSlots()에서 이 값을 활용한다.
-	bIsWheelMode = bInWheelMode;
+	if (WheelIndex == ULCOQuickSlotComponent::WheelCameraIndex)
+	{
+		return Slot_Camera;
+	}
+
+	if (WheelIndex == ULCOQuickSlotComponent::WheelFlashlightIndex)
+	{
+		return Slot_Flashlight;
+	}
+
+	return GetSlotEntry(ULCOQuickSlotComponent::WheelToSlotIndex(WheelIndex));
+}
+
+void ULCOQuickSlotWidget::LayoutWheelEntries()
+{
+	UpdateEntryTransforms();
+}
+
+void ULCOQuickSlotWidget::UpdateEntryTransforms()
+{
+	// 위쪽 0도, 시계 방향 → 화면 좌표 (X 오른쪽, Y 아래)
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		ULCOQuickSlotEntryWidget* Entry = GetWheelEntry(i);
+		if (!Entry)
+		{
+			continue;
+		}
+
+		const float AngleRad = FMath::DegreesToRadians(ULCOQuickSlotComponent::GetWheelEntryAngle(i));
+		FWidgetTransform Transform;
+		Transform.Translation = FVector2D(FMath::Sin(AngleRad), -FMath::Cos(AngleRad)) * EntryRadius;
+		const float Scale = (i == SelectedIndex) ? SelectedEntryScale : 1.f;
+		Transform.Scale = FVector2D(Scale, Scale);
+		Entry->SetRenderTransform(Transform);
+	}
 }
 
 void ULCOQuickSlotWidget::RefreshSlots(ULCOQuickSlotComponent* QuickSlot)
@@ -52,91 +152,74 @@ void ULCOQuickSlotWidget::RefreshSlots(ULCOQuickSlotComponent* QuickSlot)
 	}
 
 	CachedQuickSlot = QuickSlot;
-	
-	// 인벤토리 정보를 가져온다.
-	UInventoryComponent* Inventory = QuickSlot->GetInventory();
 
+	EntryDescriptions.Init(FText::GetEmpty(), ULCOQuickSlotComponent::NumWheelEntries);
+
+	// 소비 아이템 5칸
 	for (int32 i = 0; i < ULCOQuickSlotComponent::NumSlots; ++i)
 	{
-		ULCOQuickSlotEntryWidget* Entry = GetEntry(i);
+		const FName ItemID = QuickSlot->GetSlotItem(i);
+		const FItemData* Data = QuickSlot->GetSlotItemData(i);
+		const int32 Count = QuickSlot->GetSlotItemCount(i);
 
-		if (!Entry)
+		const FText Name = ResolveItemName(ItemID, Data ? Data->ItemName : FText::GetEmpty());
+		EntryDescriptions[ULCOQuickSlotComponent::WheelConsumableStart + i] =
+			ResolveItemDesc(ItemID, Data ? Data->Description : FText::GetEmpty());
+
+		if (ULCOQuickSlotEntryWidget* Entry = GetSlotEntry(i))
 		{
-			continue;
+			Entry->SetSlotData(i, ItemID, Data ? Data->Icon.Get() : nullptr, Name, Count);
+			Entry->SetLightMode(false, false, FText::GetEmpty(), FText::GetEmpty());
 		}
-
-		// 기본값은 빈 슬롯으로 설정한다.
-		FName ItemID = NAME_None;
-		const FItemData* Data = nullptr;
-		int Count = 0;
-
-		if (bIsWheelMode)
-		{
-			// Q 휠은 소비 아이템 슬롯 데이터를 그대로 표시한다.
-			ItemID = QuickSlot->GetSlotItem(i);
-			Data = QuickSlot->GetSlotItemData(i);
-			Count = QuickSlot->GetSlotItemCount(i);
-		}
-		else if (Inventory)
-		{
-			// HUD 1번 칸은 카메라를 표시한다.
-			if (i == 0)
-			{
-				ItemID = FName(TEXT("Camera"));
-				Data = Inventory->GetItemData(ItemID);
-				Count = 1;
-			}
-			// HUD 2번 칸은 보유 중인 손전등을 표시한다.
-			else if (i == 1)
-			{
-				const FName FlashlightID(TEXT("Flashlight"));
-
-				if (Inventory->HasItem(FlashlightID))
-				{
-					ItemID = FlashlightID;
-					Data = Inventory->GetItemData(ItemID);
-					Count = 1;
-				}
-			}
-
-			// HUD 3번 칸은 보유 중인 UV 라이트를 표시한다.
-			else if (i == 2)
-			{
-				const FName UVLightID = QuickSlot->GetUVLightItemID();
-
-				if (Inventory->HasItem(UVLightID))
-				{
-					ItemID = UVLightID;
-					Data = Inventory->GetItemData(ItemID);
-					Count = 1;
-				}
-			}
-			
-		}
-
-		// 아이템 데이터에서 아이콘과 이름을 가져온다.
-		UTexture2D* Icon = Data ? Data->Icon.Get() : nullptr;
-
-		const FText Name = ResolveItemName(
-			ItemID,
-			Data ? Data->ItemName : FText::GetEmpty()
-		);
-
-		// 각 슬롯 위젯에 표시 정보를 전달한다.
-		Entry->SetSlotData(i, ItemID, Icon, Name, Count);
 	}
 
-	UpdateSelectedName();
+	// 고정 칸 (카메라 / 손전등)
+	RefreshWheelOnlyEntries(QuickSlot);
+
+	UpdateEntryTransforms();
+	UpdateCenterTexts();
+	UpdateRingState();
 }
 
-void ULCOQuickSlotWidget::SetEntriesInteractive(bool bInteractive)
+void ULCOQuickSlotWidget::RefreshWheelOnlyEntries(ULCOQuickSlotComponent* QuickSlot)
 {
-	for (int32 i = 0; i < ULCOQuickSlotComponent::NumSlots; ++i)
+	const UInventoryComponent* Inventory = QuickSlot->GetInventory();
+
+	// 카메라 (인벤토리에는 없음 - 아이콘 / 이름만 DT_ItemData에서)
+	if (Slot_Camera)
 	{
-		if (ULCOQuickSlotEntryWidget* Entry = GetEntry(i))
+		const FName CameraID = QuickSlot->GetCameraItemID();
+		const FItemData* Data = Inventory ? Inventory->GetItemData(CameraID) : nullptr;
+
+		FText Name = ResolveItemName(CameraID, Data ? Data->ItemName : FText::GetEmpty());
+		if (Name.IsEmpty())
 		{
-			Entry->SetInteractive(bInteractive);
+			Name = GetUIText(CameraNameTextKey);
 		}
+
+		Slot_Camera->SetSlotData(INDEX_NONE, CameraID, Data ? Data->Icon.Get() : nullptr, Name, QuickSlot->IsCameraBlocked() ? 0 : 1);
+		Slot_Camera->SetLightMode(false, false, FText::GetEmpty(), FText::GetEmpty());
+		EntryDescriptions[ULCOQuickSlotComponent::WheelCameraIndex] = ResolveItemDesc(CameraID, Data ? Data->Description : FText::GetEmpty());
+	}
+
+	// 손전등 (마우스 휠로 고른 모드의 아이콘 / 이름)
+	const bool bHasFlashlight = QuickSlot->HasFlashlight();
+	const bool bHasUV = QuickSlot->HasUVLight();
+	bHasBothLights = bHasFlashlight && bHasUV;
+
+	if (Slot_Flashlight)
+	{
+		const bool bUVMode = bHasUV && (QuickSlot->IsUVModeSelected() || !bHasFlashlight);
+		const FName LightID = (bHasFlashlight || bHasUV)
+			? (bUVMode ? QuickSlot->GetUVLightItemID() : QuickSlot->GetFlashlightItemID())
+			: NAME_None;
+		const FItemData* Data = (Inventory && !LightID.IsNone()) ? Inventory->GetItemData(LightID) : nullptr;
+
+		const FText Name = ResolveItemName(LightID, Data ? Data->ItemName : FText::GetEmpty());
+		Slot_Flashlight->SetSlotData(INDEX_NONE, LightID, Data ? Data->Icon.Get() : nullptr, Name, LightID.IsNone() ? 0 : 1);
+		// 둘 다 있으면 아이콘 대신 "일반 / UV" (고른 쪽이 밝게)
+		Slot_Flashlight->SetLightMode(bHasBothLights, bUVMode, GetUIText(LightNormalTextKey), GetUIText(LightUVTextKey));
+		EntryDescriptions[ULCOQuickSlotComponent::WheelFlashlightIndex] = ResolveItemDesc(LightID, Data ? Data->Description : FText::GetEmpty());
 	}
 }
 
@@ -144,16 +227,76 @@ void ULCOQuickSlotWidget::SetSelectedIndex(int32 NewIndex)
 {
 	SelectedIndex = NewIndex;
 
-	for (int32 i = 0; i < ULCOQuickSlotComponent::NumSlots; ++i)
+	// 휠에서는 원판(WheelRing)이 선택을 표시하고 칸은 확대만
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
 	{
-		if (ULCOQuickSlotEntryWidget* Entry = GetEntry(i))
+		if (ULCOQuickSlotEntryWidget* Entry = GetWheelEntry(i))
 		{
 			Entry->SetHighlighted(i == SelectedIndex);
 		}
 	}
 
-	UpdateSelectedName();
+	UpdateEntryTransforms();
+	UpdateCenterTexts();
+	UpdateRingState();
 	OnSelectedIndexChanged(SelectedIndex);
+}
+
+void ULCOQuickSlotWidget::UpdateRingState()
+{
+	if (!WheelRing)
+	{
+		return;
+	}
+
+	TArray<bool> HasItem;
+	HasItem.Init(false, ULCOQuickSlotComponent::NumWheelEntries);
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		const ULCOQuickSlotEntryWidget* Entry = GetWheelEntry(i);
+		HasItem[i] = Entry && !Entry->GetItemID().IsNone();
+	}
+
+	const ULCOQuickSlotComponent* QuickSlot = CachedQuickSlot.Get();
+	WheelRing->SetWheelState(SelectedIndex, HasItem, QuickSlot && QuickSlot->IsCameraEquipped(), EntryRadius);
+}
+
+void ULCOQuickSlotWidget::UpdateCenterTexts()
+{
+	const ULCOQuickSlotEntryWidget* Entry = GetWheelEntry(SelectedIndex);
+	const bool bHasSelection = Entry && !Entry->GetItemID().IsNone();
+
+	if (Txt_SelectedName)
+	{
+		Txt_SelectedName->SetText(bHasSelection ? Entry->GetItemName()
+			: (SelectedIndex == INDEX_NONE ? GetUIText(NoSelectionTextKey) : FText::GetEmpty()));
+	}
+
+	if (Txt_SelectedDesc)
+	{
+		const FText Desc = (bHasSelection && EntryDescriptions.IsValidIndex(SelectedIndex)) ? EntryDescriptions[SelectedIndex] : FText::GetEmpty();
+		Txt_SelectedDesc->SetText(Desc);
+		Txt_SelectedDesc->SetVisibility(Desc.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+
+	if (Txt_Guide)
+	{
+		// 손전등 칸을 고르고 있고 UV 라이트도 있으면 마우스 휠 안내, 아니면 "Q를 떼면 사용"
+		const bool bLightGuide = bHasBothLights && SelectedIndex == ULCOQuickSlotComponent::WheelFlashlightIndex;
+		Txt_Guide->SetText(GetUIText(bLightGuide ? GuideUVTextKey : GuideReleaseTextKey));
+	}
+}
+
+FText ULCOQuickSlotWidget::GetUIText(FName Key) const
+{
+	if (Key.IsNone())
+	{
+		return FText::GetEmpty();
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	return Localization ? Localization->GetUIText(Key) : FText::FromName(Key);
 }
 
 FText ULCOQuickSlotWidget::ResolveItemName(FName ItemID, const FText& FallbackName) const
@@ -175,6 +318,26 @@ FText ULCOQuickSlotWidget::ResolveItemName(FName ItemID, const FText& FallbackNa
 	return FallbackName;
 }
 
+FText ULCOQuickSlotWidget::ResolveItemDesc(FName ItemID, const FText& FallbackDesc) const
+{
+	if (!ItemID.IsNone())
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+		if (Localization)
+		{
+			// Items.csv <ID>_DESC
+			const FText LocalizedDesc = Localization->GetItemText(FName(*(ItemID.ToString() + TEXT("_DESC"))));
+			if (!LocalizedDesc.IsEmpty())
+			{
+				return LocalizedDesc;
+			}
+		}
+	}
+
+	return FallbackDesc;
+}
+
 void ULCOQuickSlotWidget::HandleLanguageChanged(FName NewLanguage)
 {
 	if (ULCOQuickSlotComponent* QuickSlot = CachedQuickSlot.Get())
@@ -183,12 +346,13 @@ void ULCOQuickSlotWidget::HandleLanguageChanged(FName NewLanguage)
 		return;
 	}
 
-	UpdateSelectedName();
+	UpdateCenterTexts();
 }
 
 void ULCOQuickSlotWidget::BindLocalizationEvents()
 {
-	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
 		LocalizationSubsystem->OnLanguageChanged.AddDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -197,35 +361,11 @@ void ULCOQuickSlotWidget::BindLocalizationEvents()
 
 void ULCOQuickSlotWidget::UnbindLocalizationEvents()
 {
-	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
 	}
-}
-
-void ULCOQuickSlotWidget::UpdateSelectedName()
-{
-	if (!Txt_SelectedName)
-	{
-		return;
-	}
-
-	if (const ULCOQuickSlotEntryWidget* Entry = GetEntry(SelectedIndex))
-	{
-		Txt_SelectedName->SetText(Entry->GetItemName());
-		return;
-	}
-
-	// 선택 없음 = 가운데 → "맨손"
-	FText NoSelectionText = FText::GetEmpty();
-	if (!NoSelectionTextKey.IsNone())
-	{
-		const UGameInstance* GameInstance = GetGameInstance();
-		const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
-		NoSelectionText = Localization ? Localization->GetUIText(NoSelectionTextKey) : FText::FromName(NoSelectionTextKey);
-	}
-
-	Txt_SelectedName->SetText(NoSelectionText);
 }
 
 void ULCOQuickSlotWidget::ShowQuickSlot_Implementation()
@@ -236,4 +376,163 @@ void ULCOQuickSlotWidget::ShowQuickSlot_Implementation()
 void ULCOQuickSlotWidget::HideQuickSlot_Implementation()
 {
 	SetVisibility(ESlateVisibility::Collapsed);
+}
+
+// ======================================================================
+// 휠 원판
+// ======================================================================
+
+void ULCOQuickSlotWheelRing::SetWheelState(int32 InSelectedIndex, const TArray<bool>& InHasItem, bool bInCameraActive, float InEntryRadius)
+{
+	SelectedIndex = InSelectedIndex;
+	HasItem = InHasItem;
+	bCameraActive = bInCameraActive;
+	EntryRadius = InEntryRadius;
+}
+
+void ULCOQuickSlotWheelRing::DrawArc(FPaintContext& Context, const FVector2D& Center, float Radius, float StartDeg, float EndDeg,
+	const FLinearColor& Color, float Thickness) const
+{
+	// 한 바퀴 원은 시작 / 끝이 만나는 곳에 이음매 틈이 보여서 약 1.5px만 겹쳐 그림 (많이 겹치면 반투명이 진하게 보임)
+	if (EndDeg - StartDeg >= 360.f)
+	{
+		EndDeg = StartDeg + 360.f + FMath::RadiansToDegrees(1.5f / FMath::Max(Radius, 1.f));
+	}
+
+	const float Span = EndDeg - StartDeg;
+	if (Span <= 0.f || Radius <= 0.f || Color.A <= 0.f)
+	{
+		return;
+	}
+
+	const int32 NumSegments = FMath::Clamp(FMath::CeilToInt(Span / 2.5f), 2, 160);
+
+	TArray<FVector2D> Points;
+	Points.Reserve(NumSegments + 1);
+	for (int32 i = 0; i <= NumSegments; ++i)
+	{
+		const float AngleRad = FMath::DegreesToRadians(StartDeg + Span * i / NumSegments);
+		Points.Add(Center + FVector2D(FMath::Sin(AngleRad), -FMath::Cos(AngleRad)) * Radius);
+	}
+
+	UWidgetBlueprintLibrary::DrawLines(Context, Points, Color, true, Thickness);
+}
+
+float ULCOQuickSlotWheelRing::GetCameraCooldownRatio() const
+{
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const ULCOCameraCaptureComponent* Camera = Pawn ? Pawn->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr;
+	if (!Camera || Camera->CaptureCooldown <= KINDA_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+
+	return FMath::Clamp(Camera->GetCooldownRemaining() / Camera->CaptureCooldown, 0.f, 1.f);
+}
+
+int32 ULCOQuickSlotWheelRing::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const int32 MaxLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	FPaintContext Context(AllottedGeometry, MyCullingRect, OutDrawElements, MaxLayer, InWidgetStyle, bParentEnabled);
+
+	const FVector2D Size = AllottedGeometry.GetLocalSize();
+	const FVector2D Center = Size * 0.5f;
+
+	// 위젯이 작으면 맞춰 줄임 (바깥 눈금 포함)
+	const float Fit = FMath::Min(Size.X, Size.Y) * 0.5f - TickGap - FMath::Max(TickLength, MajorTickLength) - 1.f;
+	const float Scale = (Fit > 0.f && Fit < OuterRadius) ? Fit / OuterRadius : 1.f;
+	const float Outer = OuterRadius * Scale;
+	const float Inner = FMath::Clamp(InnerRadius * Scale, 1.f, Outer - 1.f);
+	const float CenterR = FMath::Clamp(CenterRadius * Scale, 1.f, Inner);
+	const float EntryR = EntryRadius * Scale;
+	const float HalfWedge = 180.f / ULCOQuickSlotComponent::NumWheelEntries;
+
+	auto DirOf = [](float Deg)
+	{
+		const float Rad = FMath::DegreesToRadians(Deg);
+		return FVector2D(FMath::Sin(Rad), -FMath::Cos(Rad));
+	};
+
+	// 1. 칸 6개 (채운 도넛 조각)
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		const float CenterDeg = ULCOQuickSlotComponent::GetWheelEntryAngle(i);
+		LCOWheelPaint::FillAnnulus(Context, Center, Inner, Outer, CenterDeg - HalfWedge, CenterDeg + HalfWedge,
+			i == SelectedIndex ? SelectedWedgeColor : WedgeColor);
+	}
+
+	// 2. 가운데 원 (채움) + 흰 테두리 (안쪽 테두리와의 틈은 어두운 고리)
+	LCOWheelPaint::FillAnnulus(Context, Center, CenterR, Inner, 0.f, 360.f, GapColor);
+	LCOWheelPaint::FillAnnulus(Context, Center, 0.f, CenterR, 0.f, 360.f, CenterColor);
+	DrawArc(Context, Center, CenterR, 0.f, 360.f, HighlightColor, 1.5f);
+
+	// 3. 칸 구분선 + 안쪽 / 바깥 테두리
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		const FVector2D Dir = DirOf(ULCOQuickSlotComponent::GetWheelEntryAngle(i) + HalfWedge);
+		TArray<FVector2D> Divider = { Center + Dir * Inner, Center + Dir * Outer };
+		UWidgetBlueprintLibrary::DrawLines(Context, Divider, LineColor, true, 1.f);
+	}
+	DrawArc(Context, Center, Inner, 0.f, 360.f, LineColor, 1.f);
+	DrawArc(Context, Center, Outer, 0.f, 360.f, LineColor, 1.f);
+
+	// 4. 선택 칸 바깥 흰 호
+	if (SelectedIndex >= 0 && SelectedIndex < ULCOQuickSlotComponent::NumWheelEntries)
+	{
+		const float CenterDeg = ULCOQuickSlotComponent::GetWheelEntryAngle(SelectedIndex);
+		DrawArc(Context, Center, Outer - HighlightThickness * 0.5f, CenterDeg - HalfWedge, CenterDeg + HalfWedge, HighlightColor, HighlightThickness);
+	}
+
+	// 5. 바깥 눈금 띠 (원판에서 떨어져 둘러쌈. 칸 경계마다 긴 눈금)
+	const float TickInner = Outer + TickGap * Scale;
+	const int32 NumTicks = FMath::Max(1, FMath::RoundToInt(360.f / TickStepDeg));
+	for (int32 t = 0; t < NumTicks; ++t)
+	{
+		const FVector2D Dir = DirOf(360.f * t / NumTicks);
+		TArray<FVector2D> Tick = { Center + Dir * TickInner, Center + Dir * (TickInner + TickLength * Scale) };
+		UWidgetBlueprintLibrary::DrawLines(Context, Tick, TickColor, true, 1.f);
+	}
+
+	// 칸 경계마다 긴 눈금
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		const FVector2D Dir = DirOf(ULCOQuickSlotComponent::GetWheelEntryAngle(i) + HalfWedge);
+		TArray<FVector2D> Tick = { Center + Dir * TickInner, Center + Dir * (TickInner + MajorTickLength * Scale) };
+		UWidgetBlueprintLibrary::DrawLines(Context, Tick, MajorTickColor, true, 1.f);
+	}
+
+	// 6. 카메라 아이콘 둘레 원 + 촬영 대기 호
+	{
+		const FVector2D CameraPos = Center + DirOf(ULCOQuickSlotComponent::GetWheelEntryAngle(ULCOQuickSlotComponent::WheelCameraIndex)) * EntryR;
+		const float CircleR = IconCircleRadius * Scale;
+		DrawArc(Context, CameraPos, CircleR, 0.f, 360.f, bCameraActive ? ActiveIconCircleColor : IconCircleColor, 1.f);
+
+		const float Cooldown = GetCameraCooldownRatio();
+		if (Cooldown > 0.f)
+		{
+			DrawArc(Context, CameraPos, CircleR, 0.f, 360.f * Cooldown, CooldownColor, 2.f);
+		}
+	}
+
+	// 7. 빈 소비 칸 점선 원
+	for (int32 i = ULCOQuickSlotComponent::WheelConsumableStart; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		if (HasItem.IsValidIndex(i) && HasItem[i])
+		{
+			continue;
+		}
+
+		const FVector2D Pos = Center + DirOf(ULCOQuickSlotComponent::GetWheelEntryAngle(i)) * EntryR;
+		const float R = EmptyCircleRadius * Scale;
+		constexpr int32 NumDashes = 10;
+		for (int32 d = 0; d < NumDashes; ++d)
+		{
+			const float Start = 360.f * d / NumDashes;
+			DrawArc(Context, Pos, R, Start, Start + 360.f / NumDashes * 0.55f, EmptyCircleColor, 1.f);
+		}
+	}
+
+	return FMath::Max(MaxLayer, Context.MaxLayer);
 }

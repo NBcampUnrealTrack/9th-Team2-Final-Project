@@ -178,7 +178,9 @@ OBJECTIVE_C1_INVESTIGATE_FALL,실족사를 조사하자,Look into the accidental
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
 NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
 NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu
+NOTIFICATION_NOTEBOOK_PHOTO,수첩에 기록됨,Recorded in notebook,手帳に記録,已记入笔记本,已記入筆記本,Anotado en la libreta,Noté dans le carnet,Im Notizbuch notiert,Anotado no caderno,Kirjattu muistikirjaan
 CAMERA_AIM_ALREADY_CAPTURED,이미 찍은 곳,Already photographed,撮影済み,已拍摄过,已拍攝過,Ya fotografiado,Déjà photographié,Bereits fotografiert,Já fotografado,Jo kuvattu
+CAMERA_FILM_WINDING,필름 감는 중,Winding film,フィルム巻き上げ中,正在卷片,正在捲片,Avanzando la película,Avance du film,Film wird transportiert,Avançando o filme,Filmiä kelataan
 PHOTO_FAIL_TOO_CLOSE,좀 더 멀리서 찍어야겠다.,I should step back a bit.,もう少し離れて撮らないと。,得站远一点再拍。,得站遠一點再拍。,Debería alejarme un poco.,Je devrais reculer un peu.,Ich sollte etwas zurückgehen.,Preciso me afastar um pouco.,Pitää ottaa vähän kauempaa.
 PHOTO_FAIL_TOO_FAR,좀 더 가까이서 찍어야겠다.,I should get a little closer.,もう少し近づいて撮らないと。,得靠近一点再拍。,得靠近一點再拍。,Debería acercarme un poco.,Je devrais m'approcher un peu.,Ich sollte etwas näher rangehen.,Preciso chegar mais perto.,Pitää mennä vähän lähemmäs.
 PHOTO_FAIL_OUTDOOR_FIRST,밖부터 다 찍고 오자.,Let's finish outside first.,先に外を全部撮ってこよう。,先把外面拍完吧。,先把外面拍完吧。,Primero terminaré fuera.,Finissons d'abord dehors.,Erst draußen fertig machen.,Primeiro termino lá fora.,Hoidetaan ensin ulkona.

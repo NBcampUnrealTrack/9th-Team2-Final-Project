@@ -6,6 +6,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
+#include "GameFramework/Pawn.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 
 void ULCOLocationCaptionWidget::StartCaption(const TArray<FLCOLocationCaptionLine>& InLines, int32 InClockStartSeconds)
 {
@@ -165,6 +167,19 @@ void ULCOLocationCaptionWidget::BeginFadeOut()
 void ULCOLocationCaptionWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// 촬영 모드(뷰파인더)에서는 자막을 숨김
+	{
+		const APawn* Pawn = GetOwningPlayerPawn();
+		const ULCOQuickSlotComponent* QuickSlot = Pawn ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
+		const bool bHide = bHideWhileCameraEquipped && QuickSlot && QuickSlot->IsCameraEquipped();
+		const float Target = bHide ? 0.f : 1.f;
+		if (!FMath::IsNearlyEqual(CameraVisibleAlpha, Target))
+		{
+			CameraVisibleAlpha = FMath::FInterpConstantTo(CameraVisibleAlpha, Target, InDeltaTime, CameraHideSpeed);
+			SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, CameraVisibleAlpha));
+		}
+	}
 
 	if (!bFadingOut)
 	{

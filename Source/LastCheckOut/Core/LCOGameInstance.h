@@ -119,6 +119,16 @@ public:
 	// LCOGameMode(맵 도착 / 새 게임 초기화), LCOSaveManager(이어하기 복원)에서 호출
 	void SetCurrentTimeOfDay(ELCOTimeOfDay NewTimeOfDay) { CurrentTimeOfDay = NewTimeOfDay; }
 
+	// ---------- 타이틀 화면 ----------
+
+	// 이번 실행에서 타이틀("아무 키나 누르세요")을 이미 지나갔는지
+	// 게임 → 메인 메뉴로 돌아오면 true라서 타이틀을 건너뜀 (LCOMainMenuWidget)
+	UFUNCTION(BlueprintPure, Category = "LCO|MainMenu")
+	bool HasShownTitleScreen() const { return bTitleScreenShown; }
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|MainMenu")
+	void MarkTitleScreenShown() { bTitleScreenShown = true; }
+
 private:
 	// 현재 시작 방식. 기본값 None
 	// VisibleInstanceOnly: 디버깅 시 디테일 패널에서 값 확인용 (수정은 불가)
@@ -132,4 +142,8 @@ private:
 	// 지금까지 진행된 시간대 (새 게임 = 정오 이후)
 	UPROPERTY(VisibleInstanceOnly, Category = "LCO|TimeOfDay")
 	ELCOTimeOfDay CurrentTimeOfDay = ELCOTimeOfDay::Noon;
+
+	// 세이브하지 않음 (게임을 새로 켜면 다시 타이틀부터)
+	UPROPERTY(VisibleInstanceOnly, Category = "LCO|MainMenu")
+	bool bTitleScreenShown = false;
 };

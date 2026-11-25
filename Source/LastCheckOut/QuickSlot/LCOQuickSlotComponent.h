@@ -35,7 +35,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOUVLightChanged, bool, bOn);
  *
  * 소비 슬롯 인덱스: 0~4 (화면 표시 1~5), 휠 인덱스: 0 카메라 / 1 손전등 / 2~6 소비 1~5
  */
-UCLASS(ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
+UCLASS(Config = Game, ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOQuickSlotComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -118,6 +118,17 @@ public:
 	// 휠 칸 사용 (카메라 들기·내리기 / 손전등 켜기·끄기 / 소비 아이템 사용)
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	bool UseWheelEntry(int32 WheelIndex);
+
+	// 인벤토리 창 [사용] 버튼용: 슬롯 없이 아이템 사용
+	// 성공하면 퀵슬롯 사용과 같은 소리 + OnQuickSlotItemUsed(SlotIndex = INDEX_NONE) → 버프 UI도 같이 동작
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
+	bool UseItemFromInventory(FName ItemID);
+
+	// 소비 아이템 사용 소리 (퀵슬롯 / 인벤토리 공통). 비워두면 소리 없음
+	// Config/DefaultGame.ini [/Script/LastCheckOut.LCOQuickSlotComponent] ItemUseSound=... 에서 지정
+	// (캐릭터 BP를 고치지 않으려고 Config로 둠. 에디터에서는 읽기만 가능)
+	UPROPERTY(Config, VisibleAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot")
+	TSoftObjectPtr<USoundBase> ItemUseSound;
 
 	// ---------- 카메라 ----------
 
@@ -326,6 +337,9 @@ private:
 	void PlayUISound(USoundBase* Sound) const;
 
 	bool IsValidSlotIndex(int32 SlotIndex) const { return SlotIndex >= 0 && SlotIndex < NumSlots; }
+
+	// ItemUseSound 재생 (소비 아이템만)
+	void PlayItemUseSound(FName ItemID) const;
 	void NotifySlotsChanged();
 
 	UPROPERTY(Transient)

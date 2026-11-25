@@ -6,6 +6,7 @@
 #include "Components/Widget.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -17,7 +18,6 @@
 #include "Player/LCOPlayerController.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOInventoryItemWidget.h"
-#include "UI/LCOQuickSlotWidget.h"
 #include "UI/LCOContainerWidget.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 
@@ -32,6 +32,32 @@ void ULCOInventoryWidget::NativeOnInitialized()
 		CloseButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleCloseButtonClicked);
 		CloseButton->OnClicked.AddDynamic(this, &ThisClass::HandleCloseButtonClicked);
 	}
+
+	if (Btn_Use)
+	{
+		Btn_Use->OnClicked.RemoveDynamic(this, &ThisClass::HandleUseClicked);
+		Btn_Use->OnClicked.AddDynamic(this, &ThisClass::HandleUseClicked);
+	}
+
+	if (Btn_TabConsumables)
+	{
+		Btn_TabConsumables->OnClicked.RemoveDynamic(this, &ThisClass::HandleTabConsumablesClicked);
+		Btn_TabConsumables->OnClicked.AddDynamic(this, &ThisClass::HandleTabConsumablesClicked);
+	}
+
+	if (Btn_TabItems)
+	{
+		Btn_TabItems->OnClicked.RemoveDynamic(this, &ThisClass::HandleTabItemsClicked);
+		Btn_TabItems->OnClicked.AddDynamic(this, &ThisClass::HandleTabItemsClicked);
+	}
+
+	if (Btn_TabEvidence)
+	{
+		Btn_TabEvidence->OnClicked.RemoveDynamic(this, &ThisClass::HandleTabEvidenceClicked);
+		Btn_TabEvidence->OnClicked.AddDynamic(this, &ThisClass::HandleTabEvidenceClicked);
+	}
+
+	RefreshTabVisuals();
 
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer()))
 	{
@@ -53,7 +79,12 @@ void ULCOInventoryWidget::NativeConstruct()
 void ULCOInventoryWidget::NativeDestruct()
 {
 	UnbindLocalizationEvents();
-	UnbindQuickSlotEvents();
+
+	if (SlotFocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SlotFocusTickerHandle);
+		SlotFocusTickerHandle.Reset();
+	}
 
 	if (bInventoryInputModeApplied && bRestoreGameInputOnClose)
 	{
@@ -103,18 +134,18 @@ void ULCOInventoryWidget::OpenInventory()
 	ApplyInventoryInputMode();
 	RefreshLocalizedTexts();
 
-	// 열 때마다 선택 초기화 (상세 패널 닫힌 상태로 시작)
+	// 열 때마다 선택 초기화 (상세 패널 닫힌 상태로 시작), 탭은 소모품부터
 	SelectedItemID = NAME_None;
+	CurrentTab = ELCOInventoryTab::Consumables;
+	RefreshTabVisuals();
 	RefreshItems();
 
-	BindQuickSlotEvents();
-	RefreshQuickSlotPanel();
+	// 첫 칸(또는 선택된 칸)에 키보드 / 패드 포커스
+	FocusInitialSlotNextTick();
 }
 
 void ULCOInventoryWidget::CloseInventory()
 {
-	UnbindQuickSlotEvents();
-
 	if (bInventoryInputModeApplied && bRestoreGameInputOnClose)
 	{
 		RestoreGameInputMode();
@@ -169,20 +200,28 @@ void ULCOInventoryWidget::RefreshItems()
 	ItemsPanel->ClearChildren();
 
 	UInventoryComponent* Inventory = GetPlayerInventory();
+	// 빈 칸(6×4)으로 비어 있는 게 보이므로 "소지품이 없다." 문구는 쓰지 않음 (탭과 상관없이 고정이라 증거품 탭에서도 떴음)
+	if (EmptyText)
+	{
+		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
 	if (!Inventory || !ItemWidgetClass)
 	{
-		if (EmptyText)
-		{
-			EmptyText->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
 		return;
 	}
 
-	bool bHasVisibleItem = false;
 	bool bSelectedItemFound = false;
+	int32 GridIndex = 0;
 	for (const FInventorySlot& InventorySlot : Inventory->InventorySlots)
 	{
 		if (InventorySlot.ItemID.IsNone() || InventorySlot.Quantity <= 0)
+		{
+			continue;
+		}
+
+		// 현재 탭(소지품 / 증거품)에 해당하는 아이템만
+		if (!IsItemInCurrentTab(InventorySlot.ItemID, Inventory))
 		{
 			continue;
 		}
@@ -196,13 +235,27 @@ void ULCOInventoryWidget::RefreshItems()
 		ItemWidget->SetItem(InventorySlot.ItemID, InventorySlot.Quantity, ResolveItemName(InventorySlot.ItemID, Inventory), ResolveItemIcon(InventorySlot.ItemID, Inventory));
 		ItemWidget->OnItemSelected.AddDynamic(this, &ThisClass::HandleItemSelected);
 		ItemWidget->SetSelected(InventorySlot.ItemID == SelectedItemID);
-		ItemsPanel->AddChild(ItemWidget);
-		bHasVisibleItem = true;
+		AddGridChild(ItemWidget, GridIndex++);
 
 		if (InventorySlot.ItemID == SelectedItemID)
 		{
 			bSelectedItemFound = true;
 		}
+	}
+
+	// 빈 칸 채우기: 최소 Columns × MinRows, 넘치면 마지막 줄까지
+	const int32 Columns = FMath::Max(1, GridColumns);
+	const int32 TotalSlots = FMath::Max(Columns * FMath::Max(1, MinGridRows), FMath::DivideAndRoundUp(GridIndex, Columns) * Columns);
+	while (GridIndex < TotalSlots)
+	{
+		ULCOInventoryItemWidget* EmptyWidget = CreateWidget<ULCOInventoryItemWidget>(GetOwningPlayer(), ItemWidgetClass);
+		if (!EmptyWidget)
+		{
+			break;
+		}
+
+		EmptyWidget->SetItem(NAME_None, 0, FText::GetEmpty(), nullptr);
+		AddGridChild(EmptyWidget, GridIndex++);
 	}
 
 	// 선택했던 아이템이 사라졌으면(다 씀 등) 상세 패널 닫기, 남아 있으면 내용 갱신
@@ -215,10 +268,6 @@ void ULCOInventoryWidget::RefreshItems()
 		HideItemDetail();
 	}
 
-	if (EmptyText)
-	{
-		EmptyText->SetVisibility(bHasVisibleItem ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	}
 }
 
 void ULCOInventoryWidget::HandleInventoryRequested()
@@ -286,59 +335,6 @@ ULCOQuickSlotComponent* ULCOInventoryWidget::GetPlayerQuickSlot() const
 	const APlayerController* PC = GetOwningPlayer();
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	return IsValid(Pawn) ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
-}
-
-void ULCOInventoryWidget::BindQuickSlotEvents()
-{
-	ULCOQuickSlotComponent* QuickSlot = GetPlayerQuickSlot();
-	if (BoundQuickSlot.Get() == QuickSlot)
-	{
-		return;
-	}
-
-	UnbindQuickSlotEvents();
-
-	if (QuickSlot)
-	{
-		QuickSlot->OnQuickSlotsChanged.AddUniqueDynamic(this, &ThisClass::HandleQuickSlotsChanged);
-		BoundQuickSlot = QuickSlot;
-	}
-}
-
-void ULCOInventoryWidget::UnbindQuickSlotEvents()
-{
-	if (ULCOQuickSlotComponent* QuickSlot = BoundQuickSlot.Get())
-	{
-		QuickSlot->OnQuickSlotsChanged.RemoveDynamic(this, &ThisClass::HandleQuickSlotsChanged);
-	}
-
-	BoundQuickSlot.Reset();
-}
-
-void ULCOInventoryWidget::HandleQuickSlotsChanged()
-{
-	RefreshQuickSlotPanel();
-}
-
-void ULCOInventoryWidget::RefreshQuickSlotPanel()
-{
-	if (!QuickSlotPanel)
-	{
-		return;
-	}
-
-	ULCOQuickSlotComponent* QuickSlot = GetPlayerQuickSlot();
-	if (!QuickSlot)
-	{
-		QuickSlotPanel->SetVisibility(ESlateVisibility::Collapsed);
-		return;
-	}
-
-	// HUD용 WBP를 재사용해도 항상 보이고, 칸은 드래그 앤 드롭 가능하게
-	QuickSlotPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	QuickSlotPanel->SetEntriesInteractive(true);
-	QuickSlotPanel->SetSelectedIndex(INDEX_NONE);
-	QuickSlotPanel->RefreshSlots(QuickSlot);
 }
 
 UInventoryComponent* ULCOInventoryWidget::GetPlayerInventory() const
@@ -434,12 +430,18 @@ void ULCOInventoryWidget::ShowItemDetail(FName ItemID)
 		Txt_DetailDescription->SetText(ResolveItemDescription(ItemID, Inventory));
 	}
 
+	if (Txt_DetailType)
+	{
+		Txt_DetailType->SetText(ResolveItemTypeText(ItemID, Inventory));
+	}
+
 	if (DetailPanel)
 	{
 		DetailPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 
 	UpdateItemSelectionVisuals();
+	RefreshActionButtons();
 	OnItemDetailChanged(SelectedItemID);
 }
 
@@ -453,6 +455,7 @@ void ULCOInventoryWidget::HideItemDetail()
 	}
 
 	UpdateItemSelectionVisuals();
+	RefreshActionButtons();
 	OnItemDetailChanged(NAME_None);
 }
 
@@ -481,7 +484,6 @@ void ULCOInventoryWidget::HandleLanguageChanged(FName NewLanguage)
 
 	RefreshLocalizedTexts();
 	RefreshItems();
-	RefreshQuickSlotPanel();
 }
 
 void ULCOInventoryWidget::BindLocalizationEvents()
@@ -522,4 +524,280 @@ void ULCOInventoryWidget::RefreshLocalizedTexts()
 		const FText EmptyMessage = LocalizationSubsystem->GetUIText(EmptyKey);
 		EmptyText->SetText(EmptyMessage);
 	}
+
+	if (Txt_Use)
+	{
+		Txt_Use->SetText(LocalizationSubsystem->GetUIText(TEXT("INVENTORY_USE")));
+	}
+
+	if (Txt_TabConsumables)
+	{
+		Txt_TabConsumables->SetText(LocalizationSubsystem->GetUIText(TEXT("INVENTORY_TAB_CONSUMABLES")));
+	}
+
+	if (Txt_TabItems)
+	{
+		Txt_TabItems->SetText(LocalizationSubsystem->GetUIText(TEXT("INVENTORY_TAB_ITEMS")));
+	}
+
+	if (Txt_TabEvidence)
+	{
+		Txt_TabEvidence->SetText(LocalizationSubsystem->GetUIText(TEXT("INVENTORY_TAB_EVIDENCE")));
+	}
+
+	if (Txt_KeyHint_Select)
+	{
+		Txt_KeyHint_Select->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_SELECT")));
+	}
+
+	if (Txt_KeyHint_Close)
+	{
+		Txt_KeyHint_Close->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")));
+	}
+
+	// 상세에 보이는 종류 이름도 언어에 맞게
+	if (Txt_DetailType && !SelectedItemID.IsNone())
+	{
+		Txt_DetailType->SetText(ResolveItemTypeText(SelectedItemID, GetPlayerInventory()));
+	}
 }
+
+// ======================================================================
+// 탭 [소모품][소지품][증거품] / 그리드
+// ======================================================================
+
+void ULCOInventoryWidget::HandleTabConsumablesClicked()
+{
+	SetCurrentTab(ELCOInventoryTab::Consumables);
+}
+
+void ULCOInventoryWidget::HandleTabItemsClicked()
+{
+	SetCurrentTab(ELCOInventoryTab::Items);
+}
+
+void ULCOInventoryWidget::HandleTabEvidenceClicked()
+{
+	SetCurrentTab(ELCOInventoryTab::Evidence);
+}
+
+void ULCOInventoryWidget::SetCurrentTab(ELCOInventoryTab NewTab)
+{
+	if (CurrentTab == NewTab)
+	{
+		return;
+	}
+
+	CurrentTab = NewTab;
+	RefreshTabVisuals();
+
+	// 다른 탭 아이템이 선택돼 있으면 RefreshItems에서 상세가 닫힘
+	RefreshItems();
+
+	// 탭을 바꾸면 첫 칸으로
+	FocusInitialSlotNextTick();
+}
+
+void ULCOInventoryWidget::FocusInitialSlotNextTick()
+{
+	if (SlotFocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SlotFocusTickerHandle);
+	}
+
+	TWeakObjectPtr<ULCOInventoryWidget> WeakThis(this);
+	SlotFocusTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		if (ULCOInventoryWidget* Self = WeakThis.Get())
+		{
+			Self->SlotFocusTickerHandle.Reset();
+			Self->FocusInitialSlot();
+		}
+		return false;
+	}));
+}
+
+void ULCOInventoryWidget::FocusInitialSlot()
+{
+	if (!ItemsPanel || !IsInViewport())
+	{
+		return;
+	}
+
+	ULCOInventoryItemWidget* FirstSlot = nullptr;
+	for (UWidget* Child : ItemsPanel->GetAllChildren())
+	{
+		ULCOInventoryItemWidget* ItemWidget = Cast<ULCOInventoryItemWidget>(Child);
+		if (!ItemWidget)
+		{
+			continue;
+		}
+
+		// 선택된 칸이 있으면 그 칸 우선
+		if (!SelectedItemID.IsNone() && ItemWidget->GetItemID() == SelectedItemID)
+		{
+			ItemWidget->FocusSlot();
+			return;
+		}
+
+		if (!FirstSlot)
+		{
+			FirstSlot = ItemWidget;
+		}
+	}
+
+	if (FirstSlot)
+	{
+		FirstSlot->FocusSlot();
+	}
+}
+
+void ULCOInventoryWidget::RefreshTabVisuals()
+{
+	// 탭 하나의 글자색 + 밑줄
+	auto ApplyTab = [this](UTextBlock* Label, UWidget* Underline, bool bActive)
+	{
+		if (Label)
+		{
+			Label->SetColorAndOpacity(bActive ? TabActiveColor : TabInactiveColor);
+		}
+
+		if (Underline)
+		{
+			Underline->SetVisibility(bActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		}
+	};
+
+	ApplyTab(Txt_TabConsumables, Img_TabConsumablesUnderline, CurrentTab == ELCOInventoryTab::Consumables);
+	ApplyTab(Txt_TabItems, Img_TabItemsUnderline, CurrentTab == ELCOInventoryTab::Items);
+	ApplyTab(Txt_TabEvidence, Img_TabEvidenceUnderline, CurrentTab == ELCOInventoryTab::Evidence);
+}
+
+bool ULCOInventoryWidget::IsItemInCurrentTab(FName ItemID, const UInventoryComponent* Inventory) const
+{
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	if (!ItemData)
+	{
+		// 데이터가 없는 아이템은 소지품 탭에 (사라지지 않게)
+		return CurrentTab == ELCOInventoryTab::Items;
+	}
+
+	switch (ItemData->ItemType)
+	{
+	case EItemType::Consumable:
+		return CurrentTab == ELCOInventoryTab::Consumables;
+	case EItemType::Evidence:
+		return CurrentTab == ELCOInventoryTab::Evidence;
+	case EItemType::KeyItem:
+	case EItemType::Equipment:
+	case EItemType::Passive:
+	default:
+		return CurrentTab == ELCOInventoryTab::Items;
+	}
+}
+
+void ULCOInventoryWidget::AddGridChild(UWidget* Child, int32 Index)
+{
+	if (!ItemsPanel || !Child)
+	{
+		return;
+	}
+
+	if (UUniformGridPanel* Grid = Cast<UUniformGridPanel>(ItemsPanel))
+	{
+		const int32 Columns = FMath::Max(1, GridColumns);
+		Grid->AddChildToUniformGrid(Child, Index / Columns, Index % Columns);
+	}
+	else
+	{
+		ItemsPanel->AddChild(Child);
+	}
+}
+
+FText ULCOInventoryWidget::ResolveItemTypeText(FName ItemID, const UInventoryComponent* Inventory) const
+{
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	if (!ItemData)
+	{
+		return FText::GetEmpty();
+	}
+
+	FName TypeKey = NAME_None;
+	switch (ItemData->ItemType)
+	{
+	case EItemType::Consumable: TypeKey = TEXT("ITEM_TYPE_CONSUMABLE"); break;
+	case EItemType::KeyItem:    TypeKey = TEXT("ITEM_TYPE_KEYITEM");    break;
+	case EItemType::Evidence:   TypeKey = TEXT("ITEM_TYPE_EVIDENCE");   break;
+	case EItemType::Passive:    TypeKey = TEXT("ITEM_TYPE_PASSIVE");    break;
+	case EItemType::Equipment:  TypeKey = TEXT("ITEM_TYPE_EQUIPMENT");  break;
+	default:                    return FText::GetEmpty();
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	return LocalizationSubsystem ? LocalizationSubsystem->GetUIText(TypeKey) : FText::GetEmpty();
+}
+
+// ======================================================================
+// 상세 영역 아래 동작 버튼 (사용 / 퀵슬롯 등록)
+// ======================================================================
+
+bool ULCOInventoryWidget::CanUseFromInventory(FName ItemID) const
+{
+	const UInventoryComponent* Inventory = GetPlayerInventory();
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	if (!ItemData)
+	{
+		return false;
+	}
+
+	// UInventoryComponent::UseItem / UseEquipment가 실제로 처리하는 경우만
+	if (ItemData->ItemType == EItemType::Consumable)
+	{
+		return !ItemData->BuffEffects.IsEmpty();
+	}
+
+	if (ItemData->ItemType == EItemType::Equipment)
+	{
+		return ItemID == FName(TEXT("Flashlight"));
+	}
+
+	return false;
+}
+
+void ULCOInventoryWidget::RefreshActionButtons()
+{
+	const bool bCanUse = !SelectedItemID.IsNone() && CanUseFromInventory(SelectedItemID);
+
+	if (Btn_Use)
+	{
+		Btn_Use->SetVisibility(bCanUse ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (ActionBar)
+	{
+		ActionBar->SetVisibility(bCanUse ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void ULCOInventoryWidget::HandleUseClicked()
+{
+	UInventoryComponent* Inventory = GetPlayerInventory();
+	if (!Inventory || SelectedItemID.IsNone() || !CanUseFromInventory(SelectedItemID))
+	{
+		return;
+	}
+
+	// Q 퀵슬롯 사용(UseSlot)과 같은 경로: 사용 소리 + OnQuickSlotItemUsed(버프 표시 LCOSpeedBoostUISubsystem)
+	ULCOQuickSlotComponent* QuickSlot = GetPlayerQuickSlot();
+	const bool bUsed = QuickSlot
+		? QuickSlot->UseItemFromInventory(SelectedItemID)
+		: Inventory->UseItem(SelectedItemID);
+
+	if (bUsed)
+	{
+		// 이 창은 OnInventoryChanged를 구독하지 않으므로 직접 갱신 (다 쓰면 상세 닫힘)
+		RefreshItems();
+	}
+}
+

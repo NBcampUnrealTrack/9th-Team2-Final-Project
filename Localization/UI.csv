@@ -48,10 +48,10 @@ CONTAINER_SAFE,금고,Safe,金庫,保险箱,保險箱,Caja fuerte,Coffre-fort,Tr
 INVENTORY_TITLE,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
 INVENTORY_EMPTY,소지품이 없다.,No items in inventory.,持ち物は何もない。,没有携带任何物品。,沒有攜帶任何物品。,No llevas ningún objeto.,Vous ne portez aucun objet.,Du hast keine Gegenstände dabei.,Você não possui nenhum item.,Sinulla ei ole esineitä.
 INVENTORY_USE,사용,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
-INVENTORY_ASSIGN_QUICKSLOT,퀵슬롯 등록,Assign to Quick Slot,クイックスロットに登録,放入快捷栏,放入快捷欄,Asignar a ranura rápida,Assigner à un emplacement rapide,Schnellzugriff zuweisen,Atribuir ao atalho rápido,Lisää pikapaikkaan
+INVENTORY_TAB_CONSUMABLES,소모품,Consumables,消耗品,消耗品,消耗品,Consumibles,Consommables,Verbrauchsgüter,Consumíveis,Kulutustavarat
 INVENTORY_TAB_ITEMS,소지품,Items,持ち物,物品,物品,Objetos,Objets,Gegenstände,Itens,Esineet
 INVENTORY_TAB_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Pruebas,Preuves,Beweise,Provas,Todisteet
-ITEM_TYPE_CONSUMABLE,소비 아이템,Consumable,消耗品,消耗品,消耗品,Consumible,Consommable,Verbrauchsgegenstand,Consumível,Kulutustavara
+ITEM_TYPE_CONSUMABLE,소모품,Consumable,消耗品,消耗品,消耗品,Consumible,Consommable,Verbrauchsgegenstand,Consumível,Kulutustavara
 ITEM_TYPE_KEYITEM,중요 아이템,Key Item,重要アイテム,关键物品,關鍵物品,Objeto clave,Objet clé,Schlüsselgegenstand,Item-chave,Avainesine
 ITEM_TYPE_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Prueba,Preuve,Beweisstück,Evidência,Todiste
 ITEM_TYPE_PASSIVE,소지 효과,Passive,所持効果,被动物品,被動物品,Pasivo,Passif,Passiv,Passivo,Passiivinen

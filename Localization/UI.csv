@@ -86,6 +86,8 @@ CAMERA_FAIL_COOLDOWN,필름을 감는 중이다...,Winding the film...,フィル
 CAMERA_FAIL_ALREADY_CAPTURED,이미 찍어둔 곳이다,I've already photographed this.,もう撮ってある,已经拍过了,已經拍過了,Ya lo he fotografiado.,Je l'ai déjà photographié.,Das habe ich schon fotografiert.,Já fotografei isso.,Olen jo kuvannut tämän.
 CAMERA_FAIL_ERROR,제대로 찍히지 않았다,The shot didn't come out.,うまく撮れなかった,没拍好,沒拍好,La foto no salió bien.,La photo est ratée.,Das Foto ist nichts geworden.,A foto não saiu.,Kuva epäonnistui.
 QUICKSLOT_BARE_HAND,맨손,Bare Hands,素手,空手,空手,Manos vacías,Mains nues,Leere Hände,Mãos vazias,Paljain käsin
+QUICKSLOT_BARE_HAND_DESC,손에 든 것을 내려놓는다.,Put down what you're holding.,手に持っている物を下ろす。,放下手中的东西。,放下手中的東西。,Soltar lo que llevas en la mano.,Poser ce que vous tenez.,Ablegen was du in der Hand hältst.,Largar o que está segurando.,Laske kädessä oleva alas.
+QUICKSLOT_GUIDE_SELECT,마우스로 방향 선택,Move the mouse to choose,マウスで方向を選択,用鼠标选择方向,用滑鼠選擇方向,Mueve el ratón para elegir,Bougez la souris pour choisir,Maus bewegen zum Auswählen,Mova o mouse para escolher,Valitse hiirellä suunta
 QUICKSLOT_CAMERA,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
 QUICKSLOT_LIGHT_NORMAL,일반,Normal,通常,普通,普通,Normal,Normale,Normal,Normal,Tavallinen
 QUICKSLOT_LIGHT_UV,UV,UV,UV,UV,UV,UV,UV,UV,UV,UV

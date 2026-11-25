@@ -10,16 +10,17 @@ class ULCOQuickSlotWheelRing;
 class UTextBlock;
 
 /**
- * Q 휠 위젯 (WBP_QuickSlotWheel의 부모) - 화면 중앙 원형 휠 7칸 (Q 꾹)
+ * Q 휠 위젯 (WBP_QuickSlotWheel의 부모) - 화면 중앙 원형 휠 8칸 (Q 꾹)
  *
  * 디자이너 위젯 이름
  *   Slot_1 ~ Slot_5  (필수) : 소비 아이템 칸 (WBP_QuickSlotEntry). 얻은 순서대로 자동 등록
+ *   Slot_BareHand    (선택) : 맨손 칸 (위쪽 가운데, 아이콘 대신 "맨손" 글자)
  *   Slot_Camera      (선택) : 카메라 칸 (위쪽 왼쪽)
  *   Slot_Flashlight  (선택) : 손전등 칸 (위쪽 오른쪽, 마우스 휠로 일반 / UV)
  *   WheelRing        (선택) : 원판 그리기 (LCOQuickSlotWheelRing). 칸들보다 위(먼저)에 배치해야 칸 아래에 그려짐
- *   Txt_SelectedName (선택) : 가운데 - 선택한 칸 이름 (선택 없음이면 "맨손")
+ *   Txt_SelectedName (선택) : 가운데 - 선택한 칸 이름 (선택 없음이면 숨김)
  *   Txt_SelectedDesc (선택) : 가운데 - 선택한 칸 설명 (Items.csv <ID>_DESC)
- *   Txt_Guide        (선택) : 휠 아래 조작 안내
+ *   Txt_Guide        (선택) : 가운데 조작 안내 (선택 없음이면 "마우스로 방향 선택")
  *
  * 칸들을 가운데 정렬로 두면 C++이 각도에 맞춰 원형으로 배치함 (EntryRadius)
  * 표시/숨김은 ShowQuickSlot / HideQuickSlot - BP에서 오버라이드하면 페이드 애니메이션 가능
@@ -77,6 +78,9 @@ protected:
 	TObjectPtr<ULCOQuickSlotEntryWidget> Slot_Flashlight;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<ULCOQuickSlotEntryWidget> Slot_BareHand;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<ULCOQuickSlotWheelRing> WheelRing;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -96,9 +100,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Wheel")
 	float SelectedEntryScale = 1.15f;
 
-	// 선택 없음(휠 가운데)일 때 이름 칸에 표시할 UI.csv 키 (가운데에서 떼면 맨손)
+	// 맨손 칸 이름 / 설명 (UI.csv 키)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Text")
-	FName NoSelectionTextKey = TEXT("QUICKSLOT_BARE_HAND");
+	FName BareHandTextKey = TEXT("QUICKSLOT_BARE_HAND");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Text")
+	FName BareHandDescTextKey = TEXT("QUICKSLOT_BARE_HAND_DESC");
+
+	// 아무 칸도 안 골랐을 때 가운데 안내 (가운데에서 떼면 그냥 닫힘)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Text")
+	FName GuideSelectTextKey = TEXT("QUICKSLOT_GUIDE_SELECT");
 
 	// 카메라 칸 이름 (Items.csv에 Camera 행이 없을 때 쓰는 UI.csv 키)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Text")
@@ -245,6 +256,21 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Ring")
 	FLinearColor EmptyCircleColor = FLinearColor(1.f, 1.f, 1.f, 0.35f);
+
+	// 가운데 장식: 얇은 안쪽 원 / 칸 방향 눈금 색, 안쪽 원 간격
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Ring|Center")
+	FLinearColor CenterAccentColor = FLinearColor(1.f, 1.f, 1.f, 0.22f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Ring|Center")
+	float CenterInnerRingGap = 12.f;
+
+	// 선택한 칸 방향으로 퍼지는 은은한 빛
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Ring|Center")
+	FLinearColor CenterGlowColor = FLinearColor(1.f, 0.9f, 0.7f, 0.07f);
+
+	// 선택 방향 화살표 크기
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot|Ring|Center")
+	float PointerSize = 9.f;
 
 private:
 	// 중심 Center, 반지름 Radius 호 (위쪽 0도, 시계 방향)

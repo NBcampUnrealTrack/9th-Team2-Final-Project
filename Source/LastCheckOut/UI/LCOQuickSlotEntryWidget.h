@@ -17,6 +17,7 @@ class UTexture2D;
  *   Txt_Count      : 보유 수량 ("x3", 소비 칸만)
  *   LightModeBox   : 손전등 칸 "일반 / UV" 묶음 (UV 라이트도 있을 때 아이콘 대신 표시)
  *   Txt_ModeNormal / Txt_ModeUV : 그 안의 글자 (고른 쪽 밝게)
+ *   Txt_Label      : 아이콘 대신 보여 줄 글자 (맨손 칸)
  */
 UCLASS(Abstract)
 class LASTCHECKOUT_API ULCOQuickSlotEntryWidget : public UUserWidget
@@ -36,6 +37,10 @@ public:
 	// 손전등 칸 모드 표시. bShow면 아이콘 대신 "일반 / UV", bUV면 UV 쪽이 밝게
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	void SetLightMode(bool bShow, bool bUV, const FText& NormalText, const FText& UVText);
+
+	// 아이콘 대신 글자 표시 (빈 텍스트면 숨기고 아이콘 사용)
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
+	void SetLabel(const FText& InLabel);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	FName GetItemID() const { return ItemID; }
@@ -63,6 +68,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_Count;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Label;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> LightModeBox;

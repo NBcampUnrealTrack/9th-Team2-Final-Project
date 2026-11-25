@@ -46,6 +46,14 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void NativeDestruct() override;
 
+	// 카메라를 들면(뷰파인더) 자막을 숨김 (카메라를 내리면 다시 보임, 타이핑 / 시계는 계속 진행)
+	UPROPERTY(EditAnywhere, Category = "LCO|Caption")
+	bool bHideWhileCameraEquipped = true;
+
+	// 카메라를 들고 내릴 때 숨김 / 보임 속도 (초당)
+	UPROPERTY(EditAnywhere, Category = "LCO|Caption", meta = (ClampMin = "0.1"))
+	float CameraHideSpeed = 8.f;
+
 	// 글자 하나가 나타나는 간격
 	UPROPERTY(EditAnywhere, Category = "LCO|Caption", meta = (ClampMin = "0.01", Units = "s"))
 	float CharInterval = 0.05f;
@@ -118,6 +126,9 @@ private:
 	TObjectPtr<UAudioComponent> ClockAudio;
 
 	double LastTypingSoundTime = -1.0;
+
+	// 카메라 숨김 정도 (1 = 보임, 0 = 숨김). 페이드아웃(RenderOpacity)과 따로 위젯 색 알파로 곱해짐
+	float CameraVisibleAlpha = 1.f;
 
 	// 줄별 문장 (시계 줄은 시계 제외한 앞부분)
 	TArray<FString> LineStrings;

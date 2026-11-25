@@ -13,6 +13,7 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 
 
 ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
@@ -257,14 +258,23 @@ ULCOCameraCaptureComponent::ValidateCapturePoint(
         return ELCOCameraCaptureResult::InvalidData;
     }
 
-    // 8. 사진 이미지 확인 (팝업 / 수첩에 표시되는 사진은 수첩 행의 Image)
+    // 8. 대체 이미지 확인 (실사진을 찍으면 그걸 쓰고, 행의 Image는 실사진이 없을 때 대체용)
+    //    실사진을 끈 경우에만 필수
     if (!NotebookRow->Image)
     {
+        if (!bCaptureRealPhoto)
+        {
+            if (bLogWarnings)
+            {
+                UE_LOG(LogTemp, Warning, TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"), *EntryID.ToString());
+            }
+            return ELCOCameraCaptureResult::InvalidData;
+        }
+
         if (bLogWarnings)
         {
-            UE_LOG(LogTemp, Warning, TEXT("[Camera] 사진 이미지가 설정되지 않았습니다: %s"), *EntryID.ToString());
+            UE_LOG(LogTemp, Warning, TEXT("[Camera] 대체 이미지가 없습니다 (실사진 저장 실패 시 빈 사진): %s"), *EntryID.ToString());
         }
-        return ELCOCameraCaptureResult::InvalidData;
     }
 
     // 9. 수첩 행의 EntryID가 촬영 ID와 다르면 등록 후 찾을 수 없으므로 거부
@@ -326,12 +336,8 @@ ULCOCameraCaptureComponent::ProcessCapture(
         PhotoDescription = Localization->GetNotebookEntryDescription(EntryID, PhotoDescription);
     }
 
-    OnPhotoCaptured.Broadcast(
-        EntryID,
-        NotebookRow->Image,
-        PhotoTitle,
-        PhotoDescription
-    );
+    // 실사진이 완성되면(다음 그리기) 방송. 실사진이 없으면 DT 이미지
+    TakePhotoAndBroadcast(EntryID, NotebookRow->Image.Get(), PhotoTitle, PhotoDescription);
 
     // 5. 서브퀘스트 진행도 (퀘스트 스팟이 아니면 무시)
     if (ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
@@ -354,8 +360,14 @@ bool ULCOCameraCaptureComponent::CaptureEntryDirect(FName EntryID)
         ? NotebookTable->FindRow<FLCONotebookEntry>(EntryID, TEXT("CaptureEntryDirect"))
         : nullptr;
 
-    if (!NotebookSubsystem || !NotebookRow || NotebookSubsystem->HasEntry(EntryID)
-        || !NotebookSubsystem->AddEntryFromTable(NotebookTable, EntryID))
+    if (!NotebookSubsystem || !NotebookRow || NotebookSubsystem->HasEntry(EntryID))
+    {
+        // Log Test
+        UE_LOG(LogTemp, Warning, TEXT("[Camera] CaptureEntryDirect failed: %s"), *EntryID.ToString());
+        return false;
+    }
+
+    if (!NotebookSubsystem->AddEntryFromTable(NotebookTable, EntryID))
     {
         // Log Test
         UE_LOG(LogTemp, Warning, TEXT("[Camera] CaptureEntryDirect failed: %s"), *EntryID.ToString());
@@ -370,7 +382,8 @@ bool ULCOCameraCaptureComponent::CaptureEntryDirect(FName EntryID)
         PhotoDescription = Localization->GetNotebookEntryDescription(EntryID, PhotoDescription);
     }
 
-    OnPhotoCaptured.Broadcast(EntryID, NotebookRow->Image, PhotoTitle, PhotoDescription);
+    // 연출용 자동 촬영도 지금 화면을 사진으로
+    TakePhotoAndBroadcast(EntryID, NotebookRow->Image.Get(), PhotoTitle, PhotoDescription);
 
     if (ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
     {
@@ -387,6 +400,32 @@ bool ULCOCameraCaptureComponent::IsAimingAtCapturedTarget() const
     const FLCONotebookEntry* NotebookRow = nullptr;
     return ValidateCapturePoint(FindCaptureTarget(), NotebookRow, /*bLogWarnings*/ false)
         == ELCOCameraCaptureResult::AlreadyCaptured;
+}
+
+ELCOCameraAimState ULCOCameraCaptureComponent::GetAimState() const
+{
+    float Distance = 0.0f;
+    ULCOCameraCapturePointComponent* CapturePoint = TraceCaptureTarget(Distance);
+    if (!CapturePoint)
+    {
+        return ELCOCameraAimState::None;
+    }
+
+    // Capture()와 같은 판정 (서브퀘스트 조건 / 이미 찍음 / 거리 → 수첩 데이터)
+    const ELCOCameraCaptureResult PreResult = CheckBeforeCapture(CapturePoint, Distance);
+    if (PreResult == ELCOCameraCaptureResult::AlreadyCaptured)
+    {
+        return ELCOCameraAimState::Captured;
+    }
+    if (PreResult != ELCOCameraCaptureResult::Success)
+    {
+        return ELCOCameraAimState::None;
+    }
+
+    const FLCONotebookEntry* NotebookRow = nullptr;
+    return ValidateCapturePoint(CapturePoint, NotebookRow, /*bLogWarnings*/ false) == ELCOCameraCaptureResult::Success
+        ? ELCOCameraAimState::Capturable
+        : ELCOCameraAimState::None;
 }
 
 float ULCOCameraCaptureComponent::GetCooldownRemaining() const
@@ -450,4 +489,28 @@ bool ULCOCameraCaptureComponent::Capture()
     NextCaptureAllowedTime = CurrentTime + CaptureCooldown;
 
     return true;
+}
+
+// ---------- 실사진 ----------
+
+void ULCOCameraCaptureComponent::TakePhotoAndBroadcast(FName EntryID, UTexture2D* FallbackImage, const FText& Title, const FText& Description)
+{
+    ULCOPhotoSubsystem* PhotoSubsystem = bCaptureRealPhoto ? ULCOPhotoSubsystem::Get(this) : nullptr;
+    if (!PhotoSubsystem)
+    {
+        OnPhotoCaptured.Broadcast(EntryID, FallbackImage, Title, Description);
+        return;
+    }
+
+    // 스크린샷은 이번 프레임을 그릴 때 찍혀서 콜백으로 옴 (UI 제외라 플래시 / 뷰파인더는 안 찍힘)
+    TWeakObjectPtr<ULCOCameraCaptureComponent> WeakThis(this);
+    TWeakObjectPtr<UTexture2D> WeakFallback(FallbackImage);
+    PhotoSubsystem->RequestScreenPhoto(EntryID, PhotoResolution,
+        [WeakThis, WeakFallback, EntryID, Title, Description](UTexture2D* Photo)
+        {
+            if (ULCOCameraCaptureComponent* Self = WeakThis.Get())
+            {
+                Self->OnPhotoCaptured.Broadcast(EntryID, Photo ? Photo : WeakFallback.Get(), Title, Description);
+            }
+        });
 }

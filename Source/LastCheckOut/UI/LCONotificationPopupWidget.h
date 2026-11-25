@@ -41,6 +41,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
 	void SetItemAcquiredNotification(FName InItemID, UTexture2D* InIcon = nullptr);
 
+	// 사진 기록 알림: 폴라로이드 썸네일 + "수첩에 기록됨" + 찍은 대상 이름
+	// InPhoto가 없으면 썸네일 칸을 접음. 대상 이름은 언어가 바뀌면 Notebook.csv 번역으로 다시 표시
+	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
+	void SetPhotoNotification(FName InEntryID, UTexture2D* InPhoto, const FText& InFallbackTitle);
+
 	// 수첩 기록 알림 (예: "증언 기록" / "증언 2건 기록" + 키 안내)
 	// Count가 2 이상이면 UI.csv의 "<NotificationId>_MULTI" 키({0} = 개수)를 사용
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notification")
@@ -85,6 +90,22 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> KeyHintFrame;
 
+	// [사진 알림] 폴라로이드 썸네일 (선택). 없으면 Img_ItemIcon에 사진 표시
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_PhotoThumb;
+
+	// [사진 알림] 폴라로이드 테두리 (선택). 사진 알림이 아닐 때 Collapsed
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> PhotoFrame;
+
+	// [사진 알림] 찍은 대상 이름 (선택). 없으면 문구 뒤에 붙여 표시
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_PhotoTarget;
+
+	// [사진 알림] 문구 UI.csv 키 ("수첩에 기록됨")
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notification|Photo")
+	FName PhotoNotificationTextKey = TEXT("NOTIFICATION_NOTEBOOK_PHOTO");
+
 	// 등장 시간(초): 이 시간 동안 EnterOffset 위치에서 제자리로 미끄러지며 페이드 인
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notification|Animation", meta = (ClampMin = "0.0"))
 	float EnterDuration = 0.2f;
@@ -117,6 +138,8 @@ private:
 	FText BuildNotificationText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const;
 	void ApplyKeyHint(bool bShow);
 	void SetIcon(UTexture2D* InIcon);
+	void SetPhotoThumb(UTexture2D* InPhoto);
+	FText BuildPhotoTargetText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const;
 	void ApplyAnimation(float AnimAlpha, float SlideAlpha);
 
 	UPROPERTY(Transient)
@@ -127,6 +150,15 @@ private:
 
 	UPROPERTY(Transient)
 	bool bIsItemAcquiredNotification = false;
+
+	UPROPERTY(Transient)
+	bool bIsPhotoNotification = false;
+
+	UPROPERTY(Transient)
+	FName PhotoEntryID;
+
+	UPROPERTY(Transient)
+	FText PhotoFallbackTitle;
 
 	UPROPERTY(Transient)
 	int32 NotificationCount = 1;

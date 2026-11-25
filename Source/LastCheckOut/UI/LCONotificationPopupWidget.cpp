@@ -31,8 +31,66 @@ void ULCONotificationPopupWidget::SetNotebookNotification(FName InNotificationId
 	KeyHint = InKeyHint;
 	ItemID = NAME_None;
 	bIsItemAcquiredNotification = false;
+	bIsPhotoNotification = false;
 	SetIcon(nullptr);
+	SetPhotoThumb(nullptr);
 	RefreshText();
+}
+
+void ULCONotificationPopupWidget::SetPhotoNotification(FName InEntryID, UTexture2D* InPhoto, const FText& InFallbackTitle)
+{
+	NotificationId = PhotoNotificationTextKey;
+	NotificationCount = 1;
+	KeyHint = FText::GetEmpty();
+	ItemID = NAME_None;
+	bIsItemAcquiredNotification = false;
+	bIsPhotoNotification = true;
+	PhotoEntryID = InEntryID;
+	PhotoFallbackTitle = InFallbackTitle;
+
+	// 전용 썸네일 칸이 있으면 거기에, 없으면 아이템 아이콘 칸에 사진
+	if (Img_PhotoThumb)
+	{
+		SetIcon(nullptr);
+		SetPhotoThumb(InPhoto);
+	}
+	else
+	{
+		SetPhotoThumb(nullptr);
+		SetIcon(InPhoto);
+	}
+	RefreshText();
+}
+
+void ULCONotificationPopupWidget::SetPhotoThumb(UTexture2D* InPhoto)
+{
+	const ESlateVisibility PhotoVisibility = InPhoto ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+
+	if (Img_PhotoThumb)
+	{
+		if (InPhoto)
+		{
+			Img_PhotoThumb->SetBrushFromTexture(InPhoto, false);
+		}
+		Img_PhotoThumb->SetVisibility(PhotoVisibility);
+	}
+
+	if (PhotoFrame)
+	{
+		PhotoFrame->SetVisibility(PhotoVisibility);
+	}
+
+	if (Txt_PhotoTarget && !bIsPhotoNotification)
+	{
+		Txt_PhotoTarget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+FText ULCONotificationPopupWidget::BuildPhotoTargetText(const ULCOLocalizationSubsystem* LocalizationSubsystem) const
+{
+	return LocalizationSubsystem
+		? LocalizationSubsystem->GetNotebookEntryTitle(PhotoEntryID, PhotoFallbackTitle)
+		: PhotoFallbackTitle;
 }
 
 void ULCONotificationPopupWidget::SetItemAcquiredNotification(FName InItemID, UTexture2D* InIcon)
@@ -42,7 +100,9 @@ void ULCONotificationPopupWidget::SetItemAcquiredNotification(FName InItemID, UT
 	KeyHint = FText::GetEmpty();
 	ItemID = InItemID;
 	bIsItemAcquiredNotification = true;
+	bIsPhotoNotification = false;
 	SetIcon(InIcon);
+	SetPhotoThumb(nullptr);
 	RefreshText();
 }
 
@@ -82,6 +142,30 @@ void ULCONotificationPopupWidget::RefreshText()
 	}
 
 	FText Text = BuildNotificationText(LocalizationSubsystem);
+
+	// 사진 알림: "수첩에 기록됨" + 대상 이름 (Txt_PhotoTarget이 없으면 한 줄로)
+	if (bIsPhotoNotification)
+	{
+		ApplyKeyHint(false);
+		if (Text.IsEmpty() || Text.ToString() == PhotoNotificationTextKey.ToString())
+		{
+			Text = INVTEXT("수첩에 기록됨");
+		}
+
+		const FText Target = BuildPhotoTargetText(LocalizationSubsystem);
+		if (Txt_PhotoTarget)
+		{
+			Txt_PhotoTarget->SetText(Target);
+			Txt_PhotoTarget->SetVisibility(Target.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		}
+		else if (!Target.IsEmpty())
+		{
+			Text = FText::Format(INVTEXT("{0}  {1}"), Text, Target);
+		}
+
+		TextBlock_Notification->SetText(Text);
+		return;
+	}
 
 	// 키 안내: Txt_KeyHint가 있으면 따로 표시(디자인용), 없으면 문구 뒤에 [키]로 붙임
 	const bool bHasKeyHint = !KeyHint.IsEmpty();

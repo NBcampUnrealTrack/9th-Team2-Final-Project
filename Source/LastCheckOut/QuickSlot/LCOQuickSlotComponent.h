@@ -12,6 +12,7 @@ class APlayerController;
 class AController;
 class APawn;
 class AActor;
+class USoundBase;
 struct FItemData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOQuickSlotsChanged);
@@ -20,7 +21,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCameraEquipChanged, bool, bEqu
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOUVLightChanged, bool, bOn);
 
 /**
- * 퀵슬롯(1~4) 컴포넌트
+ * 퀵슬롯(1~5) 컴포넌트
  * - BP_PlayerCharacter에 Add Component로 붙여서 사용 (캐릭터 / 컨트롤러 C++ 수정 없음)
  * - 슬롯 순서 등록: 인벤토리 UI에서 AssignSlot / SwapSlots / ClearSlot 호출
  * - Q 꾹 누르기: 원형 휠 표시 + 시간 느려짐 → 마우스 방향으로 선택 → 떼면 사용
@@ -40,10 +41,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOUVLightChanged, bool, bOn);
  * - UV 라이트와 손전등은 동시에 켜지지 않음 (하나를 켜면 다른 하나는 꺼짐)
  * - UV 라이트는 BP_UVFlashlight(UVLightClass)를 처음 켤 때 스폰해서 손전등 위치에 부착
  *
- * 슬롯 인덱스: 0~3 (화면 표시 1~4)
- * 휠 방향:     위=1번, 오른쪽=2번, 아래=3번, 왼쪽=4번 (시계방향)
+ * 슬롯 인덱스: 0~4 (화면 표시 1~5)
+ * 휠 방향:     위=1번, 오른쪽=2번, 아래=3번, 왼쪽=4번, 오른쪽 위=5번
  */
-UCLASS(ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
+UCLASS(Config = Game, ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOQuickSlotComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -108,6 +109,17 @@ public:
 	// 고정 칸(카메라)이면 카메라 들기
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	bool UseSlot(int32 SlotIndex);
+
+	// 인벤토리 창 [사용] 버튼용: 슬롯 없이 아이템 사용
+	// 성공하면 퀵슬롯 사용과 같은 소리 + OnQuickSlotItemUsed(SlotIndex = INDEX_NONE) → 버프 UI도 같이 동작
+	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
+	bool UseItemFromInventory(FName ItemID);
+
+	// 소비 아이템 사용 소리 (퀵슬롯 / 인벤토리 공통). 비워두면 소리 없음
+	// Config/DefaultGame.ini [/Script/LastCheckOut.LCOQuickSlotComponent] ItemUseSound=... 에서 지정
+	// (캐릭터 BP를 고치지 않으려고 Config로 둠. 에디터에서는 읽기만 가능)
+	UPROPERTY(Config, VisibleAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot")
+	TSoftObjectPtr<USoundBase> ItemUseSound;
 
 	// ---------- 카메라 (1번 고정 칸) ----------
 
@@ -333,6 +345,9 @@ private:
 	bool IsHUDBlockingMenuOpen();
 
 	bool IsValidSlotIndex(int32 SlotIndex) const { return SlotIndex >= 0 && SlotIndex < NumSlots; }
+
+	// ItemUseSound 재생 (소비 아이템만)
+	void PlayItemUseSound(FName ItemID) const;
 	void NotifySlotsChanged();
 
 	UPROPERTY(Transient)

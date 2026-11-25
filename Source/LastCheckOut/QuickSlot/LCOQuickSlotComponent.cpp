@@ -18,6 +18,7 @@
 #include "TimerManager.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCODialogueWidget.h"
+#include "UI/LCODialogueSubsystem.h"
 
 ULCOQuickSlotComponent::ULCOQuickSlotComponent()
 {
@@ -916,6 +917,19 @@ void ULCOQuickSlotComponent::SetCameraEquipped(bool bEquip)
 	if (bEquip && (!bPinCameraToFirstSlot || IsCameraBlocked()))
 	{
 		return;
+	}
+
+	// 대화창이 열려 있으면 카메라를 들 수 없음
+	if (bEquip)
+	{
+		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+		const APlayerController* PlayerController = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+		const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+		const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+		if (Dialogue && Dialogue->IsDialogueActive())
+		{
+			return;
+		}
 	}
 
 	if (bCameraEquipped == bEquip)

@@ -15,6 +15,7 @@
 #include "TimerManager.h"
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "Player/LCOPlayerInteractionComponent.h"
+#include "Game/LCOPhotoQuestSettings.h"
 
 namespace
 {
@@ -24,9 +25,6 @@ namespace
 	const FName AllDoneKey = TEXT("PHOTO_ALL_DONE");
 
 	const FName RewardBlockReason = TEXT("PhotoQuestReward");
-
-	// 진행도 자막(본관 사진: 1/6 등) 표시 시간. 짧게 보여 주고 청년 연출로 넘어감
-	constexpr float ProgressMonologueDuration = 1.2f;
 
 	ULCOPhotoQuestSubsystem* GetFromWorld(UWorld* World)
 	{
@@ -142,6 +140,7 @@ void ULCOPhotoQuestSubsystem::HandleDialogueFinished(FName DialogueID, bool bCom
 	// 통화가 끝나고 잠시 뒤 보상 + 주인공 대사
 	SetPlayerInteractionBlocked(true);
 
+	const float RewardDelay = ULCOPhotoQuestSettings::Get()->RewardDelay;
 	UWorld* World = GetLocalPlayer()->GetWorld();
 	if (World && RewardDelay > 0.f)
 	{
@@ -206,11 +205,12 @@ void ULCOPhotoQuestSubsystem::GiveReward()
 	ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0));
 	if (Player)
 	{
-		const float NewMultiplier = Player->GetPermanentMoveSpeedMultiplier() * (1.f + Player->PhotoQuestSpeedBonus);
+		const float SpeedBonus = ULCOPhotoQuestSettings::Get()->SpeedBonus;
+		const float NewMultiplier = Player->GetPermanentMoveSpeedMultiplier() * (1.f + SpeedBonus);
 		Player->SetPermanentMoveSpeedMultiplier(NewMultiplier);
 
 		// Log Test
-		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reward: move speed x%.3f (Bonus = %.2f)"), NewMultiplier, Player->PhotoQuestSpeedBonus);
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reward: move speed x%.3f (Bonus = %.2f)"), NewMultiplier, SpeedBonus);
 	}
 
 	if (!RewardDialogueID.IsNone())
@@ -449,7 +449,9 @@ void ULCOPhotoQuestSubsystem::ShowProgress(FName FormatKey, int32 Count, int32 T
 		Format = Localization->GetUIText(FormatKey);
 	}
 
-	ULCOMonologueSubsystem::ShowMonologue(GetLocalPlayer()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)), ProgressMonologueDuration);
+	const float Duration = ULCOPhotoQuestSettings::Get()->ProgressDuration;
+
+	ULCOMonologueSubsystem::ShowMonologue(GetLocalPlayer()->GetWorld(), FText::Format(Format, FText::AsNumber(Count), FText::AsNumber(Total)), Duration);
 }
 
 void ULCOPhotoQuestSubsystem::ShowMonologueKey(FName Key) const

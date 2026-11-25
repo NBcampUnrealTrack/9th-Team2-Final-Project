@@ -5,6 +5,7 @@
 #include "LCOMainMenuWidget.generated.h"
 
 class UButton;
+class UPanelWidget;
 class UTextBlock;
 class UWidget;
 enum class ELCOGameStartMode : uint8;
@@ -35,6 +36,10 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+
+	// 설정창이 SettingsHost 안에 있을 때 설정창에서 처리되지 않은 Esc가 여기까지 올라옴 → 설정창 닫기
+	// (키 설정 줄이 키 입력 대기 중이면 KeySelector가 Esc를 먼저 받으므로 여기로 오지 않음)
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	// ---------- BP 연출용 이벤트 (선택 구현) ----------
 
@@ -100,6 +105,11 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_SettingsBack;
 
+	// SettingsWidgetClass로 만든 설정창을 붙일 패널 (Overlay / CanvasPanel, 화면 전체 크기 권장)
+	// 있으면 설정창이 메인 메뉴의 자식이 되어 Esc가 NativeOnKeyDown으로 전달됨. 없으면 기존처럼 뷰포트에 표시
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> SettingsHost;
+
 private:
 	UFUNCTION()
 	void HandleNewGameClicked();
@@ -115,6 +125,13 @@ private:
 
 	UFUNCTION()
 	void HandleSettingsBackClicked();
+
+	// 설정창(ULCOSettingsWidget)이 닫혔을 때 → BP_OnSettingsClosed + Btn_Settings 포커스
+	UFUNCTION()
+	void HandleSettingsWidgetClosed();
+
+	// SettingsWidgetClass로 만든 설정창이 화면(뷰포트 또는 SettingsHost)에 있는지
+	bool IsSettingsWidgetOpen() const;
 
 	UFUNCTION()
 	void HandleLanguageChanged(FName NewLanguage);

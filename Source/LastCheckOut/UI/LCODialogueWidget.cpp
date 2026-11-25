@@ -428,6 +428,14 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	TickFastForward(InDeltaTime);
 	UpdateContinueHint(InDeltaTime);
+
+	// 대화 상대 NPC 입 움직임: NPC 대사가 타이핑되는 동안만 (주인공 / 시스템 / 내레이션 대사는 제외)
+	if (ALCONPCBase* SpeakingNPC = ActiveNPC.Get())
+	{
+		const bool bNPCLine = !LastLineSpeakerID.IsNone() && LastLineSpeakerID != ProtagonistSpeakerID
+			&& LastLineSpeakerID != SystemSpeakerID && LastLineSpeakerID != NarratorSpeakerID;
+		SpeakingNPC->SetSpeakingLine(bIsTypewriting && bNPCLine);
+	}
 	if (bTutorialOpen && bTutorialHolding)
 	{
 		if (!HasKeyboardFocus() || UGameplayStatics::IsGamePaused(this))
@@ -680,6 +688,10 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	bActiveNodeConfirmed = false;
 
 	ALCONPCBase* NPC = ActiveNPC.Get();
+	if (NPC)
+	{
+		NPC->SetSpeakingLine(false);
+	}
 	const FName ClosingDialogueID = ActiveDialogueID;
 	const bool bCompletedNormally = bActiveDialogueCompletedNormally;
 	const bool bCompletedFirstConversation = bActiveDialogueStartedAsFirstConversation && bCompletedNormally

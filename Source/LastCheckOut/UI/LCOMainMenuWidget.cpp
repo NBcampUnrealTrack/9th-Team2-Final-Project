@@ -1,12 +1,17 @@
 #include "LCOMainMenuWidget.h"
 
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/OverlaySlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LastCheckOut/Core/LCOGameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Save/LCOSaveManager.h"
+#include "UI/Settings/LCOSettingsWidget.h"
+#include "UI/LCOUIDebug.h"
 
 void ULCOMainMenuWidget::NativeOnInitialized()
 {
@@ -49,12 +54,47 @@ void ULCOMainMenuWidget::NativeDestruct()
 {
 	UnbindLocalizationEvents();
 
-	if (SettingsWidget && SettingsWidget->IsInViewport())
+	if (ULCOSettingsWidget* Settings = Cast<ULCOSettingsWidget>(SettingsWidget))
+	{
+		Settings->OnSettingsClosed.RemoveDynamic(this, &ThisClass::HandleSettingsWidgetClosed);
+	}
+
+	if (IsSettingsWidgetOpen())
 	{
 		SettingsWidget->RemoveFromParent();
 	}
 
 	Super::NativeDestruct();
+}
+
+FReply ULCOMainMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	LCO_UI_DEBUG_LOG(TEXT("[MainMenu.KeyDown] Key=%s SettingsOpen=%d"), *InKeyEvent.GetKey().ToString(), IsSettingsWidgetOpen() ? 1 : 0);
+
+	if (InKeyEvent.GetKey() == EKeys::Escape && IsSettingsWidgetOpen())
+	{
+		CloseSettings();
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+bool ULCOMainMenuWidget::IsSettingsWidgetOpen() const
+{
+	return SettingsWidget && (SettingsWidget->IsInViewport() || SettingsWidget->GetParent() != nullptr);
+}
+
+void ULCOMainMenuWidget::HandleSettingsWidgetClosed()
+{
+	BP_OnSettingsClosed();
+
+	// 설정창을 닫으면 키보드 / 패드 포커스를 설정 버튼에 (BP_OnSettingsClosed에서 버튼을 다시 보이게 한 뒤)
+	if (Btn_Settings)
+	{
+		Btn_Settings->SetKeyboardFocus();
+	}
+	LCO_UI_DEBUG_FOCUS(TEXT("MainMenu.SettingsClosed"));
 }
 
 bool ULCOMainMenuWidget::CanContinue() const
@@ -71,13 +111,39 @@ void ULCOMainMenuWidget::OpenSettings()
 {
 	if (SettingsWidgetClass)
 	{
-		if (SettingsWidget && SettingsWidget->IsInViewport())
+		if (IsSettingsWidgetOpen())
 		{
 			return;
 		}
 
 		SettingsWidget = CreateWidget<UUserWidget>(GetOwningPlayer(), SettingsWidgetClass);
-		if (SettingsWidget)
+		if (!SettingsWidget)
+		{
+			return;
+		}
+
+		// 닫힘 알림 (돌아가기 버튼 / Esc 모두 ULCOSettingsWidget::CloseSettings를 거침)
+		if (ULCOSettingsWidget* Settings = Cast<ULCOSettingsWidget>(SettingsWidget))
+		{
+			Settings->OnSettingsClosed.AddUniqueDynamic(this, &ThisClass::HandleSettingsWidgetClosed);
+		}
+
+		// SettingsHost가 있으면 메인 메뉴 안에 붙임 → 설정창의 키 입력이 NativeOnKeyDown까지 올라옴
+		if (SettingsHost)
+		{
+			UPanelSlot* HostSlot = SettingsHost->AddChild(SettingsWidget);
+			if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(HostSlot))
+			{
+				OverlaySlot->SetHorizontalAlignment(HAlign_Fill);
+				OverlaySlot->SetVerticalAlignment(VAlign_Fill);
+			}
+			else if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(HostSlot))
+			{
+				CanvasSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+				CanvasSlot->SetOffsets(FMargin(0.f));
+			}
+		}
+		else
 		{
 			SettingsWidget->AddToViewport(10);
 		}
@@ -105,6 +171,21 @@ void ULCOMainMenuWidget::OpenSettings()
 
 void ULCOMainMenuWidget::CloseSettings()
 {
+	// 설정창(SettingsWidgetClass)이 떠 있으면 설정창의 닫기 처리로 → HandleSettingsWidgetClosed에서 BP_OnSettingsClosed
+	if (IsSettingsWidgetOpen())
+	{
+		if (ULCOSettingsWidget* Settings = Cast<ULCOSettingsWidget>(SettingsWidget))
+		{
+			Settings->CloseSettings();
+		}
+		else
+		{
+			SettingsWidget->RemoveFromParent();
+			HandleSettingsWidgetClosed();
+		}
+		return;
+	}
+
 	if (SettingsPanel) SettingsPanel->SetVisibility(ESlateVisibility::Collapsed);
 	if (MenuPanel)     MenuPanel->SetVisibility(ESlateVisibility::Visible);
 

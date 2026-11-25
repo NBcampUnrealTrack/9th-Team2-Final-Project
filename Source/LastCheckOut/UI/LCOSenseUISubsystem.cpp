@@ -194,10 +194,10 @@ void ULCOSenseUISubsystem::BindToPawn(APawn* Pawn)
 	UnbindFromCharacter();
 	BoundCharacter = Character;
 
-	if (Character)
+	if (Character && Character->GetSenseComponent())
 	{
-		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
-		Character->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
 		UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] Bound OnSenseUsed to %s"), *GetNameSafe(Character));
 	}
 
@@ -209,9 +209,9 @@ void ULCOSenseUISubsystem::BindToPawn(APawn* Pawn)
 
 void ULCOSenseUISubsystem::UnbindFromCharacter()
 {
-	if (ALCOPlayerCharacter* Character = BoundCharacter.Get())
+	if (ALCOPlayerCharacter* Character = BoundCharacter.Get(); Character && Character->GetSenseComponent())
 	{
-		Character->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
 	}
 
 	BoundCharacter.Reset();

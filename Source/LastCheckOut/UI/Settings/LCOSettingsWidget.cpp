@@ -1,6 +1,7 @@
 #include "UI/Settings/LCOSettingsWidget.h"
 
 #include "Components/Button.h"
+#include "Containers/Ticker.h"
 #include "Components/ComboBoxString.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
@@ -66,14 +67,17 @@ void ULCOSettingsWidget::NativeConstruct()
 
 	BindLocalizationEvents();
 
-	// 여는 쪽의 입력 모드 설정이 끝난 다음 틱에 포커스
-	if (UWorld* World = GetWorld())
+	// 여는 쪽의 입력 모드 설정이 끝난 다음 프레임에 포커스
+	// 월드 타이머는 게임 일시정지 중에 멈춰서 일시정지 메뉴에서 열면 실행되지 않음 → Core 티커 사용
+	TWeakObjectPtr<ULCOSettingsWidget> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
 	{
-		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		if (ULCOSettingsWidget* Self = WeakThis.Get())
 		{
-			ApplyInitialFocus();
-		}));
-	}
+			Self->ApplyInitialFocus();
+		}
+		return false;
+	}));
 }
 
 void ULCOSettingsWidget::ApplyInitialFocus()
@@ -107,7 +111,23 @@ void ULCOSettingsWidget::NativeDestruct()
 
 void ULCOSettingsWidget::HandleBackClicked()
 {
+	CloseSettings();
+}
+
+bool ULCOSettingsWidget::IsSettingsOpen() const
+{
+	return IsInViewport() || GetParent() != nullptr;
+}
+
+void ULCOSettingsWidget::CloseSettings()
+{
+	if (!IsSettingsOpen())
+	{
+		return;
+	}
+
 	RemoveFromParent();
+	OnSettingsClosed.Broadcast();
 }
 
 void ULCOSettingsWidget::HandleLanguageChanged(FName NewLanguage)

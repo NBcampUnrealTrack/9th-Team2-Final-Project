@@ -47,6 +47,9 @@ void ULCONotebookListItemWidget::NativeOnInitialized()
 	// 회색 해제 시 돌아갈 원래 색
 	NormalColorAndOpacity = GetColorAndOpacity();
 
+	// 체크박스는 목표 탭에서만 (기본 숨김)
+	UpdateCheckbox();
+
 	// SetTags를 부르기 전(지도 버튼 등)에는 태그 줄을 접어 둠
 	if (Panel_Tags)
 	{
@@ -94,7 +97,71 @@ void ULCONotebookListItemWidget::SetDone(bool bInDone)
 	bIsDone = bInDone;
 	SetColorAndOpacity(bIsDone ? NormalColorAndOpacity * DoneTint : NormalColorAndOpacity);
 	ApplyTitleText();
+	UpdateCheckbox();
 	OnDoneChanged(bIsDone);
+}
+
+void ULCONotebookListItemWidget::SetThumbnail(UTexture2D* InTexture)
+{
+	bHasThumbnail = (InTexture != nullptr);
+	if (!Img_Thumb)
+	{
+		return;
+	}
+
+	if (InTexture)
+	{
+		Img_Thumb->SetBrushFromTexture(InTexture);
+		Img_Thumb->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	else
+	{
+		Img_Thumb->SetVisibility(ESlateVisibility::Hidden);
+	}
+}
+
+void ULCONotebookListItemWidget::SetPlaceholderIcon(UTexture2D* InIcon)
+{
+	if (!Img_ThumbIcon)
+	{
+		return;
+	}
+
+	const bool bShow = InIcon && !bHasThumbnail;
+	if (bShow)
+	{
+		Img_ThumbIcon->SetBrushFromTexture(InIcon);
+	}
+	Img_ThumbIcon->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+}
+
+void ULCONotebookListItemWidget::SetSubtitle(const FText& InSubtitle)
+{
+	if (!Txt_Sub)
+	{
+		return;
+	}
+
+	Txt_Sub->SetText(InSubtitle);
+	Txt_Sub->SetVisibility(InSubtitle.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void ULCONotebookListItemWidget::SetCheckboxVisible(bool bInVisible)
+{
+	bShowCheckbox = bInVisible;
+	UpdateCheckbox();
+}
+
+void ULCONotebookListItemWidget::UpdateCheckbox()
+{
+	if (Img_CheckBox)
+	{
+		Img_CheckBox->SetVisibility(bShowCheckbox ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (Img_CheckMark)
+	{
+		Img_CheckMark->SetVisibility(!bShowCheckbox ? ESlateVisibility::Collapsed : (bIsDone ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden));
+	}
 }
 
 void ULCONotebookListItemWidget::ApplyTitleText()

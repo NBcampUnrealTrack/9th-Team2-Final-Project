@@ -192,6 +192,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "NPC|Conversation")
 	bool IsInConversation() const { return bInConversation; }
 
+	// NPC 대사가 타이핑되는 동안 true (얼굴 애님 블루프린트가 이 값으로 입을 움직임). 대화창이 설정함
+	UFUNCTION(BlueprintPure, Category = "NPC|Conversation")
+	bool IsSpeakingLine() const { return bSpeakingLine; }
+	void SetSpeakingLine(bool bNewSpeaking) { bSpeakingLine = bNewSpeaking; }
+
 	// 대화가 시작될 때 호출 (대화 UI/시스템이 바인딩)
 	UPROPERTY(BlueprintAssignable, Category = "NPC|Conversation")
 	FOnNPCConversationStarted OnConversationStarted;
@@ -222,6 +227,7 @@ private:
 	TWeakObjectPtr<AActor> ConversationPartner;
 
 	bool bInConversation = false;
+	bool bSpeakingLine = false;
 #pragma endregion
 
 #pragma region 루틴 (활동 지점)

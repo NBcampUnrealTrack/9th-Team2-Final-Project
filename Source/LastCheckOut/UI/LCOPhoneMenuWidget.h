@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "TimerManager.h"
+#include "Containers/Ticker.h"
 #include "LCOPhoneMenuWidget.generated.h"
 
 class ALCOPhone;
@@ -101,6 +102,12 @@ protected:
 private:
 	// 열 때 첫 포커스: 누를 수 있는 첫 버튼 (전화 → 보고 → 내려놓기), 없으면 창 자체
 	void FocusFirstAvailableButton();
+
+	// 다음 프레임에 첫 버튼 포커스를 다시 줌
+	// (SetInputMode의 "루트 위젯 포커스"가 입력 처리 뒤에 적용되면서 바로 준 버튼 포커스를 덮어쓰기 때문)
+	void FocusFirstAvailableButtonNextTick();
+	void ClearFocusTicker();
+	FTSTicker::FDelegateHandle FocusTickerHandle;
 
 	// Img_*Focus 표시 갱신 (Tick에서)
 	void RefreshFocusFrames();

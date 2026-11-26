@@ -143,8 +143,39 @@ bool ULCOPhoneMenuWidget::OpenPhoneMenuInternal(ALCOPhone* InPhone, bool bForRep
 	PC->SetInputMode(InputMode);
 	PC->SetShowMouseCursor(true);
 	// 열자마자 방향키 / Enter로 고를 수 있도록 누를 수 있는 첫 버튼에 포커스 (Esc는 이 창의 PreviewKeyDown이 받음)
+	// 위 SetInputMode의 루트 포커스가 이번 입력 처리 뒤에 적용되므로 다음 프레임에 한 번 더
 	FocusFirstAvailableButton();
+	FocusFirstAvailableButtonNextTick();
 	return true;
+}
+
+void ULCOPhoneMenuWidget::FocusFirstAvailableButtonNextTick()
+{
+	ClearFocusTicker();
+
+	TWeakObjectPtr<ULCOPhoneMenuWidget> WeakThis(this);
+	FocusTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		if (ULCOPhoneMenuWidget* Self = WeakThis.Get())
+		{
+			Self->FocusTickerHandle.Reset();
+			// 그 사이 통화 / 보고로 넘어갔거나 닫혔으면 건드리지 않음
+			if (Self->bMenuActive && Self->IsInViewport() && !Self->bWaitingForCall && !Self->IsSaveFeedbackActive())
+			{
+				Self->FocusFirstAvailableButton();
+			}
+		}
+		return false;
+	}));
+}
+
+void ULCOPhoneMenuWidget::ClearFocusTicker()
+{
+	if (FocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FocusTickerHandle);
+		FocusTickerHandle.Reset();
+	}
 }
 
 void ULCOPhoneMenuWidget::FocusFirstAvailableButton()
@@ -194,6 +225,7 @@ void ULCOPhoneMenuWidget::DismissPhoneMenu()
 
 	// RemoveFromParent의 NativeDestruct에서 전화기 CloseMenu를 호출하지 않도록 먼저 해제한다.
 	bMenuActive = false;
+	ClearFocusTicker();
 	Phone.Reset();
 	RestoreInput();
 	NotifyPromptVisibility(false);
@@ -220,6 +252,7 @@ void ULCOPhoneMenuWidget::NativeDestruct()
 	}
 	// BP가 직접 RemoveFromParent한 경우에도 전화기의 메뉴 상태를 해제한다.
 	ClosePhoneMenu();
+	ClearFocusTicker();
 	Super::NativeDestruct();
 }
 

@@ -91,6 +91,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Notebook")
 	bool IsNotebookOpen() const { return IsInViewport(); }
 
+	// 화면에 열린 수첩이 하나라도 있는지 (인벤토리 / 독백 등에서 사용)
+	static bool IsAnyNotebookOpen(const UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SelectTab(ELCONotebookTab NewTab);
 

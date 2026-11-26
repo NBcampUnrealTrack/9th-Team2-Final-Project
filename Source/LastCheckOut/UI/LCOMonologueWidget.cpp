@@ -5,7 +5,6 @@
 #include "Engine/LocalPlayer.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCONotebookWidget.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/CanvasPanelSlot.h"
 
 void ULCOMonologueWidget::NativeOnInitialized()
@@ -223,7 +222,7 @@ void ULCOMonologueWidget::UpdateNotebookAvoidance(float DeltaTime, bool bSnap)
 	if (bSnap || NotebookCheckCooldown <= 0.0f)
 	{
 		NotebookCheckCooldown = 0.2f;
-		bAvoidingNotebook = IsAnyNotebookOpen();
+		bAvoidingNotebook = ULCONotebookWidget::IsAnyNotebookOpen(this);
 	}
 
 	const float TargetY = bAvoidingNotebook ? NotebookOpenOffsetY : DefaultOffsetY;
@@ -235,21 +234,6 @@ void ULCOMonologueWidget::UpdateNotebookAvoidance(float DeltaTime, bool bSnap)
 		Position.Y = CurrentOffsetY;
 		PanelSlot->SetPosition(Position);
 	}
-}
-
-bool ULCOMonologueWidget::IsAnyNotebookOpen() const
-{
-	TArray<UUserWidget*> Notebooks;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(const_cast<ULCOMonologueWidget*>(this), Notebooks, ULCONotebookWidget::StaticClass(), true);
-	for (const UUserWidget* Widget : Notebooks)
-	{
-		const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
-		if (Notebook && Notebook->IsNotebookOpen())
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 bool ULCOMonologueWidget::IsDialogueOpen() const

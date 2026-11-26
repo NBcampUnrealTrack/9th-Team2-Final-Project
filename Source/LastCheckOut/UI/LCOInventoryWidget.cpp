@@ -123,29 +123,10 @@ FReply ULCOInventoryWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry,
 	return FReply::Handled();
 }
 
-namespace LCOInventoryWidgetPrivate
-{
-	// 화면에 열려 있는 상자(서랍장) 창을 모두 닫음 (상자 위에 인벤토리 / 수첩을 겹쳐 열지 않도록)
-	void CloseOpenContainerWidgets(UObject* WorldContextObject)
-	{
-		TArray<UUserWidget*> FoundWidgets;
-		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, FoundWidgets, ULCOContainerWidget::StaticClass(), true);
-
-		for (UUserWidget* Widget : FoundWidgets)
-		{
-			ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
-			if (ContainerWidget && ContainerWidget->IsInViewport())
-			{
-				ContainerWidget->CloseContainer();
-			}
-		}
-	}
-}
-
 void ULCOInventoryWidget::OpenInventory()
 {
 	// 상자 창이 열려 있으면 먼저 닫음 (상자 입력 모드가 먼저 정리된 뒤 인벤토리 UI 모드 적용)
-	LCOInventoryWidgetPrivate::CloseOpenContainerWidgets(this);
+	ULCOContainerWidget::CloseAllOpenContainers(this);
 
 	if (!IsInViewport())
 	{
@@ -208,15 +189,9 @@ void ULCOInventoryWidget::ToggleInventory()
 		}
 
 		// 수첩이 열려 있으면 인벤토리를 열지 않음
-		TArray<UUserWidget*> Notebooks;
-		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Notebooks, ULCONotebookWidget::StaticClass(), true);
-		for (UUserWidget* Widget : Notebooks)
+		if (ULCONotebookWidget::IsAnyNotebookOpen(this))
 		{
-			const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
-			if (Notebook && Notebook->IsNotebookOpen())
-			{
-				return;
-			}
+			return;
 		}
 
 		OpenInventory();

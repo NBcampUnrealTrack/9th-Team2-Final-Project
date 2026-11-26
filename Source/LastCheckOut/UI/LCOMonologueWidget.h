@@ -106,7 +106,6 @@ private:
 	// 수첩이 열려 있으면 패널을 아래로 내림 (0.2초마다 확인)
 	// bSnap: 독백이 새로 시작할 때(아직 안 보임) 바로 맞춤. 보이는 중에는 부드럽게 이동
 	void UpdateNotebookAvoidance(float DeltaTime, bool bSnap = false);
-	bool IsAnyNotebookOpen() const;
 	float NotebookCheckCooldown = 0.0f;
 	float CurrentOffsetY = 0.0f;
 	bool bAvoidingNotebook = false;

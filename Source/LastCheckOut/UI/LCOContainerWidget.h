@@ -30,6 +30,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Container")
 	void CloseContainer();
 
+	// 화면에 열려 있는 상자(서랍장) 창을 모두 닫음 (상자 위에 인벤토리 / 수첩을 겹쳐 열지 않도록)
+	static void CloseAllOpenContainers(const UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Container")
 	void RefreshItems();
 

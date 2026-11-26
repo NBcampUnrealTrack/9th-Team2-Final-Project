@@ -61,22 +61,6 @@ namespace LCONotebookWidgetPrivate
 		}
 		return MaxHeight * LineHeightPercentage;
 	}
-
-	// 화면에 열려 있는 상자(서랍장) 창을 모두 닫음 (상자 위에 인벤토리 / 수첩을 겹쳐 열지 않도록)
-	void CloseOpenContainerWidgets(UObject* WorldContextObject)
-	{
-		TArray<UUserWidget*> FoundWidgets;
-		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, FoundWidgets, ULCOContainerWidget::StaticClass(), true);
-
-		for (UUserWidget* Widget : FoundWidgets)
-		{
-			ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
-			if (ContainerWidget && ContainerWidget->IsInViewport())
-			{
-				ContainerWidget->CloseContainer();
-			}
-		}
-	}
 }
 
 namespace LCONotebookPage
@@ -222,6 +206,21 @@ ULCONotebookSubsystem* ULCONotebookWidget::GetNotebookSubsystem() const
 // 열기 / 닫기
 // ======================================================================
 
+bool ULCONotebookWidget::IsAnyNotebookOpen(const UObject* WorldContextObject)
+{
+	TArray<UUserWidget*> Notebooks;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(const_cast<UObject*>(WorldContextObject), Notebooks, ULCONotebookWidget::StaticClass(), true);
+	for (const UUserWidget* Widget : Notebooks)
+	{
+		const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
+		if (Notebook && Notebook->IsNotebookOpen())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ULCONotebookWidget::OpenNotebook()
 {
 	if (IsInViewport())
@@ -254,7 +253,7 @@ void ULCONotebookWidget::OpenNotebook()
 	}
 
 	// 상자 창이 열려 있으면 먼저 닫음 (닫은 뒤 일시정지 + UI 모드 적용)
-	LCONotebookWidgetPrivate::CloseOpenContainerWidgets(this);
+	ULCOContainerWidget::CloseAllOpenContainers(this);
 
 	AddDebugEntriesOnce();
 

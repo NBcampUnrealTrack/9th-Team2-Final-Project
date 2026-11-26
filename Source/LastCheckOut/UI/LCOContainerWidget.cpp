@@ -108,6 +108,21 @@ void ULCOContainerWidget::OpenContainer(ALCOContainer* InContainer, AActor* InIn
 	FocusSlotNextTick(0);
 }
 
+void ULCOContainerWidget::CloseAllOpenContainers(const UObject* WorldContextObject)
+{
+	TArray<UUserWidget*> FoundWidgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(const_cast<UObject*>(WorldContextObject), FoundWidgets, ULCOContainerWidget::StaticClass(), true);
+
+	for (UUserWidget* Widget : FoundWidgets)
+	{
+		ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
+		if (ContainerWidget && ContainerWidget->IsInViewport())
+		{
+			ContainerWidget->CloseContainer();
+		}
+	}
+}
+
 void ULCOContainerWidget::CloseContainer()
 {
 	ALCOContainer* ContainerActor = Container.Get();

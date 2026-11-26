@@ -69,8 +69,11 @@ public:
 	// 버튼의 InputID(FloorID)로 해당 층 요청
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) override;
 
-	// 대기 상태가 아니면(문 여닫는 중 / 이동 중) 잠금
+	// 대기 상태가 아니면(문 여닫는 중 / 이동 중) 잠금. 단 지금 향하는 층 버튼은 연타 피드백용으로 열어 둠
 	virtual bool IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const override;
+
+	// 지금 이 층으로 이동 중인지 (출발~도착 전)
+	bool IsHeadingToFloor(FName FloorID) const;
 
 	// 전원 꺼짐 / 카드키 없음일 때 전용 문구
 	virtual FText GetInteractionPrompt_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const override;
@@ -109,6 +112,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Elevator")
 	int32 GetCurrentFloorIndex() const { return CurrentFloorIndex; }
+
+	// 이동 중이면 향하는 층, 정지 중이면 마지막 요청 층
+	UFUNCTION(BlueprintPure, Category = "Elevator")
+	int32 GetTargetFloorIndex() const { return TargetFloorIndex; }
 
 	UFUNCTION(BlueprintPure, Category = "Elevator")
 	FName GetCurrentFloorID() const;

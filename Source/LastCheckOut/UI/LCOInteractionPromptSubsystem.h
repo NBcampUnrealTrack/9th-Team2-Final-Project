@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "Containers/Ticker.h"
 #include "LCOInteractionPromptSubsystem.generated.h"
 
 class APawn;
@@ -15,6 +16,7 @@ class ULCOPlayerInteractionComponent;
 class ULCOStaminaComponent;
 class UProgressBar;
 class UUserWidget;
+class UWidget;
 class UWorld;
 
 UCLASS(Config = Game)
@@ -33,6 +35,9 @@ public:
 	// 상호작용 문구를 숨겨야 하는 상태인지 (대화 / 인벤토리 등 BlockingWidget, 일시정지, 마우스 커서 표시)
 	// 이정표 UI 등 다른 HUD가 같은 기준으로 숨김 처리할 때 사용
 	bool IsHUDSuppressed() const { return IsInteractionPromptSuppressed(); }
+
+	// 플레이어가 지금 직접 조작 중인지 (대화 / 인트로·컷신 / UI / 로딩 / 카메라 모드가 아니고 이동·시점 입력이 열려 있음)
+	bool IsPlayerInDirectControl() const;
 
 private:
 	UFUNCTION()
@@ -88,6 +93,17 @@ private:
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Stamina")
 	FName StaminaProgressBarName = TEXT("ProgressBar_Stamina");
+
+	// 화면 가운데 조준점 (HudWidgetName 안의 이 이름 위젯). 직접 조작할 때만 보임
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|Crosshair")
+	FName CrosshairWidgetName = TEXT("Img_Crosshair");
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UWidget> CrosshairWidget;
+
+	FTSTicker::FDelegateHandle CrosshairTickerHandle;
+	float CrosshairSearchCooldown = 0.f;
+	bool TickCrosshair(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOInteractionWidget> InteractionWidget;

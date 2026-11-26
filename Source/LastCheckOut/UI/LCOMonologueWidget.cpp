@@ -4,6 +4,9 @@
 #include "Components/Widget.h"
 #include "Engine/LocalPlayer.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCONotebookWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/CanvasPanelSlot.h"
 
 void ULCOMonologueWidget::NativeOnInitialized()
 {
@@ -104,6 +107,8 @@ void ULCOMonologueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		return;
 	}
 
+	UpdateNotebookAvoidance(InDeltaTime);
+
 	PhaseTime += InDeltaTime;
 
 	switch (Phase)
@@ -162,6 +167,10 @@ void ULCOMonologueWidget::StartNext()
 		Target->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 
+	// 수첩이 열려 있는지 먼저 보고 위치를 맞춘 뒤 나타남 (보이는 중에 툭 내려가지 않게)
+	NotebookCheckCooldown = 0.0f;
+	UpdateNotebookAvoidance(0.0f, true);
+
 	HoldDuration = CalcDuration(Current);
 	Phase = EPhase::FadeIn;
 	PhaseTime = 0.0f;
@@ -188,8 +197,59 @@ void ULCOMonologueWidget::SetFadeOpacity(float Opacity)
 	UWidget* Target = MonologuePanel ? MonologuePanel.Get() : static_cast<UWidget*>(Txt_Monologue.Get());
 	if (Target)
 	{
-		Target->SetRenderOpacity(Opacity);
+		// 부드럽게: 나타날 때는 아래에서 떠오르고, 사라질 때는 살짝 위로 흘러가며 흐려짐
+		const float Eased = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(Opacity, 0.0f, 1.0f));
+		Target->SetRenderOpacity(Eased);
+		const float Direction = (Phase == EPhase::FadeOut) ? -0.5f : 1.0f;
+		Target->SetRenderTranslation(FVector2D(0.0f, (1.0f - Eased) * FadeDriftDistance * Direction));
 	}
+}
+
+void ULCOMonologueWidget::UpdateNotebookAvoidance(float DeltaTime, bool bSnap)
+{
+	UCanvasPanelSlot* PanelSlot = MonologuePanel ? Cast<UCanvasPanelSlot>(MonologuePanel->Slot) : nullptr;
+	if (!PanelSlot)
+	{
+		return;
+	}
+	if (!bHasDefaultOffsetY)
+	{
+		DefaultOffsetY = PanelSlot->GetPosition().Y;
+		CurrentOffsetY = DefaultOffsetY;
+		bHasDefaultOffsetY = true;
+	}
+
+	NotebookCheckCooldown -= DeltaTime;
+	if (bSnap || NotebookCheckCooldown <= 0.0f)
+	{
+		NotebookCheckCooldown = 0.2f;
+		bAvoidingNotebook = IsAnyNotebookOpen();
+	}
+
+	const float TargetY = bAvoidingNotebook ? NotebookOpenOffsetY : DefaultOffsetY;
+	CurrentOffsetY = bSnap ? TargetY : FMath::FInterpTo(CurrentOffsetY, TargetY, DeltaTime, 8.0f);
+
+	FVector2D Position = PanelSlot->GetPosition();
+	if (!FMath::IsNearlyEqual(Position.Y, CurrentOffsetY, 0.05f))
+	{
+		Position.Y = CurrentOffsetY;
+		PanelSlot->SetPosition(Position);
+	}
+}
+
+bool ULCOMonologueWidget::IsAnyNotebookOpen() const
+{
+	TArray<UUserWidget*> Notebooks;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(const_cast<ULCOMonologueWidget*>(this), Notebooks, ULCONotebookWidget::StaticClass(), true);
+	for (const UUserWidget* Widget : Notebooks)
+	{
+		const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
+		if (Notebook && Notebook->IsNotebookOpen())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool ULCOMonologueWidget::IsDialogueOpen() const

@@ -5,6 +5,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Engine/Font.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 
 const FName ULCOLocalizationSubsystem::KoreanLanguage = TEXT("ko");
 const FName ULCOLocalizationSubsystem::EnglishLanguage = TEXT("en");
@@ -23,6 +26,138 @@ void ULCOLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	CurrentLanguage = KoreanLanguage;
 	LoadLocalizationFiles();
+
+	// 한국어로 시작해도 설정 화면의 언어 이름(日本語, Español 등)이 깨지지 않게 대체 글꼴을 붙여 둠
+	ApplyFontForLanguage();
+}
+
+void ULCOLocalizationSubsystem::Deinitialize()
+{
+	// 에디터에서 글꼴 에셋이 바뀐 채로 남지 않게 원래 구성으로 되돌림
+	RestoreProjectFonts();
+	Super::Deinitialize();
+}
+
+namespace
+{
+	// 나눔 계열 프로젝트 글꼴 (한국어 / 영어 전용). Scale = 엔진 기본 글꼴로 바꿀 때 크기 보정 (나눔펜은 글자가 작아 많이 줄임)
+	struct FLCOProjectFontInfo
+	{
+		const TCHAR* Path;
+		float Scale;
+		bool bBold;
+	};
+	const FLCOProjectFontInfo LCOProjectFonts[] =
+	{
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"),         0.9f,  false },
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"), 0.9f,  true },
+		{ TEXT("/Game/UI/Common/Fonts/NanumPen_Font.NanumPen_Font"),                   0.75f, false },
+	};
+
+	void FlushFontsAndRedraw()
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+			{
+				Renderer->FlushFontCache(TEXT("LCO language font swap"));
+			}
+			FSlateApplication::Get().InvalidateAllWidgets(false);
+		}
+	}
+
+	// 엔진 Roboto 글꼴 묶음 (굵게 쓰는 글꼴이면 Bold를 맨 앞에: 이름이 안 맞을 때 첫 글꼴이 쓰임)
+	FTypeface MakeEngineTypeface(const FCompositeFont& EngineComposite, bool bBold)
+	{
+		FTypeface Typeface = EngineComposite.DefaultTypeface;
+		const FName Wanted = bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular"));
+		const int32 Index = Typeface.Fonts.IndexOfByPredicate([Wanted](const FTypefaceEntry& Entry) { return Entry.Name == Wanted; });
+		if (Index > 0)
+		{
+			const FTypefaceEntry Entry = Typeface.Fonts[Index];
+			Typeface.Fonts.RemoveAt(Index);
+			Typeface.Fonts.Insert(Entry, 0);
+		}
+		return Typeface;
+	}
+}
+
+void ULCOLocalizationSubsystem::ApplyFontForLanguage()
+{
+	const UFont* EngineFont = LoadObject<UFont>(nullptr, TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	if (!EngineFont)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Engine default font not found; keeping project fonts"));
+		return;
+	}
+	const FCompositeFont& EngineComposite = EngineFont->CompositeFont;
+	const bool bUseProjectFonts = (CurrentLanguage == KoreanLanguage || CurrentLanguage == EnglishLanguage);
+
+	for (const FLCOProjectFontInfo& Info : LCOProjectFonts)
+	{
+		UFont* Font = LoadObject<UFont>(nullptr, Info.Path);
+		if (!Font)
+		{
+			continue;
+		}
+		if (!OriginalProjectFonts.Contains(Font))
+		{
+			OriginalProjectFonts.Add(Font, Font->CompositeFont);
+		}
+		const FCompositeFont& Original = OriginalProjectFonts[Font];
+		const FTypeface EngineTypeface = MakeEngineTypeface(EngineComposite, Info.bBold);
+
+		FCompositeFont Composite;
+		if (bUseProjectFonts)
+		{
+			// 한국어 / 영어: 나눔 글꼴 그대로. 나눔에 없는 글자(설정의 언어 이름 등)만 엔진 글꼴로
+			// - 악센트 라틴 문자(é, ñ, ü ...) → Roboto
+			// - 그 밖(일본어 / 중국어 등) → 엔진 대체 글꼴
+			Composite = Original;
+			FCompositeSubFont LatinSubFont;
+			LatinSubFont.Typeface = EngineTypeface;
+			LatinSubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x00C0, 0x024F));
+			LatinSubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x1E00, 0x1EFF));
+			LatinSubFont.ScalingFactor = Info.Scale;
+			Composite.SubTypefaces.Add(LatinSubFont);
+			Composite.FallbackTypeface.Typeface = EngineComposite.FallbackTypeface.Typeface;
+			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
+		}
+		else
+		{
+			// 그 밖의 언어: 전부 엔진 글꼴 (크기는 나눔 글꼴과 비슷하게 줄임)
+			// 모든 글자를 Roboto 서브 글꼴로 보내고, Roboto에 없는 글자(한자 / 가나 등)는 대체 글꼴로
+			Composite = EngineComposite;
+			Composite.DefaultTypeface = EngineTypeface;
+			FCompositeSubFont AllSubFont;
+			AllSubFont.Typeface = EngineTypeface;
+			AllSubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x0000, 0x10FFFF));
+			AllSubFont.ScalingFactor = Info.Scale;
+			Composite.SubTypefaces.Reset();
+			Composite.SubTypefaces.Add(AllSubFont);
+			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
+		}
+		Font->CompositeFont = Composite;
+	}
+	FlushFontsAndRedraw();
+}
+
+void ULCOLocalizationSubsystem::RestoreProjectFonts()
+{
+	if (OriginalProjectFonts.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TPair<TObjectPtr<UFont>, FCompositeFont>& Pair : OriginalProjectFonts)
+	{
+		if (UFont* Font = Pair.Key.Get())
+		{
+			Font->CompositeFont = Pair.Value;
+		}
+	}
+	OriginalProjectFonts.Empty();
+	FlushFontsAndRedraw();
 }
 
 FText ULCOLocalizationSubsystem::GetUIText(FName Key) const
@@ -81,6 +216,7 @@ void ULCOLocalizationSubsystem::SetLanguage(FName LanguageCode)
 	}
 
 	CurrentLanguage = LanguageCode;
+	ApplyFontForLanguage();
 	OnLanguageChanged.Broadcast(CurrentLanguage);
 }
 

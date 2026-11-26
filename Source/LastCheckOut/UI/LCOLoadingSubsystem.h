@@ -48,6 +48,10 @@ private:
 	void BlockPlayerInput(UWorld* World);
 	void ReleasePlayerInput();
 	void RemoveScreens();
+	// 로딩이 끝나면 화면을 바로 지우지 않고 서서히 투명하게 한 뒤 지움 (끊기는 느낌 방지)
+	void BeginFadeOutScreens();
+	bool TickFadeOut(float DeltaTime);
+	void ClearFadingScreens();
 	void FinishLoading(bool bSuccess, const TCHAR* Reason);
 	int32 GetRemainingShaders() const;
 
@@ -74,7 +78,13 @@ private:
 	TSharedPtr<SWidget> OverlayContent;
 	TSharedPtr<IInputProcessor> InputProcessor;
 	FTSTicker::FDelegateHandle LoadingTicker;
+	FTSTicker::FDelegateHandle FadeTicker;
+	TArray<TSharedPtr<SWidget>> FadingScreens;
+	TWeakObjectPtr<UGameViewportClient> FadingViewport;
+	double FadeStartTime = 0.0;
 	double LoadingStartTime = 0.0;
+	// 로딩 화면 연출 기준 시각 (연속 로딩이면 처음 값을 이어 씀)
+	double ScreenStartTime = 0.0;
 	double PreparationStartTime = 0.0;
 	// Monotonic timestamp after all required readiness checks; negative means not ready.
 	double RequiredLoadingCompletedTime = -1.0;

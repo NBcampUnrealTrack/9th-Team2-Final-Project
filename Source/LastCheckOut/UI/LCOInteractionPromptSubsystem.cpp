@@ -20,6 +20,12 @@
 #include "TimerManager.h"
 #include "UI/LCOInteractionWidget.h"
 #include "UI/LCOUIWidgetLookup.h"
+#include "UI/LCOCameraUISubsystem.h"
+#include "UI/LCOCameraUIWidget.h"
+#include "UI/LCOLoadingSubsystem.h"
+#include "UI/LCOSenseUISubsystem.h"
+#include "UI/LCOSenseWidget.h"
+#include "GameFramework/Pawn.h"
 
 namespace
 {
@@ -44,6 +50,9 @@ void ULCOInteractionPromptSubsystem::Initialize(FSubsystemCollectionBase& Collec
 
 		TryCreateInteractionPrompt(LocalPlayer->GetPlayerController(GetWorld()));
 	}
+
+	// 조준점 표시 갱신 (매 프레임, 일시정지 중에도)
+	CrosshairTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickCrosshair));
 }
 
 void ULCOInteractionPromptSubsystem::Deinitialize()
@@ -55,6 +64,10 @@ void ULCOInteractionPromptSubsystem::Deinitialize()
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
+
+	FTSTicker::GetCoreTicker().RemoveTicker(CrosshairTickerHandle);
+	CrosshairTickerHandle.Reset();
+	CrosshairWidget.Reset();
 
 	CleanupInteractionPrompt();
 	UnbindFromPlayerController();
@@ -532,6 +545,109 @@ bool ULCOInteractionPromptSubsystem::IsInteractionPromptSuppressed() const
 	}
 
 	return false;
+}
+
+bool ULCOInteractionPromptSubsystem::IsPlayerInDirectControl() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || IsInteractionPromptSuppressed())
+	{
+		return false;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const APlayerController* PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(World) : nullptr;
+	const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return false;
+	}
+
+	// 대화 / 인트로 / 컷신 / 퀵슬롯 휠은 이동·시점 입력을 막음
+	if (PlayerController->IsMoveInputIgnored() || PlayerController->IsLookInputIgnored())
+	{
+		return false;
+	}
+
+	// 연출 카메라로 보고 있는 중
+	if (PlayerController->GetViewTarget() != Pawn)
+	{
+		return false;
+	}
+
+	if (const UGameInstance* GameInstance = LocalPlayer->GetGameInstance())
+	{
+		if (const ULCOLoadingSubsystem* Loading = GameInstance->GetSubsystem<ULCOLoadingSubsystem>())
+		{
+			if (Loading->IsLoading())
+			{
+				return false;
+			}
+		}
+	}
+
+	// 카메라 모드는 뷰파인더가 따로 있음
+	if (const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>())
+	{
+		const ULCOCameraUIWidget* CameraWidget = CameraUI->GetCameraUIWidget();
+		if (CameraWidget && CameraWidget->IsCameraMode())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool ULCOInteractionPromptSubsystem::TickCrosshair(float DeltaTime)
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!LocalPlayer)
+	{
+		return true;
+	}
+
+	UWidget* Crosshair = CrosshairWidget.Get();
+	if (!Crosshair)
+	{
+		// HUD가 늦게 생기므로 못 찾으면 0.5초마다 다시 찾음
+		CrosshairSearchCooldown -= DeltaTime;
+		if (CrosshairSearchCooldown <= 0.f)
+		{
+			CrosshairSearchCooldown = 0.5f;
+			APlayerController* PlayerController = LocalPlayer->GetPlayerController(GetWorld());
+			if (PlayerController && !CrosshairWidgetName.IsNone())
+			{
+				Crosshair = LCOUIWidgetLookup::FindChildInPlayerWidgets(PlayerController, HudWidgetName, CrosshairWidgetName);
+				CrosshairWidget = Crosshair;
+			}
+		}
+	}
+
+	const bool bDirectControl = IsPlayerInDirectControl();
+
+	if (Crosshair)
+	{
+		const ESlateVisibility Wanted = bDirectControl ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+		if (Crosshair->GetVisibility() != Wanted)
+		{
+			Crosshair->SetVisibility(Wanted);
+		}
+	}
+
+	// 직감(능력) HUD도 같은 기준으로 숨김 (화면 전환 / 대화 / 인트로 / 컷신 중에는 안 보이게)
+	if (const ULCOSenseUISubsystem* SenseUI = LocalPlayer->GetSubsystem<ULCOSenseUISubsystem>())
+	{
+		if (ULCOSenseWidget* SenseWidget = SenseUI->GetSenseWidget())
+		{
+			const ESlateVisibility SenseWanted = bDirectControl ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden;
+			if (SenseWidget->GetVisibility() != SenseWanted)
+			{
+				SenseWidget->SetVisibility(SenseWanted);
+			}
+		}
+	}
+	return true;
 }
 
 void ULCOInteractionPromptSubsystem::TrackBlockingWidget(UUserWidget* Widget)

@@ -69,6 +69,7 @@ void ULCOLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void ULCOLoadingSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadingTicker);
+	ClearFadingScreens();
 	FCoreUObjectDelegates::PreLoadMapWithContext.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
@@ -100,8 +101,12 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 	{
 		UE_LOG(LogLCOLoading, Warning, TEXT("Superseding unfinished loading with %s"), *MapName);
 	}
+	// 로딩이 이어서 또 일어나면(연속 이동, 사라지는 중 재이동) 팁과 화면 시작 시각을 그대로 이어 씀
+	// → 팁이 바뀌거나 글자가 다시 나타나며 튀지 않게
+	const bool bContinueScreen = bLoading || !FadingScreens.IsEmpty();
 	ReleasePlayerInput();
 	RemoveScreens();
+	ClearFadingScreens();
 	ActiveWorld.Reset();
 	bLoading = true;
 	bLastLoadingFailed = false;
@@ -111,7 +116,11 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 	LoadingStartTime = TravelStartTime;
 	PreparationStartTime = LoadingStartTime;
 	RequiredLoadingCompletedTime = -1.0;
-	ActiveTipText = SelectLoadingTipText();
+	if (!bContinueScreen || ActiveTipText.IsEmpty())
+	{
+		ActiveTipText = SelectLoadingTipText();
+		ScreenStartTime = TravelStartTime;
+	}
 
 	// This guard exists underneath MoviePlayer before LoadMap can present a new world.
 	// PostLoadMap adds the UMG replacement FIRST, then removes this guard.
@@ -133,7 +142,7 @@ bool ULCOLoadingSubsystem::InstallTravelGuard()
 		return false;
 	}
 	ScreenViewport = Viewport;
-	TravelGuard = SNew(SLCOLoadingScreen).TipText(ActiveTipText).StartTime(LoadingStartTime);
+	TravelGuard = SNew(SLCOLoadingScreen).TipText(ActiveTipText).StartTime(ScreenStartTime);
 	Viewport->AddViewportWidgetContent(TravelGuard.ToSharedRef(), LoadingZOrder);
 	if (FSlateApplication::IsInitialized())
 	{
@@ -202,7 +211,7 @@ bool ULCOLoadingSubsystem::InstallOverlay(UWorld* World)
 	{
 		return false;
 	}
-	OverlayWidget->InitializeLoadingScreen(ActiveTipText, LoadingStartTime);
+	OverlayWidget->InitializeLoadingScreen(ActiveTipText, ScreenStartTime);
 	OverlayContent = OverlayWidget->TakeWidget();
 	// Direct mounting intentionally uses the SAME pixel layout as MoviePlayer (no UMG DPI transform).
 	Viewport->AddViewportWidgetContent(OverlayContent.ToSharedRef(), LoadingZOrder);
@@ -395,6 +404,86 @@ void ULCOLoadingSubsystem::RemoveScreens()
 	ScreenViewport.Reset();
 }
 
+void ULCOLoadingSubsystem::BeginFadeOutScreens()
+{
+	UGameViewportClient* Viewport = ScreenViewport.Get();
+	if (!Viewport)
+	{
+		RemoveScreens();
+		return;
+	}
+
+	ClearFadingScreens();
+
+	// 지금 화면들을 페이드 목록으로 넘기고 로딩 상태는 바로 정리 (게임 입력은 바로 풀림)
+	if (OverlayContent.IsValid())
+	{
+		FadingScreens.Add(OverlayContent);
+	}
+	if (TravelGuard.IsValid())
+	{
+		FadingScreens.Add(TravelGuard);
+	}
+	FadingViewport = Viewport;
+	OverlayContent.Reset();
+	OverlayWidget = nullptr;
+	TravelGuard.Reset();
+	ScreenViewport.Reset();
+
+	if (FadingScreens.IsEmpty())
+	{
+		return;
+	}
+
+	// 사라지는 동안 클릭이 막히지 않게
+	for (const TSharedPtr<SWidget>& Screen : FadingScreens)
+	{
+		Screen->SetVisibility(EVisibility::HitTestInvisible);
+	}
+
+	FadeStartTime = FPlatformTime::Seconds();
+	SLCOLoadingScreen::FadeOutStartTime() = FadeStartTime;
+	FadeTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickFadeOut));
+}
+
+bool ULCOLoadingSubsystem::TickFadeOut(float /*DeltaTime*/)
+{
+	// 실제 투명도는 SLCOLoadingScreen이 FadeOutStartTime 기준으로 직접 계산 (글자 먼저, 배경 나중)
+	const double Elapsed = FPlatformTime::Seconds() - FadeStartTime;
+	if (Elapsed < SLCOLoadingScreen::TotalFadeSeconds)
+	{
+		return true;
+	}
+
+	// 다 사라짐 → 뷰포트에서 제거 (티커는 false 반환으로 스스로 해제)
+	FadeTicker.Reset();
+	ClearFadingScreens();
+	return false;
+}
+
+void ULCOLoadingSubsystem::ClearFadingScreens()
+{
+	if (FadeTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FadeTicker);
+		FadeTicker.Reset();
+	}
+
+	if (UGameViewportClient* Viewport = FadingViewport.Get())
+	{
+		for (const TSharedPtr<SWidget>& Screen : FadingScreens)
+		{
+			if (Screen.IsValid())
+			{
+				Viewport->RemoveViewportWidgetContent(Screen.ToSharedRef());
+			}
+		}
+	}
+	FadingScreens.Reset();
+	FadingViewport.Reset();
+	SLCOLoadingScreen::FadeOutStartTime() = -1.0;
+}
+
 void ULCOLoadingSubsystem::FinishLoading(bool bSuccess, const TCHAR* Reason)
 {
 	const bool bWasLoading = bLoading;
@@ -411,7 +500,15 @@ void ULCOLoadingSubsystem::FinishLoading(bool bSuccess, const TCHAR* Reason)
 		}
 	}
 	bLoading = false;
-	RemoveScreens();
+	// 정상 완료면 서서히 사라지게, 실패 / 종료면 바로 지움
+	if (bWasLoading && bSuccess)
+	{
+		BeginFadeOutScreens();
+	}
+	else
+	{
+		RemoveScreens();
+	}
 	ReleasePlayerInput();
 	ActiveWorld.Reset();
 	ZeroShaderFrames = 0;
@@ -465,6 +562,6 @@ void ULCOLoadingSubsystem::ShowLoadingScreen(const FText& TipText)
 	Attributes.bAutoCompleteWhenLoadingCompletes = true;
 	Attributes.bWaitForManualStop = false;
 	Attributes.bMoviesAreSkippable = false;
-	Attributes.WidgetLoadingScreen = SNew(SLCOLoadingScreen).TipText(TipText).StartTime(LoadingStartTime);
+	Attributes.WidgetLoadingScreen = SNew(SLCOLoadingScreen).TipText(TipText).StartTime(ScreenStartTime);
 	GetMoviePlayer()->SetupLoadingScreen(Attributes);
 }

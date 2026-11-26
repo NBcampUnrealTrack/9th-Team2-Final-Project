@@ -20,6 +20,7 @@
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOInventoryItemWidget.h"
 #include "UI/LCOContainerWidget.h"
+#include "UI/LCONotebookWidget.h"
 
 void ULCOInventoryWidget::NativeOnInitialized()
 {
@@ -176,6 +177,18 @@ void ULCOInventoryWidget::ToggleInventory()
 		if (UGameplayStatics::IsGamePaused(this))
 		{
 			return;
+		}
+
+		// 수첩이 열려 있으면 인벤토리를 열지 않음
+		TArray<UUserWidget*> Notebooks;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Notebooks, ULCONotebookWidget::StaticClass(), true);
+		for (UUserWidget* Widget : Notebooks)
+		{
+			const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
+			if (Notebook && Notebook->IsNotebookOpen())
+			{
+				return;
+			}
 		}
 
 		OpenInventory();

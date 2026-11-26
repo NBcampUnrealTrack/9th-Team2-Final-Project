@@ -52,6 +52,23 @@ void ULCOQuickSlotEntryWidget::SetHighlighted(bool bInHighlighted)
 	OnHighlightChanged(bHighlighted);
 }
 
+void ULCOQuickSlotEntryWidget::SetLabel(const FText& InLabel)
+{
+	const bool bShow = !InLabel.IsEmpty();
+
+	if (Txt_Label)
+	{
+		Txt_Label->SetText(InLabel);
+		Txt_Label->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	// 글자를 보일 때는 아이콘 숨김
+	if (Img_Icon && bShow && Txt_Label)
+	{
+		Img_Icon->SetVisibility(ESlateVisibility::Hidden);
+	}
+}
+
 void ULCOQuickSlotEntryWidget::SetLightMode(bool bShow, bool bUV, const FText& NormalText, const FText& UVText)
 {
 	bShowLightMode = bShow && LightModeBox != nullptr;

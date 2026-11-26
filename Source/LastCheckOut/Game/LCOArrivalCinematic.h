@@ -1,0 +1,121 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "LCOArrivalCinematic.generated.h"
+
+class ULevelSequence;
+class ULevelSequencePlayer;
+class ALevelSequenceActor;
+class ACameraActor;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOArrivalCinematicEvent);
+
+// 야외맵 도착 연출 (야외맵에 1개 배치, 택시 인트로 액터의 Arrival Cinematic에 연결)
+// 1. 시퀀스 A (터널에서 나오는 택시를 따라감, 끝에 페이드 아웃)
+// 2. 시퀀스 B 첫 프레임 (본관 정면)으로 페이드 인 → 택시 기사 대화 시작 (OnReadyForDialogue)
+// 3. PullBackStartNode 대사를 넘기면 시퀀스 B 재생 (회전 없이 뒤로 빠짐)
+// 4. 시퀀스 B 끝 + 택시 기사 대화 끝 → 1인칭으로 블렌드 → 마지막 대사 (EndDialogueID) → 잠금 해제
+// - 시퀀스에는 Camera Cuts 트랙 필요. B의 마지막 카메라는 주인공 눈 위치 · 본관 방향에 맞추면 전환이 자연스러움
+UCLASS()
+class LASTCHECKOUT_API ALCOArrivalCinematic : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ALCOArrivalCinematic();
+
+	// 택시 인트로가 페이드 인 직전에 호출
+	void StartCinematic();
+
+	// 시퀀스 B 첫 화면으로 페이드 인이 끝나면 (택시 인트로가 이때 대화 시작)
+	UPROPERTY(BlueprintAssignable, Category = "LCO|ArrivalCinematic")
+	FOnLCOArrivalCinematicEvent OnReadyForDialogue;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 터널 장면 (택시 + 카메라 + 끝에 페이드 아웃)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	TObjectPtr<ULevelSequence> TunnelSequence;
+
+	// 본관 후진 장면 (첫 프레임 = 본관 정면, 마지막 = 주인공 눈 위치)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	TObjectPtr<ULevelSequence> PullBackSequence;
+
+	// 본관 화면 페이드 인 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic", meta = (ClampMin = "0.0", Units = "s"))
+	float HotelFadeInDuration = 1.5f;
+
+	// 택시 기사 대화 ID / 이 대사를 넘기면 후진 시작 (택시 출발 대사)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	FName TaxiDialogueID = TEXT("TaxiDriver");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	FName PullBackStartNode = TEXT("ARRIVAL_01_04");
+
+	// 1인칭으로 넘어가는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic", meta = (ClampMin = "0.0", Units = "s"))
+	float FirstPersonBlendTime = 0.5f;
+
+	// 1인칭 시점 방향을 마지막 카메라 방향에 맞춤 (전환이 덜 튐)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	bool bMatchControlRotation = true;
+
+	// 1인칭이 된 뒤 대사 ("이제 조사를 시작할 시간이다.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	FName EndDialogueID = TEXT("ArrivalStart");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	FName EndDialogueNode = TEXT("FIRST_01");
+
+private:
+	UFUNCTION()
+	void HandleTunnelFinished();
+
+	UFUNCTION()
+	void HandlePullBackFinished();
+
+	UFUNCTION()
+	void HandleDialogueNodeConfirmed(FName DialogueID, FName NodeID);
+
+	UFUNCTION()
+	void HandleDialogueFinished(FName DialogueID, bool bCompletedNormally);
+
+	void ShowHotelShot();
+	void NotifyReadyForDialogue();
+	void TryBlendToFirstPerson();
+	void FinishBlend();
+	void FinishCinematic();
+
+	void SetPlayerLocked(bool bLocked);
+	void SetHUDHidden(bool bHideHUD) const;
+
+	ULevelSequencePlayer* CreatePlayer(ULevelSequence* Sequence, TObjectPtr<ALevelSequenceActor>& OutActor);
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULevelSequencePlayer> TunnelPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ALevelSequenceActor> TunnelActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULevelSequencePlayer> PullBackPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ALevelSequenceActor> PullBackActor;
+
+	// 1인칭 블렌드용 임시 카메라 (마지막 시퀀스 카메라 위치)
+	UPROPERTY(Transient)
+	TObjectPtr<ACameraActor> BlendCamera;
+
+	bool bStarted = false;
+	bool bPullBackStarted = false;
+	bool bPullBackFinished = false;
+	bool bTaxiDialogueFinished = false;
+	bool bBlendStarted = false;
+	bool bEndDialogueStarted = false;
+	bool bPlayerLocked = false;
+
+	FTimerHandle StepTimer;
+};

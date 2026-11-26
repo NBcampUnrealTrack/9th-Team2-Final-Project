@@ -21,19 +21,19 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCameraEquipChanged, bool, bEqu
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOUVLightChanged, bool, bOn);
 
 /**
- * 퀵슬롯 컴포넌트 (2026-11-25 Q 휠 7칸 구조)
+ * 퀵슬롯 컴포넌트 (2026-11-25 Q 휠 8칸 구조)
  * - BP_LCOPlayerCharacter에 붙어 있음
  * - Q 꾹 누르기: 원형 휠(WBP_QuickSlotWheel) 표시 + 시간 느려짐 → 마우스 방향으로 선택 → 떼면 사용
- *   휠 7칸 (위쪽 0도, 시계 방향, 칸마다 360/7도)
- *     위쪽 왼쪽 카메라(고정) / 위쪽 오른쪽 손전등(고정) / 나머지 시계 방향으로 소비 아이템 1~5
- *   휠 가운데에서 떼면 맨손 (카메라 내림, 손전등은 그대로)
+ *   휠 8칸 (위쪽 0도, 시계 방향, 칸마다 45도)
+ *     0도 맨손 / 315도 카메라 / 45도 손전등 (위쪽 3칸 고정) / 90·135·180·225·270도 소비 아이템 1~5
+ *   맨손 칸 = 손에 든 것을 모두 내려놓음 (카메라 내림 + 손전등 / UV 끔). 휠 가운데에서 떼면 아무것도 안 하고 닫힘
  * - 손전등(또는 UV)이 켜진 상태에서 마우스 휠(UVLightKeyAction) = 일반 손전등 ↔ UV 라이트 전환
  * - 카메라를 든 상태에서만 CaptureAction(좌클릭)으로 촬영
  * - 소비 아이템 5칸: 손으로 등록 / 교체하지 않음. 새로 얻은 소비 아이템은 빈 칸에 자동 등록, 다 쓴 칸은 자동으로 비움
  *   (효과 있는 소비 아이템이 5종이라 전부 들어감)
  * - 화면 HUD(평소 표시되던 1~4 칸)와 숫자키 1·2·3은 없앰. 왼쪽 아래에는 직감 / 필름 상태만 표시
  *
- * 소비 슬롯 인덱스: 0~4 (화면 표시 1~5), 휠 인덱스: 0 카메라 / 1 손전등 / 2~6 소비 1~5
+ * 소비 슬롯 인덱스: 0~4 (화면 표시 1~5), 휠 인덱스: 0 맨손 / 1 카메라 / 2 손전등 / 3~7 소비 1~5
  */
 UCLASS(Config = Game, ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOQuickSlotComponent : public UActorComponent
@@ -46,11 +46,12 @@ public:
 	// 소비 아이템 칸 수
 	static constexpr int32 NumSlots = 5;
 
-	// 휠 칸 (고정 2 + 소비 4)
-	static constexpr int32 WheelCameraIndex = 0;
-	static constexpr int32 WheelFlashlightIndex = 1;
-	static constexpr int32 WheelConsumableStart = 2;
-	static constexpr int32 NumWheelEntries = 7;
+	// 휠 칸 (고정 3 + 소비 5)
+	static constexpr int32 WheelBareHandIndex = 0;
+	static constexpr int32 WheelCameraIndex = 1;
+	static constexpr int32 WheelFlashlightIndex = 2;
+	static constexpr int32 WheelConsumableStart = 3;
+	static constexpr int32 NumWheelEntries = 8;
 
 	// 휠 칸의 중심 각도 (위쪽 0도, 시계 방향)
 	static float GetWheelEntryAngle(int32 WheelIndex);

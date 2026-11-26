@@ -9,6 +9,7 @@ class USoundBase;
 class UAudioComponent;
 class UCameraShakeBase;
 class ALCOTaxiScrollSegment;
+class ALCOArrivalCinematic;
 
 // 게임 인트로 (택시 맵) 진행 담당 (Taxi 맵에 1개 배치)
 // - 로딩 화면이 사라진 뒤 StartDelay 뒤에 택시 기사 대화를 자동으로 시작 (로딩이 없으면 맵 시작 기준)
@@ -122,6 +123,11 @@ protected:
 	// 브금이 작게 시작해서 커지는 시간
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival", meta = (ClampMin = "0.0", Units = "s"))
 	float ArrivalBGMFadeInTime = 1.f;
+
+	// 야외맵 도착 연출 (LCOArrivalCinematic). 지정하면 페이드 인과 함께 연출 시작 → 본관 화면이 된 뒤 대화 시작
+	// 비우면 기존처럼 페이드 인 후 바로 대화
+	UPROPERTY(EditInstanceOnly, Category = "LCO|TaxiIntro|Arrival")
+	TObjectPtr<ALCOArrivalCinematic> ArrivalCinematic;
 
 	// 이 노드를 확인(다음으로 진행)할 때 택시 출발 사운드
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival")
@@ -282,6 +288,10 @@ private:
 
 	UFUNCTION()
 	void HandleLocationCaptionFinished();
+
+	// 도착 연출이 본관 화면까지 준비되면 대화 시작
+	UFUNCTION()
+	void HandleArrivalCinematicReady();
 
 	// 페이드 인 1회 + 끝나면 브금
 	void TriggerArrivalFadeIn();

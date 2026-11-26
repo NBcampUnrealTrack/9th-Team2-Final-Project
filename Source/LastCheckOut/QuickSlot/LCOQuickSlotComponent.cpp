@@ -25,19 +25,24 @@ ULCOQuickSlotComponent::ULCOQuickSlotComponent()
 
 float ULCOQuickSlotComponent::GetWheelEntryAngle(int32 WheelIndex)
 {
-	// 위쪽 0도, 시계 방향. 카메라는 위쪽 왼쪽, 손전등은 위쪽 오른쪽 (위쪽 가운데 기준 대칭), 소비 칸은 손전등 다음부터 시계 방향
+	// 위쪽 0도, 시계 방향. 맨손은 위쪽 가운데, 카메라는 그 왼쪽, 손전등은 오른쪽, 소비 칸은 손전등 다음부터 시계 방향
 	if (WheelIndex < 0 || WheelIndex >= NumWheelEntries)
 	{
 		return 0.f;
 	}
 
 	const float Step = 360.f / NumWheelEntries;
-	if (WheelIndex == WheelCameraIndex)
+	if (WheelIndex == WheelBareHandIndex)
 	{
-		return 360.f - Step * 0.5f;
+		return 0.f;
 	}
 
-	return Step * 0.5f + Step * (WheelIndex - WheelFlashlightIndex);
+	if (WheelIndex == WheelCameraIndex)
+	{
+		return 360.f - Step;
+	}
+
+	return Step * (WheelIndex - WheelFlashlightIndex + 1);
 }
 
 void ULCOQuickSlotComponent::BeginPlay()
@@ -491,6 +496,17 @@ void ULCOQuickSlotComponent::PlayItemUseSound(FName ItemID) const
 
 bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 {
+	// 맨손: 손에 든 것을 모두 내려놓음 (카메라 내림 + 손전등 / UV 라이트 끔)
+	if (WheelIndex == WheelBareHandIndex)
+	{
+		const bool bHadSomething = bCameraEquipped || IsAnyLightOn();
+		SetCameraEquipped(false);
+		SetUVLightEquipped(false);
+		SetFlashlightOn(false);
+		RefreshWidgets();
+		return bHadSomething;
+	}
+
 	if (WheelIndex == WheelCameraIndex)
 	{
 		const bool bWasEquipped = bCameraEquipped;
@@ -667,11 +683,8 @@ void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 			PlayUISound(WheelConfirmSound);
 		}
 	}
-	else
-	{
-		// 휠 가운데(선택 없음)에서 떼면 맨손 (카메라만 내림, 손전등은 그대로)
-		SetCameraEquipped(false);
-	}
+
+	// 휠 가운데(선택 없음)에서 떼면 아무것도 하지 않고 닫힘
 }
 
 // ======================================================================

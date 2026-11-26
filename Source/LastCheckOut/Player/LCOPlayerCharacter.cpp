@@ -289,6 +289,17 @@ void ALCOPlayerCharacter::Move(const FInputActionValue& Value)
 		return;
 	}
 
+	// 수납장 여는 / 찾는 / 닫는 동작 중에는 못 움직임 (닫는 동작이 끝나면 EndContainerLooting에서 풀림)
+	// 수납장이 사라졌고 재생 중인 동작도 없으면 갇히지 않게 그냥 움직임
+	if (bLootingContainer)
+	{
+		const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+		if (OpenedContainer.IsValid() || (AnimInstance && AnimInstance->IsAnyMontagePlaying()))
+		{
+			return;
+		}
+	}
+
 	const FVector2D Input = Value.Get<FVector2D>();
 
 	// 카메라가 바라보는 방향(Yaw) 기준으로 이동
@@ -1357,6 +1368,12 @@ void ALCOPlayerCharacter::AttachHeldCamera()
 	// 전신용 손전등 모델은 항상 3인칭 몸 손에 부착 (1인칭에서는 카메라에 붙은 손전등 팔이 대신 보여줌)
 	FlashlightMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, FlashlightSocket);
 	FlashlightMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+
+	// 그림자를 꺼 둔 중이면 방금 다시 켜진 손 카메라 그림자도 끔
+	if (bCharacterShadowHidden)
+	{
+		UpdateCharacterShadow();
+	}
 }
 
 void ALCOPlayerCharacter::UpdateHeldCameraShadow()
@@ -1377,8 +1394,13 @@ void ALCOPlayerCharacter::UpdateHeldCameraShadow()
 		HeldCameraShadowMesh->SetRelativeTransform(HeldCameraMesh->GetRelativeTransform());
 	}
 
+	// 숨겨도 그림자를 그리는 메시라(bCastHiddenShadow) 숨기기만 하면 맨손일 때도 카메라 그림자가 남음 → 그림자 옵션도 같이 끔
+	HeldCameraShadowMesh->SetCastHiddenShadow(bShow);
 	HeldCameraShadowMesh->SetVisibility(bShow);
 }
+
+// 카메라 든 팔이 이 시선 각도(도, 아래가 -)에서 보이던 모습으로 화면에 고정됨 (값 조정할 때 -20도로 내려다보며 맞춤)
+static constexpr float CameraHoldReferencePitch = -20.f;
 
 void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
 {
@@ -1391,8 +1413,7 @@ void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
 
 	// 1인칭으로 카메라를 든 동안만 옮김, 내리면 원래 자리로
 	const bool bFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
-	const bool bHasHoldOffset = !FirstPersonCameraHoldOffset.IsNearlyZero() || !FirstPersonCameraHoldRotation.IsNearlyZero();
-	const float TargetAlpha = (bFirstPerson && bCameraEquipped && bHasHoldOffset) ? 1.f : 0.f;
+	const float TargetAlpha = (bFirstPerson && bCameraEquipped) ? 1.f : 0.f;
 	const float PrevAlpha = CameraHoldViewAlpha;
 	CameraHoldViewAlpha = FMath::FInterpTo(CameraHoldViewAlpha, TargetAlpha, DeltaSeconds, FirstPersonCameraHoldInterpSpeed);
 	if (CameraHoldViewAlpha < 0.001f)
@@ -1420,9 +1441,19 @@ void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
 	const FTransform BaseWorld = FirstPersonMeshBaseRelative * GetMesh()->GetComponentTransform();
 	const FQuat LocalRotation = FQuat::Slerp(FQuat::Identity, FirstPersonCameraHoldRotation.Quaternion(), EasedAlpha);
 	const FQuat WorldRotation = ViewQuat * LocalRotation * ViewQuat.Inverse();
-	const FVector NewLocation = EyeLocation + WorldRotation.RotateVector(BaseWorld.GetLocation() - EyeLocation)
+
+	// 팔 애니메이션에는 위아래 시선이 없어서, 아래를 보면 팔이 그대로 남아 팔꿈치가 화면 가운데로 꺾여 들어옴
+	// 카메라를 든 동안에는 팔 전체를 시선 위아래만큼 눈 중심으로 돌려서 화면 속 팔 / 카메라 위치를 고정
+	// (기준 각도에서 보이던 모습 그대로 유지)
+	const FRotator ViewRotator = ViewQuat.Rotator();
+	const float PitchDelta = FRotator::NormalizeAxis(ViewRotator.Pitch - CameraHoldReferencePitch) * EasedAlpha;
+	const FQuat YawQuat = FRotator(0.f, ViewRotator.Yaw, 0.f).Quaternion();
+	const FQuat PitchFollow = YawQuat * FRotator(PitchDelta, 0.f, 0.f).Quaternion() * YawQuat.Inverse();
+	const FQuat TotalRotation = WorldRotation * PitchFollow;
+
+	const FVector NewLocation = EyeLocation + TotalRotation.RotateVector(BaseWorld.GetLocation() - EyeLocation)
 		+ ViewQuat.RotateVector(FirstPersonCameraHoldOffset * EasedAlpha);
-	FirstPersonMesh->SetWorldLocationAndRotation(NewLocation, WorldRotation * BaseWorld.GetRotation());
+	FirstPersonMesh->SetWorldLocationAndRotation(NewLocation, TotalRotation * BaseWorld.GetRotation());
 }
 
 void ALCOPlayerCharacter::UpdateHeldCameraOffset()
@@ -1565,6 +1596,8 @@ void ALCOPlayerCharacter::UpdateFlashlightVisuals()
 	{
 		FirstPersonMesh->UnHideBoneByName(FlashlightArmBone);
 	}
+
+	UpdateCharacterShadow();
 }
 
 void ALCOPlayerCharacter::UpdateViewfinderVisuals()
@@ -1574,6 +1607,49 @@ void ALCOPlayerCharacter::UpdateViewfinderVisuals()
 
 	// 팔 숨김은 한 곳에서 처리
 	UpdateFirstPersonArms();
+	UpdateCharacterShadow();
+}
+
+void ALCOPlayerCharacter::UpdateCharacterShadow()
+{
+	const bool bHide = (bHideShadowInViewfinder && bInViewfinder) || (bHideShadowWhileHoldingLight && IsHoldingLight());
+
+	if (!bHide)
+	{
+		if (!bCharacterShadowHidden)
+		{
+			return;
+		}
+
+		// 꺼 두었던 것만 다시 켬
+		for (const TWeakObjectPtr<UPrimitiveComponent>& HiddenComponent : ShadowHiddenComponents)
+		{
+			if (UPrimitiveComponent* Primitive = HiddenComponent.Get())
+			{
+				Primitive->SetCastShadow(true);
+			}
+		}
+		ShadowHiddenComponents.Reset();
+		bCharacterShadowHidden = false;
+
+		// 손 카메라는 그동안 시점이 바뀌었을 수 있어서 시점 기준으로 다시 맞춤 (1인칭은 그림자용 메시가 대신 그림자)
+		HeldCameraMesh->SetCastShadow(ViewMode != ELCOViewMode::FirstPerson);
+		return;
+	}
+
+	// 캐릭터에 붙은 것 중 그림자를 그리는 것을 전부 끔 (몸 / 얼굴 / 옷 / 머리카락 / 손 카메라 / 손전등 모델)
+	// 이미 꺼 둔 상태에서 다시 불려도 그사이 새로 켜진 것만 추가로 끔
+	TArray<UPrimitiveComponent*> Primitives;
+	GetComponents<UPrimitiveComponent>(Primitives);
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (Primitive && Primitive->CastShadow)
+		{
+			Primitive->SetCastShadow(false);
+			ShadowHiddenComponents.AddUnique(Primitive);
+		}
+	}
+	bCharacterShadowHidden = true;
 }
 
 void ALCOPlayerCharacter::UpdateFirstPersonArms()

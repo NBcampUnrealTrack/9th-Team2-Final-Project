@@ -72,6 +72,36 @@ namespace LCOWheelPaint
 		++Context.MaxLayer;
 		FSlateDrawElement::MakeCustomVerts(Context.OutDrawElements, Context.MaxLayer, Handle, Verts, Indices, nullptr, 0, 0);
 	}
+
+	// 채운 삼각형 (선택 방향 화살표)
+	static void FillTriangle(FPaintContext& Context, const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Color)
+	{
+		if (Color.A <= 0.f || !FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
+		const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox"));
+		FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+		if (!Brush || !Renderer)
+		{
+			return;
+		}
+
+		FLinearColor Tinted = Color;
+		Tinted.A *= Context.WidgetStyle.GetColorAndOpacityTint().A;
+		const FColor VertexColor = Tinted.ToFColor(true);
+		const FSlateRenderTransform& Transform = Context.AllottedGeometry.GetAccumulatedRenderTransform();
+
+		TArray<FSlateVertex> Verts;
+		Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(A.X, A.Y), FVector2f(0.f, 0.f), VertexColor));
+		Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(B.X, B.Y), FVector2f(0.f, 0.f), VertexColor));
+		Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(C.X, C.Y), FVector2f(0.f, 0.f), VertexColor));
+		TArray<SlateIndex> Indices = { 0, 1, 2 };
+
+		++Context.MaxLayer;
+		FSlateDrawElement::MakeCustomVerts(Context.OutDrawElements, Context.MaxLayer, Renderer->GetResourceHandle(*Brush), Verts, Indices, nullptr, 0, 0);
+	}
 }
 
 void ULCOQuickSlotWidget::NativeConstruct()
@@ -105,6 +135,11 @@ ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetSlotEntry(int32 SlotIndex) con
 
 ULCOQuickSlotEntryWidget* ULCOQuickSlotWidget::GetWheelEntry(int32 WheelIndex) const
 {
+	if (WheelIndex == ULCOQuickSlotComponent::WheelBareHandIndex)
+	{
+		return Slot_BareHand;
+	}
+
 	if (WheelIndex == ULCOQuickSlotComponent::WheelCameraIndex)
 	{
 		return Slot_Camera;
@@ -185,6 +220,16 @@ void ULCOQuickSlotWidget::RefreshWheelOnlyEntries(ULCOQuickSlotComponent* QuickS
 {
 	const UInventoryComponent* Inventory = QuickSlot->GetInventory();
 
+	// 맨손 (아이콘 없이 글자만)
+	if (Slot_BareHand)
+	{
+		const FText Name = GetUIText(BareHandTextKey);
+		Slot_BareHand->SetSlotData(INDEX_NONE, TEXT("BareHand"), nullptr, Name, 1);
+		Slot_BareHand->SetLightMode(false, false, FText::GetEmpty(), FText::GetEmpty());
+		Slot_BareHand->SetLabel(Name);
+		EntryDescriptions[ULCOQuickSlotComponent::WheelBareHandIndex] = GetUIText(BareHandDescTextKey);
+	}
+
 	// 카메라 (인벤토리에는 없음 - 아이콘 / 이름만 DT_ItemData에서)
 	if (Slot_Camera)
 	{
@@ -199,6 +244,7 @@ void ULCOQuickSlotWidget::RefreshWheelOnlyEntries(ULCOQuickSlotComponent* QuickS
 
 		Slot_Camera->SetSlotData(INDEX_NONE, CameraID, Data ? Data->Icon.Get() : nullptr, Name, QuickSlot->IsCameraBlocked() ? 0 : 1);
 		Slot_Camera->SetLightMode(false, false, FText::GetEmpty(), FText::GetEmpty());
+		Slot_Camera->SetLabel(FText::GetEmpty());
 		EntryDescriptions[ULCOQuickSlotComponent::WheelCameraIndex] = ResolveItemDesc(CameraID, Data ? Data->Description : FText::GetEmpty());
 	}
 
@@ -219,6 +265,7 @@ void ULCOQuickSlotWidget::RefreshWheelOnlyEntries(ULCOQuickSlotComponent* QuickS
 		Slot_Flashlight->SetSlotData(INDEX_NONE, LightID, Data ? Data->Icon.Get() : nullptr, Name, LightID.IsNone() ? 0 : 1);
 		// 둘 다 있으면 아이콘 대신 "일반 / UV" (고른 쪽이 밝게)
 		Slot_Flashlight->SetLightMode(bHasBothLights, bUVMode, GetUIText(LightNormalTextKey), GetUIText(LightUVTextKey));
+		Slot_Flashlight->SetLabel(FText::GetEmpty());
 		EntryDescriptions[ULCOQuickSlotComponent::WheelFlashlightIndex] = ResolveItemDesc(LightID, Data ? Data->Description : FText::GetEmpty());
 	}
 }
@@ -268,8 +315,9 @@ void ULCOQuickSlotWidget::UpdateCenterTexts()
 
 	if (Txt_SelectedName)
 	{
-		Txt_SelectedName->SetText(bHasSelection ? Entry->GetItemName()
-			: (SelectedIndex == INDEX_NONE ? GetUIText(NoSelectionTextKey) : FText::GetEmpty()));
+		const FText Name = bHasSelection ? Entry->GetItemName() : FText::GetEmpty();
+		Txt_SelectedName->SetText(Name);
+		Txt_SelectedName->SetVisibility(Name.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 
 	if (Txt_SelectedDesc)
@@ -281,9 +329,10 @@ void ULCOQuickSlotWidget::UpdateCenterTexts()
 
 	if (Txt_Guide)
 	{
-		// 손전등 칸을 고르고 있고 UV 라이트도 있으면 마우스 휠 안내, 아니면 "Q를 떼면 사용"
+		// 아무것도 안 골랐으면 "마우스로 방향 선택", 손전등 칸 + UV 라이트 보유면 마우스 휠 안내, 아니면 "Q를 떼면 사용"
 		const bool bLightGuide = bHasBothLights && SelectedIndex == ULCOQuickSlotComponent::WheelFlashlightIndex;
-		Txt_Guide->SetText(GetUIText(bLightGuide ? GuideUVTextKey : GuideReleaseTextKey));
+		const FName GuideKey = (SelectedIndex == INDEX_NONE) ? GuideSelectTextKey : (bLightGuide ? GuideUVTextKey : GuideReleaseTextKey);
+		Txt_Guide->SetText(GetUIText(GuideKey));
 	}
 }
 
@@ -466,7 +515,42 @@ int32 ULCOQuickSlotWheelRing::NativePaint(const FPaintArgs& Args, const FGeometr
 	// 2. 가운데 원 (채움) + 흰 테두리 (안쪽 테두리와의 틈은 어두운 고리)
 	LCOWheelPaint::FillAnnulus(Context, Center, CenterR, Inner, 0.f, 360.f, GapColor);
 	LCOWheelPaint::FillAnnulus(Context, Center, 0.f, CenterR, 0.f, 360.f, CenterColor);
+
+	// 2-1. 가운데 장식 (카메라 렌즈 느낌)
+	//      선택한 칸 방향으로 은은한 빛 부채꼴, 안쪽 얇은 원, 칸 방향마다 작은 눈금, 선택 방향 화살표
+	const bool bHasSelected = SelectedIndex >= 0 && SelectedIndex < ULCOQuickSlotComponent::NumWheelEntries;
+	if (bHasSelected)
+	{
+		const float SelDeg = ULCOQuickSlotComponent::GetWheelEntryAngle(SelectedIndex);
+		LCOWheelPaint::FillAnnulus(Context, Center, CenterR * 0.35f, CenterR, SelDeg - HalfWedge, SelDeg + HalfWedge, CenterGlowColor);
+	}
+
+	DrawArc(Context, Center, CenterR - CenterInnerRingGap * Scale, 0.f, 360.f, CenterAccentColor, 1.f);
+
+	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)
+	{
+		if (i == SelectedIndex)
+		{
+			continue;
+		}
+
+		const FVector2D Dir = DirOf(ULCOQuickSlotComponent::GetWheelEntryAngle(i));
+		TArray<FVector2D> Tick = { Center + Dir * (CenterR - 7.f * Scale), Center + Dir * (CenterR - 2.f * Scale) };
+		UWidgetBlueprintLibrary::DrawLines(Context, Tick, CenterAccentColor, true, 1.f);
+	}
+
 	DrawArc(Context, Center, CenterR, 0.f, 360.f, HighlightColor, 1.5f);
+
+	if (bHasSelected)
+	{
+		const float SelDeg = ULCOQuickSlotComponent::GetWheelEntryAngle(SelectedIndex);
+		const FVector2D Dir = DirOf(SelDeg);
+		const FVector2D Side(-Dir.Y, Dir.X);
+		const float PointerLen = PointerSize * Scale;
+		const FVector2D Tip = Center + Dir * (CenterR - 1.f);
+		const FVector2D Base = Center + Dir * (CenterR - 1.f - PointerLen);
+		LCOWheelPaint::FillTriangle(Context, Tip, Base + Side * PointerLen * 0.6f, Base - Side * PointerLen * 0.6f, HighlightColor);
+	}
 
 	// 3. 칸 구분선 + 안쪽 / 바깥 테두리
 	for (int32 i = 0; i < ULCOQuickSlotComponent::NumWheelEntries; ++i)

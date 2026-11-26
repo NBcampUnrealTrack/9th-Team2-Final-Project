@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/LCOPlayerCharacter.h"
 #include "UI/LCOCameraUIWidget.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UObject/UObjectGlobals.h"
@@ -157,8 +158,10 @@ void ULCOCameraUISubsystem::BindToPawn(APawn* Pawn)
 {
 	ULCOCameraCaptureComponent* CameraComponent = Pawn ? Pawn->FindComponentByClass<ULCOCameraCaptureComponent>() : nullptr;
 	ULCOQuickSlotComponent* QuickSlotComponent = Pawn ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
+	ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(Pawn);
 
-	if (BoundCameraComponent.Get() == CameraComponent && BoundQuickSlotComponent.Get() == QuickSlotComponent)
+	if (BoundCameraComponent.Get() == CameraComponent && BoundQuickSlotComponent.Get() == QuickSlotComponent
+		&& BoundPlayerCharacter.Get() == PlayerCharacter)
 	{
 		return;
 	}
@@ -172,16 +175,25 @@ void ULCOCameraUISubsystem::BindToPawn(APawn* Pawn)
 		BoundCameraComponent = CameraComponent;
 	}
 
-	// 촬영 모드 (퀵슬롯 1번 카메라 들기 / 맨손)
+	// 카메라 내리기 (퀵슬롯 휠 카메라 / 맨손) → 촬영 모드 바로 숨김
 	if (QuickSlotComponent)
 	{
 		QuickSlotComponent->OnCameraEquipChanged.AddDynamic(this, &ThisClass::HandleCameraEquipChanged);
 		BoundQuickSlotComponent = QuickSlotComponent;
 	}
 
+	// 촬영 모드 표시는 뷰파인더에 완전히 들어간 뒤 (카메라 메시로 줌인해 들어가는 연출이 끝난 다음)
+	if (PlayerCharacter)
+	{
+		PlayerCharacter->OnViewfinderChanged.AddDynamic(this, &ThisClass::HandleViewfinderChanged);
+		BoundPlayerCharacter = PlayerCharacter;
+	}
+
 	if (CameraUIWidget)
 	{
-		CameraUIWidget->SetCameraMode(QuickSlotComponent && QuickSlotComponent->IsCameraEquipped());
+		const bool bInViewfinder = PlayerCharacter ? PlayerCharacter->IsInViewfinder()
+			: (QuickSlotComponent && QuickSlotComponent->IsCameraEquipped());
+		CameraUIWidget->SetCameraMode(bInViewfinder);
 	}
 }
 
@@ -198,8 +210,14 @@ void ULCOCameraUISubsystem::UnbindFromCameraComponent()
 		QuickSlotComponent->OnCameraEquipChanged.RemoveDynamic(this, &ThisClass::HandleCameraEquipChanged);
 	}
 
+	if (ALCOPlayerCharacter* PlayerCharacter = BoundPlayerCharacter.Get())
+	{
+		PlayerCharacter->OnViewfinderChanged.RemoveDynamic(this, &ThisClass::HandleViewfinderChanged);
+	}
+
 	BoundCameraComponent = nullptr;
 	BoundQuickSlotComponent = nullptr;
+	BoundPlayerCharacter = nullptr;
 }
 
 void ULCOCameraUISubsystem::HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
@@ -234,9 +252,23 @@ void ULCOCameraUISubsystem::HandleCaptureFailed(ELCOCameraCaptureResult Result)
 
 void ULCOCameraUISubsystem::HandleCameraEquipChanged(bool bEquipped)
 {
-	if (CameraUIWidget)
+	if (!CameraUIWidget)
+	{
+		return;
+	}
+
+	// 들 때는 뷰파인더 진입(HandleViewfinderChanged)까지 기다림. 플레이어 캐릭터가 아니면 예전처럼 바로 켬
+	if (!bEquipped || !BoundPlayerCharacter.IsValid())
 	{
 		CameraUIWidget->SetCameraMode(bEquipped);
+	}
+}
+
+void ULCOCameraUISubsystem::HandleViewfinderChanged(bool bInViewfinder)
+{
+	if (CameraUIWidget)
+	{
+		CameraUIWidget->SetCameraMode(bInViewfinder);
 	}
 }
 

@@ -64,6 +64,14 @@ public:
 	UFUNCTION()
 	TArray<FName> GetItemIDOptions() const;
 
+	// 수납장 창 제목에 쓸 UI.csv 키 (비어 있으면 CONTAINER_STORAGE_CABINET)
+	UFUNCTION(BlueprintPure, Category = "Container")
+	FName GetContainerTitleKey() const;
+
+	// 에디터 드롭다운용. 제목 키 목록 (UI.csv CONTAINER_*)
+	UFUNCTION()
+	TArray<FName> GetContainerTitleKeyOptions() const;
+
 	// 창고가 열려 UI를 띄워야 할 때 호출 (UI 담당 / 외부 바인딩용)
 	UPROPERTY(BlueprintAssignable, Category = "Container")
 	FOnContainerOpenedSignature OnContainerOpenedDelegate;
@@ -95,6 +103,11 @@ protected:
 	// 열려 있는 동안 상호작용을 막을지 (UI를 닫을 때 Close()를 호출하면 다시 상호작용 가능)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container")
 	bool bBlockInteractionWhileOpen = true;
+
+	// 수납장 창 제목 (UI.csv 키). BP 기본값 / 레벨 인스턴스마다 드롭다운으로 고름
+	// 수납장 / 서랍 / 책상 서랍 / 프런트 서랍 / 금고
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container", meta = (GetOptions = "GetContainerTitleKeyOptions"))
+	FName ContainerTitleKey = TEXT("CONTAINER_STORAGE_CABINET");
 
 	// 아이템 ID 드롭다운에 사용할 아이템 DataTable (기본값: DT_ItemData)
 	UPROPERTY(EditDefaultsOnly, Category = "Container")

@@ -91,6 +91,15 @@ void ULCOInventoryItemWidget::ApplySelectionVisual()
 	}
 }
 
+UWidget* ULCOInventoryItemWidget::GetFocusTarget()
+{
+	if (ItemButton)
+	{
+		return ItemButton;
+	}
+	return this;
+}
+
 void ULCOInventoryItemWidget::FocusSlot()
 {
 	if (ItemButton)

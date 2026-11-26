@@ -25,6 +25,10 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
@@ -240,6 +244,7 @@ void ULCONotebookWidget::OpenNotebook()
 		UGameplayStatics::SetGamePaused(this, true);
 	}
 	SetPlayerUIMode(true);
+	StartOpenAnim();
 
 	// 마지막으로 보던 탭으로 열기 (힌트 독백은 추리 탭에서만 - SelectTab 참고)
 	SelectTab(CurrentTab);
@@ -255,6 +260,10 @@ void ULCONotebookWidget::CloseNotebook()
 	{
 		return;
 	}
+
+	// 닫는 연출 상태만 끝냄 (모양은 건드리지 않음: 펼친 모양으로 되돌리면 지워지기 전 한 프레임 보임.
+	// 다음에 열 때 StartOpenAnim에서 다시 잡음)
+	BookAnimState = EBookAnimState::None;
 
 	RemoveFromParent();
 	if (bPauseGameWhileOpen)
@@ -299,9 +308,280 @@ void ULCONotebookWidget::CloseNotebookByPlayer()
 		return;
 	}
 
+	// 이미 닫는 연출 중이면 무시
+	if (BookAnimState == EBookAnimState::Closing)
+	{
+		return;
+	}
+
+	// 표지를 덮는 연출 뒤에 닫음 (TickBookAnim에서 CloseNotebook 호출)
+	if (HasBookAnim() && CloseAnimDuration > 0.f)
+	{
+		BookAnimState = EBookAnimState::Closing;
+		PlayNotebookSound(NotebookCloseSound);
+		return;
+	}
+
 	// CloseNotebook 자체는 소리 없음 (ESC 메뉴 / 압수 / 서브시스템 정리 등 다른 호출부 동작 유지)
 	CloseNotebook();
 	PlayNotebookSound(NotebookCloseSound);
+}
+
+// ======================================================================
+// 열기 / 닫기 연출 (표지 넘김)
+// ======================================================================
+
+bool ULCONotebookWidget::HasBookAnim() const
+{
+	return Canvas_BookClip && Overlay_Book && Img_CoverFlap;
+}
+
+void ULCONotebookWidget::StartOpenAnim()
+{
+	if (!HasBookAnim() || OpenAnimDuration <= 0.f)
+	{
+		BookAnimState = EBookAnimState::None;
+		ApplyBookAnimPose(1.f);
+		return;
+	}
+
+	BookAnimState = EBookAnimState::Opening;
+	BookOpenAlpha = 0.f;
+	ApplyBookAnimPose(0.f);
+}
+
+void ULCONotebookWidget::TickBookAnim(float DeltaTime)
+{
+	if (BookAnimState == EBookAnimState::None)
+	{
+		return;
+	}
+
+	// 일시정지 중에도 연출은 진행 (실제 경과 시간 기준)
+	DeltaTime = FMath::Min(DeltaTime, 0.05f);
+
+	if (BookAnimState == EBookAnimState::Opening)
+	{
+		BookOpenAlpha = FMath::Min(1.f, BookOpenAlpha + DeltaTime / FMath::Max(OpenAnimDuration, KINDA_SMALL_NUMBER));
+		ApplyBookAnimPose(BookOpenAlpha);
+		if (BookOpenAlpha >= 1.f)
+		{
+			BookAnimState = EBookAnimState::None;
+		}
+		return;
+	}
+
+	BookOpenAlpha = FMath::Max(0.f, BookOpenAlpha - DeltaTime / FMath::Max(CloseAnimDuration, KINDA_SMALL_NUMBER));
+	ApplyBookAnimPose(BookOpenAlpha);
+	if (BookOpenAlpha <= 0.f)
+	{
+		CloseNotebook();
+	}
+}
+
+void ULCONotebookWidget::ApplyBookAnimPose(float OpenAlpha)
+{
+	if (!HasBookAnim())
+	{
+		return;
+	}
+
+	UCanvasPanelSlot* ClipSlot = Cast<UCanvasPanelSlot>(Canvas_BookClip->Slot);
+	UCanvasPanelSlot* BookSlot = Cast<UCanvasPanelSlot>(Overlay_Book->Slot);
+	UCanvasPanelSlot* FlapSlot = Cast<UCanvasPanelSlot>(Img_CoverFlap->Slot);
+	UCanvasPanelSlot* InnerSlot = Overlay_InnerFlap ? Cast<UCanvasPanelSlot>(Overlay_InnerFlap->Slot) : nullptr;
+	if (!ClipSlot || !BookSlot || !FlapSlot)
+	{
+		return;
+	}
+
+	const float A = FMath::Clamp(OpenAlpha, 0.f, 1.f);
+	const float HalfW = BookSize.X * 0.5f;
+
+	// 1) 등장: 살짝 작고 투명한 상태에서 커지며 나타남
+	const float Appear = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(A / 0.15f, 0.f, 1.f));
+
+	// 2) 앞표지가 책등을 축으로 0도 → 90도 들림 (A 0.10 ~ 0.48)
+	const float Lift = FMath::InterpEaseIn(0.f, 1.f, FMath::Clamp((A - 0.1f) / 0.38f, 0.f, 1.f), 1.6f);
+	const float FrontWidth = FMath::Cos(Lift * UE_HALF_PI);
+
+	// 3) 90도 → 180도: 표지 안쪽(왼쪽 페이지 붙은 면)이 왼쪽으로 내려앉음 (A 0.48 ~ 0.86)
+	const float Land = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp((A - 0.48f) / 0.38f, 0.f, 1.f), 1.6f);
+	const float InnerWidth = FMath::Sin(Land * UE_HALF_PI);
+
+	// 4) 다 내려앉은 뒤 책 밖으로 튀어나온 탭이 밀려 나옴 (A 0.86 ~ 1)
+	const float TabReveal = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((A - 0.86f) / 0.14f, 0.f, 1.f));
+
+	// 5) 닫힌 책(오른쪽 절반)이 화면 가운데 → 펼치면서 책 전체가 가운데로
+	const float Move = FMath::InterpEaseInOut(0.f, 1.f, FMath::Clamp((A - 0.1f) / 0.8f, 0.f, 1.f), 2.f);
+
+	// 잘라 보일 왼쪽 경계: 내려앉는 표지 왼쪽 끝을 따라감 → 실제 왼쪽 내용은 표지가 다 덮은 뒤에만 보임
+	float ClipLeft = HalfW * (1.f - InnerWidth);
+	if (Land >= 1.f)
+	{
+		ClipLeft = -OpenExtraLeft * TabReveal;
+	}
+	if (!InnerSlot)
+	{
+		ClipLeft = (Land >= 1.f) ? ClipLeft : HalfW;
+	}
+	const float ClipWidth = BookSize.X - ClipLeft;
+
+	ClipSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+	ClipSlot->SetAlignment(FVector2D(0.f, 0.5f));
+	ClipSlot->SetPosition(FVector2D(-HalfW + ClipLeft, 0.f));
+	ClipSlot->SetSize(FVector2D(ClipWidth, BookSize.Y));
+
+	BookSlot->SetAnchors(FAnchors(0.f, 0.f));
+	BookSlot->SetAlignment(FVector2D::ZeroVector);
+	BookSlot->SetPosition(FVector2D(-ClipLeft, 0.f));
+	BookSlot->SetSize(BookSize);
+
+	FWidgetTransform ClipTransform;
+	ClipTransform.Translation = FVector2D(-HalfW * 0.5f * (1.f - Move), 0.f);
+	ClipTransform.Scale = FVector2D(FMath::Lerp(0.94f, 1.f, Appear));
+	Canvas_BookClip->SetRenderTransform(ClipTransform);
+	Canvas_BookClip->SetRenderOpacity(Appear);
+
+	// 표지가 들리기 전(닫힌 책)에는 앞표지만 그림 → 반투명할 때 안쪽 페이지가 비쳐 보이지 않게
+	Overlay_Book->SetRenderOpacity(A > 0.1f ? 1.f : 0.f);
+
+	// 배경 어둡게 하는 막도 같이 서서히 (닫힐 때 화면이 확 밝아지지 않게)
+	if (Img_Dim)
+	{
+		Img_Dim->SetRenderOpacity(FMath::SmoothStep(0.f, 1.f, FMath::Clamp(A / 0.5f, 0.f, 1.f)));
+	}
+
+	// 넘어가는 면: 가로는 cos/sin 으로 줄고, 세워질수록 세로가 살짝 커져 원근감
+	auto PoseFlap = [this](UWidget* Flap, float Width, const FVector2D& Pivot)
+	{
+		if (Width <= 0.002f)
+		{
+			Flap->SetVisibility(ESlateVisibility::Collapsed);
+			return;
+		}
+		Flap->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Flap->SetRenderTransformPivot(Pivot);
+		Flap->SetRenderScale(FVector2D(Width, 1.f + CoverFlapPerspective * (1.f - Width)));
+		const float Brightness = FMath::Lerp(CoverFlapMinBrightness, 1.f, Width);
+		const FLinearColor Tint(Brightness, Brightness, Brightness, 1.f);
+		if (UImage* FlapImage = Cast<UImage>(Flap))
+		{
+			FlapImage->SetColorAndOpacity(Tint);
+		}
+		else if (UPanelWidget* FlapPanel = Cast<UPanelWidget>(Flap))
+		{
+			for (UWidget* Child : FlapPanel->GetAllChildren())
+			{
+				if (UImage* ChildImage = Cast<UImage>(Child))
+				{
+					ChildImage->SetColorAndOpacity(Tint);
+				}
+			}
+		}
+	};
+
+	// 앞표지 (책등 = 왼쪽 끝 기준)
+	FlapSlot->SetAnchors(FAnchors(0.f, 0.f));
+	FlapSlot->SetAlignment(FVector2D::ZeroVector);
+	FlapSlot->SetPosition(FVector2D(HalfW - ClipLeft, 0.f));
+	FlapSlot->SetSize(FVector2D(HalfW, BookSize.Y));
+	if (A <= 0.f)
+	{
+		Img_CoverFlap->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Img_CoverFlap->SetRenderScale(FVector2D(1.f, 1.f));
+		Img_CoverFlap->SetColorAndOpacity(FLinearColor::White);
+	}
+	else
+	{
+		PoseFlap(Img_CoverFlap, Lift < 1.f ? FMath::Max(FrontWidth, 0.003f) : 0.f, FVector2D(0.f, 0.5f));
+	}
+
+	// 표지 안쪽 + 왼쪽 페이지 (책등 = 오른쪽 끝 기준)
+	if (InnerSlot)
+	{
+		InnerSlot->SetAnchors(FAnchors(0.f, 0.f));
+		InnerSlot->SetAlignment(FVector2D::ZeroVector);
+		InnerSlot->SetPosition(FVector2D(-ClipLeft, 0.f));
+		InnerSlot->SetSize(FVector2D(HalfW, BookSize.Y));
+		PoseFlap(Overlay_InnerFlap, (Lift >= 1.f && Land < 1.f) ? FMath::Max(InnerWidth, 0.003f) : 0.f, FVector2D(1.f, 0.5f));
+	}
+
+	// 연출 중에는 탭/버튼 클릭 막음
+	Canvas_BookClip->SetVisibility(A >= 1.f ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::HitTestInvisible);
+}
+
+// ======================================================================
+// 본문 줄 맞춤: 종이 줄을 Txt_DetailDescription 글자 줄에 맞춤
+// ======================================================================
+
+void ULCONotebookWidget::UpdatePaperLineAlignment()
+{
+	// 지금 탭에서 오른쪽 페이지 본문 (조합 탭 = 결과 글, 지도 탭 = 없음, 나머지 = 상세 설명)
+	UTextBlock* BodyText = nullptr;
+	if (CurrentTab == ELCONotebookTab::Combine)
+	{
+		BodyText = Txt_DeductionResult;
+	}
+	else if (CurrentTab != ELCONotebookTab::Map)
+	{
+		BodyText = Txt_DetailDescription;
+	}
+	if (!BodyText || !Img_PageRight || !BodyText->IsVisible())
+	{
+		return;
+	}
+
+	const FGeometry& TextGeo = BodyText->GetCachedGeometry();
+	const FGeometry& PageGeo = Img_PageRight->GetCachedGeometry();
+	if (TextGeo.GetLocalSize().Y <= 1.f || PageGeo.GetLocalSize().Y <= 1.f)
+	{
+		return;
+	}
+
+	// 글꼴 실제 줄 높이와 기준선 (Slate 단위)
+	const FSlateFontInfo Font = BodyText->GetFont();
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const float MaxHeight = FontMeasure->GetMaxCharacterHeight(Font);
+	const float Baseline = FontMeasure->GetBaseline(Font); // 음수 (아래로 내려간 글자 길이)
+	// LineHeightPercentage는 getter가 없어 리플렉션으로 읽음 (protected UPROPERTY)
+	float LineHeightPercentage = 1.f;
+	if (const FFloatProperty* LineHeightProp = FindFProperty<FFloatProperty>(BodyText->GetClass(), TEXT("LineHeightPercentage")))
+	{
+		LineHeightPercentage = LineHeightProp->GetPropertyValue_InContainer(BodyText);
+	}
+	const float Spacing = MaxHeight * LineHeightPercentage;
+	if (Spacing <= 1.f)
+	{
+		return;
+	}
+
+	// 페이지 이미지 기준 본문 첫 줄 위치 → 첫 줄 기준선 + 보정
+	// (줄 높이 배율로 늘어난 여백은 글자 위쪽에 붙으므로 기준선 = 줄 아래끝 + Baseline)
+	const float TextTop = PageGeo.AbsoluteToLocal(TextGeo.GetAbsolutePosition()).Y;
+	const float Offset = TextTop + Spacing + Baseline + PaperLineBaselineNudge;
+
+	if (FMath::Abs(Offset - AppliedPaperLineOffset) < 0.25f && FMath::Abs(Spacing - AppliedPaperLineSpacing) < 0.01f)
+	{
+		return;
+	}
+	AppliedPaperLineOffset = Offset;
+	AppliedPaperLineSpacing = Spacing;
+
+	// 왼쪽/오른쪽 페이지는 위치·높이가 같아서 같은 값 사용
+	for (UImage* Page : { Img_BookPaper.Get(), Img_PageRight.Get(), Img_InnerFlapPage.Get() })
+	{
+		if (!Page)
+		{
+			continue;
+		}
+		if (UMaterialInstanceDynamic* MID = Page->GetDynamicMaterial())
+		{
+			MID->SetScalarParameterValue(TEXT("LineSpacing"), Spacing);
+			MID->SetScalarParameterValue(TEXT("LineOffset"), Offset);
+			MID->SetScalarParameterValue(TEXT("PageHeight"), PageGeo.GetLocalSize().Y);
+		}
+	}
 }
 
 void ULCONotebookWidget::PlayNotebookSound(const TSoftObjectPtr<USoundBase>& Sound, float VolumeMultiplier)
@@ -1123,6 +1403,9 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		ShowResultPage(0);
 	}
 
+	TickBookAnim(InDeltaTime);
+	UpdatePaperLineAlignment();
+
 	// 지도 탭을 보고 있을 때만 마커 갱신
 	if (CurrentTab == ELCONotebookTab::Map && IsInViewport())
 	{
@@ -1762,7 +2045,9 @@ void ULCONotebookWidget::UpdateSearchInputVisibility()
 {
 	if (Input_EntrySearch)
 	{
-		Input_EntrySearch->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Hidden : ESlateVisibility::Visible); // Hidden: 목록 줄 맞춤 유지
+		// 검색창을 감싼 박스(돋보기 아이콘 포함)째로 숨김
+		UWidget* SearchRow = Input_EntrySearch->GetParent() ? static_cast<UWidget*>(Input_EntrySearch->GetParent()) : static_cast<UWidget*>(Input_EntrySearch.Get());
+		SearchRow->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Hidden : ESlateVisibility::Visible); // Hidden: 목록 줄 맞춤 유지
 	}
 }
 

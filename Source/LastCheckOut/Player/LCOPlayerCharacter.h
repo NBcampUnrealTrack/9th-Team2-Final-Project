@@ -405,6 +405,8 @@ protected:
 	void UpdateFlashlightVisuals();
 	// 카메라를 들고 1인칭이면(뷰파인더) 내 화면에서 팔 / 손 카메라 숨김
 	void UpdateViewfinderVisuals();
+	// 뷰파인더 / 손전등 / UV 라이트 상태에 맞게 캐릭터 그림자 끄고 켜기
+	void UpdateCharacterShadow();
 	// 1인칭 팔 숨김 (뷰파인더 화면 / 웅크리고 가만히 있을 때 숨김, 줍기·여는 동작 중에는 보임)
 	void UpdateFirstPersonArms();
 	// 카메라를 다 들었을 때 뷰파인더로 들어감 (타이머로 호출). 손에 든 카메라로 다가가는 연출이 켜져 있으면 연출부터 시작
@@ -589,7 +591,7 @@ protected:
 	// 1인칭에서 손에 든 카메라 위치 미세 조정 (cm, 카메라 메시 자체 축 기준. 소켓 / BP 위치는 그대로 두고 그 위에 더함)
 	// 게임 실행 중 아웃라이너에서 플레이어를 선택해 디테일 패널에서 바꾸면 화면에 바로 반영됨
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.1"))
-	FVector FirstPersonHeldCameraOffset = FVector::ZeroVector;
+	FVector FirstPersonHeldCameraOffset = FVector(3.8f, -1.7f, 0.9f);
 
 	// 1인칭에서 손에 든 카메라 회전 미세 조정 (도). 카메라 메시 가운데를 기준으로 제자리에서 돎 (피벗이 멀어도 날아가지 않음)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
@@ -598,7 +600,7 @@ protected:
 	// 1인칭으로 카메라를 든 동안 팔 전체(카메라 포함)를 화면 안쪽으로 옮김 (cm, 시점 기준 X: 앞 / Y: 오른쪽 / Z: 위)
 	// 손과 카메라 사이 관계는 그대로, 애니메이션 / 3인칭 자세에는 영향 없음. 게임 실행 중 바꾸면 바로 반영
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
-	FVector FirstPersonCameraHoldOffset = FVector::ZeroVector;
+	FVector FirstPersonCameraHoldOffset = FVector(0.f, -20.f, 8.f);
 
 	// 1인칭으로 카메라를 든 동안 팔 전체 회전 (도, 시점 기준. 눈 위치를 중심으로 돎)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (Delta = "0.5"))
@@ -607,6 +609,14 @@ protected:
 	// 카메라를 들고 / 내릴 때 위 위치로 옮겨 가는 속도 (클수록 빠름)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (ClampMin = "0.1"))
 	float FirstPersonCameraHoldInterpSpeed = 8.f;
+
+	// 뷰파인더 화면에 들어가 있는 동안 캐릭터 그림자 끄기 (몸 / 얼굴 / 옷 / 머리카락 / 손 카메라 / 손전등 모델)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow")
+	bool bHideShadowInViewfinder = true;
+
+	// 손전등 / UV 라이트를 켜 둔 동안 캐릭터 그림자 끄기 (내 손전등이 내 몸 그림자를 앞에 드리우는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow")
+	bool bHideShadowWhileHoldingLight = true;
 
 	// 카메라를 들 때 / 내릴 때 몽타주 (비워두면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Held")
@@ -954,6 +964,10 @@ private:
 	
 	bool bCameraEquipped = false;
 	bool bUVLightOn = false;
+
+	// 캐릭터 그림자를 꺼 둔 상태인지 / 꺼 둔 컴포넌트 (다시 켤 때 원래 그림자가 있던 것만 되돌림)
+	bool bCharacterShadowHidden = false;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> ShadowHiddenComponents;
 	
 	// 뷰파인더 줌 진행도 0 ~ 1
 	float ViewfinderAlpha = 0.f;

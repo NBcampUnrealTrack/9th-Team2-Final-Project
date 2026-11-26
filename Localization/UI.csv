@@ -85,8 +85,14 @@ CAMERA_FAIL_NO_TARGET,찍을 만한 게 없다,Nothing worth photographing.,撮�
 CAMERA_FAIL_COOLDOWN,필름을 감는 중이다...,Winding the film...,フィルムを巻いている...,正在卷片...,正在捲片...,Rebobinando la película...,J'avance la pellicule...,Film wird transportiert...,Avançando o filme...,Kelataan filmiä...
 CAMERA_FAIL_ALREADY_CAPTURED,이미 찍어둔 곳이다,I've already photographed this.,もう撮ってある,已经拍过了,已經拍過了,Ya lo he fotografiado.,Je l'ai déjà photographié.,Das habe ich schon fotografiert.,Já fotografei isso.,Olen jo kuvannut tämän.
 CAMERA_FAIL_ERROR,제대로 찍히지 않았다,The shot didn't come out.,うまく撮れなかった,没拍好,沒拍好,La foto no salió bien.,La photo est ratée.,Das Foto ist nichts geworden.,A foto não saiu.,Kuva epäonnistui.
-CAMERA_PHOTO_CLOSE_HINT,[E] 닫기,[E] Close,[E] 閉じる,[E] 关闭,[E] 關閉,[E] Cerrar,[E] Fermer,[E] Schließen,[E] Fechar,[E] Sulje
 QUICKSLOT_BARE_HAND,맨손,Bare Hands,素手,空手,空手,Manos vacías,Mains nues,Leere Hände,Mãos vazias,Paljain käsin
+QUICKSLOT_BARE_HAND_DESC,손에 든 것을 내려놓는다.,Put down what you're holding.,手に持っている物を下ろす。,放下手中的东西。,放下手中的東西。,Soltar lo que llevas en la mano.,Poser ce que vous tenez.,Ablegen was du in der Hand hältst.,Largar o que está segurando.,Laske kädessä oleva alas.
+QUICKSLOT_GUIDE_SELECT,마우스로 방향 선택,Move the mouse to choose,マウスで方向を選択,用鼠标选择方向,用滑鼠選擇方向,Mueve el ratón para elegir,Bougez la souris pour choisir,Maus bewegen zum Auswählen,Mova o mouse para escolher,Valitse hiirellä suunta
+QUICKSLOT_CAMERA,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
+QUICKSLOT_LIGHT_NORMAL,일반,Normal,通常,普通,普通,Normal,Normale,Normal,Normal,Tavallinen
+QUICKSLOT_LIGHT_UV,UV,UV,UV,UV,UV,UV,UV,UV,UV,UV
+QUICKSLOT_GUIDE_RELEASE,Q를 떼면 사용,Release Q to use,Qを離して使用,松开Q键使用,放開Q鍵使用,Suelta Q para usar,Relâchez Q pour utiliser,Q loslassen zum Benutzen,Solte Q para usar,Päästä Q käyttääksesi
+QUICKSLOT_GUIDE_UV,마우스 휠로 UV 전환,Mouse wheel: switch UV,マウスホイールでUV切替,鼠标滚轮切换UV,滑鼠滾輪切換UV,Rueda del ratón: cambiar UV,Molette : basculer UV,Mausrad: UV umschalten,Roda do mouse: alternar UV,Hiiren rulla: vaihda UV
 NOTIFICATION_ITEM_ACQUIRED_FORMAT,{0} 획득,Acquired {0},{0}を入手,获得{0},獲得{0},{0} obtenido,{0} obtenu,{0} erhalten,{0} adquirido,{0} saatu
 MONOLOGUE_SENSE_SUCCESS,여기... 뭔가 중요한 단서가 있는 것 같다.,There's something important here...,ここに...何か重要な手がかりがある気がする。,这里...好像有什么重要的线索。,這裡...好像有什麼重要的線索。,Aquí... hay algo importante.,Il y a quelque chose d'important ici...,Hier... ist etwas Wichtiges.,Aqui... há algo importante.,Täällä... on jotain tärkeää.
 MONOLOGUE_SENSE_FAIL,...아무것도 느껴지지 않는다.,...I don't sense anything.,...何も感じない。,...什么也感觉不到。,...什麼也感覺不到。,...No siento nada.,...Je ne ressens rien.,...Ich spüre nichts.,...Não sinto nada.,...En tunne mitään.
@@ -154,9 +160,6 @@ KEYBIND_TOGGLEVIEW,시점 전환,Toggle View,視点切替,切换视角,切換視
 KEYBIND_INVENTORY,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
 KEYBIND_NOTEBOOK,수첩,Notebook,手帳,笔记本,筆記本,Libreta,Carnet,Notizbuch,Caderno,Muistikirja
 KEYBIND_QUICKSLOT,퀵슬롯,Quick Slot,クイックスロット,快捷栏,快捷欄,Ranura rápida,Emplacement rapide,Schnellzugriff,Atalho rápido,Pikapaikka
-KEYBIND_CAMERAKEY,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
-KEYBIND_FLASHLIGHTKEY,손전등,Flashlight,懐中電灯,手电筒,手電筒,Linterna,Lampe torche,Taschenlampe,Lanterna,Taskulamppu
-KEYBIND_UVLIGHTKEY,UV 라이트,UV Light,UVライト,紫外线灯,紫外線燈,Luz UV,Lumière UV,UV-Licht,Luz UV,UV-valo
 KEYBIND_PRESS_KEY,키를 누르세요,Press a key,キーを押してください,请按键,請按鍵,Pulsa una tecla,Appuyez sur une touche,Taste drücken,Pressione uma tecla,Paina näppäintä
 KEYBIND_SWAPPED,{0} 키와 교체되었습니다,Swapped with {0},{0}とキーを入れ替えました,已与{0}交换按键,已與{0}交換按鍵,Intercambiado con {0},Échangé avec {0},Mit {0} getauscht,Trocado com {0},Vaihdettu: {0}
 KEYBIND_BLOCKED,사용할 수 없는 키입니다,This key cannot be used,このキーは使用できません,无法使用此按键,無法使用此按鍵,No se puede usar esta tecla,Cette touche ne peut pas être utilisée,Diese Taste kann nicht verwendet werden,Esta tecla não pode ser usada,Tätä näppäintä ei voi käyttää

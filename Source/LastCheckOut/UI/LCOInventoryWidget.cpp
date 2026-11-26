@@ -16,10 +16,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOInventoryItemWidget.h"
 #include "UI/LCOContainerWidget.h"
-#include "QuickSlot/LCOQuickSlotComponent.h"
 
 void ULCOInventoryWidget::NativeOnInitialized()
 {

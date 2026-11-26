@@ -334,6 +334,36 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage", meta = (ClampMin = "1"))
 	int32 DetailLinesPerPageFallback = 9;
 
+	// 종이 줄을 본문 글자 기준선(baseline)에서 얼마나 아래로 그을지 (px, 위로 올리려면 음수)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
+	float PaperLineBaselineNudge = 4.f;
+
+	// ---------- 열기 / 닫기 연출 (표지 넘김) ----------
+
+	// 여는 연출 길이 (초, 0 = 연출 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim", meta = (ClampMin = "0.0"))
+	float OpenAnimDuration = 0.8f;
+
+	// 닫는 연출 길이 (초, 플레이어가 직접 닫을 때만. 0 = 바로 닫힘)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim", meta = (ClampMin = "0.0"))
+	float CloseAnimDuration = 0.45f;
+
+	// 수첩 펼친 크기 (Overlay_Book 크기와 같게)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim")
+	FVector2D BookSize = FVector2D(1440.f, 922.f);
+
+	// 다 펼쳤을 때 왼쪽으로 더 보여줄 폭 (책 밖으로 튀어나온 탭 포함)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim", meta = (ClampMin = "0.0"))
+	float OpenExtraLeft = 240.f;
+
+	// 표지가 넘어가는 동안 표지 밝기 (1 = 그대로, 낮을수록 넘어갈 때 어두워짐)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CoverFlapMinBrightness = 0.55f;
+
+	// 표지가 세워질수록 세로로 커지는 정도 (원근감, 0 = 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Anim", meta = (ClampMin = "0.0"))
+	float CoverFlapPerspective = 0.06f;
+
 	// 레이아웃 크기를 아직 모를 때 쓰는 본문 폭
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
 	float DetailTextWidthFallback = 560.f;
@@ -483,6 +513,34 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_Close;
+
+	// 표지 넘김 연출: 책 전체를 감싸 잘라 보이는 캔버스 / 넘어가는 앞표지
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCanvasPanel> Canvas_BookClip;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Overlay_Book;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_CoverFlap;
+
+	// 배경 어둡게 하는 막 (여닫는 연출에 맞춰 서서히)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Img_Dim;
+
+	// 표지 안쪽 + 왼쪽 페이지 모양 (넘어간 표지가 내려앉는 동안 보임)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Overlay_InnerFlap;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_InnerFlapPage;
+
+	// 줄노트 종이 (본문 줄 맞춤용)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_BookPaper;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_PageRight;
 
 	// 추리 탭 (전부 선택)
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -787,4 +845,21 @@ private:
 	// 목록 갱신 중 읽음 처리로 인한 재귀 갱신 방지
 	bool bIsRefreshing = false;
 	bool bDebugEntriesAdded = false;
+
+	// ---------- 표지 넘김 연출 ----------
+	enum class EBookAnimState : uint8 { None, Opening, Closing };
+	EBookAnimState BookAnimState = EBookAnimState::None;
+
+	// 0 = 닫힌 책, 1 = 다 펼침
+	float BookOpenAlpha = 1.f;
+
+	bool HasBookAnim() const;
+	void StartOpenAnim();
+	void TickBookAnim(float DeltaTime);
+	void ApplyBookAnimPose(float OpenAlpha);
+
+	// ---------- 본문 줄 맞춤 ----------
+	float AppliedPaperLineOffset = -1.f;
+	float AppliedPaperLineSpacing = -1.f;
+	void UpdatePaperLineAlignment();
 };

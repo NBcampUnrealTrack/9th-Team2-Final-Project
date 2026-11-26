@@ -1,6 +1,7 @@
 #include "Game/LCOTaxiIntroDirector.h"
 #include "Game/LCOGameMode.h"
 #include "Game/LCOTaxiScrollSegment.h"
+#include "Game/LCOArrivalCinematic.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
@@ -168,6 +169,15 @@ void ALCOTaxiIntroDirector::HandleLocationCaptionFinished()
 
 void ALCOTaxiIntroDirector::ContinueIntroSequence()
 {
+	// 야외맵 도착 연출: 연출 시작 + 페이드 인 → 본관 화면이 되면 대화 (HandleArrivalCinematicReady)
+	if (IsValid(ArrivalCinematic))
+	{
+		ArrivalCinematic->OnReadyForDialogue.AddUniqueDynamic(this, &ThisClass::HandleArrivalCinematicReady);
+		ArrivalCinematic->StartCinematic();
+		TriggerArrivalFadeIn();
+		return;
+	}
+
 	if (!bStartScreenBlack)
 	{
 		StartIntroDialogue();
@@ -193,6 +203,16 @@ void ALCOTaxiIntroDirector::ContinueIntroSequence()
 	{
 		StartIntroDialogue();
 	}
+}
+
+void ALCOTaxiIntroDirector::HandleArrivalCinematicReady()
+{
+	if (IsValid(ArrivalCinematic))
+	{
+		ArrivalCinematic->OnReadyForDialogue.RemoveDynamic(this, &ThisClass::HandleArrivalCinematicReady);
+	}
+
+	StartIntroDialogue();
 }
 
 void ALCOTaxiIntroDirector::TriggerArrivalFadeIn()

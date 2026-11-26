@@ -540,17 +540,8 @@ void ULCOObjectiveGuideSubsystem::Tick(float DeltaTime)
 
 	GuideWidget->SetSuppressed(IsGuideSuppressed());
 
-	// 카메라 사진 팝업(우측 중단)이 떠 있으면 같은 자리의 조작키 패널만 잠깐 숨김
-	bool bPhotoVisible = false;
-	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
-	{
-		if (const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>())
-		{
-			const ULCOCameraUIWidget* CameraWidget = CameraUI->GetCameraUIWidget();
-			bPhotoVisible = CameraWidget && CameraWidget->IsPhotoVisible();
-		}
-	}
-	GuideWidget->SetControlsOccluded(bPhotoVisible);
+	// 카메라 사진 팝업이 없어져서(수첩 기록 알림으로 대체) 조작키 패널을 가릴 일이 없음
+	GuideWidget->SetControlsOccluded(false);
 }
 
 void ULCOObjectiveGuideSubsystem::BindInventory(APawn* Pawn)

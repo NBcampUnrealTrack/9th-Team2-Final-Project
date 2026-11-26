@@ -13,9 +13,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOArrivalCinematicEvent);
 
 // 야외맵 도착 연출 (야외맵에 1개 배치, 택시 인트로 액터의 Arrival Cinematic에 연결)
 // 1. 시퀀스 A (터널에서 나오는 택시를 따라감, 끝에 페이드 아웃)
-// 2. 시퀀스 B 첫 프레임 (본관 정면)으로 페이드 인 → 택시 기사 대화 시작 (OnReadyForDialogue)
-// 3. PullBackStartNode 대사를 넘기면 시퀀스 B 재생 (회전 없이 뒤로 빠짐)
-// 4. 시퀀스 B 끝 + 택시 기사 대화 끝 → 1인칭으로 블렌드 → 마지막 대사 (EndDialogueID) → 잠금 해제
+// 2. 시퀀스 B 첫 프레임 (본관 정면)으로 페이드 인
+// - bDialogueAfterPullBack 켜짐 (기본): 바로 시퀀스 B 재생 → 끝나면 1인칭 → 택시 기사 대화 (OnReadyForDialogue) → 마지막 대사 → 잠금 해제
+// - 꺼짐: 택시 기사 대화 시작 → PullBackStartNode 대사를 넘기면 시퀀스 B 재생 → B 끝 + 대화 끝 → 1인칭 → 마지막 대사
 // - 시퀀스에는 Camera Cuts 트랙 필요. B의 마지막 카메라는 주인공 눈 위치 · 본관 방향에 맞추면 전환이 자연스러움
 UCLASS()
 class LASTCHECKOUT_API ALCOArrivalCinematic : public AActor
@@ -43,11 +43,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
 	TObjectPtr<ULevelSequence> PullBackSequence;
 
+	// 켜면 본관 화면 후 바로 뒤로 빠짐 → 1인칭이 된 뒤 택시 기사 대화. 끄면 대화 도중(PullBackStartNode)에 뒤로 빠짐
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
+	bool bDialogueAfterPullBack = true;
+
 	// 본관 화면 페이드 인 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic", meta = (ClampMin = "0.0", Units = "s"))
 	float HotelFadeInDuration = 1.5f;
 
-	// 택시 기사 대화 ID / 이 대사를 넘기면 후진 시작 (택시 출발 대사)
+	// 택시 기사 대화 ID / 이 대사를 넘기면 후진 시작 (bDialogueAfterPullBack이 꺼져 있을 때만)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ArrivalCinematic")
 	FName TaxiDialogueID = TEXT("TaxiDriver");
 
@@ -83,9 +87,13 @@ private:
 	void HandleDialogueFinished(FName DialogueID, bool bCompletedNormally);
 
 	void ShowHotelShot();
+	void HandleHotelFadedIn();
+	void StartPullBack();
 	void NotifyReadyForDialogue();
 	void TryBlendToFirstPerson();
+	void BeginBlend();
 	void FinishBlend();
+	void StartEndDialogue();
 	void FinishCinematic();
 
 	void SetPlayerLocked(bool bLocked);

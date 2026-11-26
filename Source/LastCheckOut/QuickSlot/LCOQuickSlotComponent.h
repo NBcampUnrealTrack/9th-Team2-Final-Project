@@ -355,6 +355,8 @@ private:
 	bool bWheelOpen = false;
 	bool bUVLightOn = false;
 	bool bUVModeSelected = false;
+	// 이번에 휠을 연 동안 마우스 휠로 불 모드를 바꿨는지 (바꿨으면 손전등 칸에서 떼도 불을 끄지 않음)
+	bool bLightModeChangedInWheel = false;
 	bool bCameraEquipped = false;
 
 	// 연출 중 휠 막힘

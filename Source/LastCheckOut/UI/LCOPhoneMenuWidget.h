@@ -87,7 +87,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|PhoneMenu")
 	int32 ViewportZOrder = 19;
 
+	// 키보드 포커스 테두리 (선택사항, 버튼마다 하나). 포커스 && 마우스 안 올림일 때만 보임
+	// (프로젝트 RenderFocusRule = Never라 엔진 점선 테두리가 없어서, 방향키로 어디 있는지 보이게)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Img_CallFocus;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Img_SaveFocus;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Img_CancelFocus;
+
 private:
+	// 열 때 첫 포커스: 누를 수 있는 첫 버튼 (전화 → 보고 → 내려놓기), 없으면 창 자체
+	void FocusFirstAvailableButton();
+
+	// Img_*Focus 표시 갱신 (Tick에서)
+	void RefreshFocusFrames();
+
 	UFUNCTION()
 	void HandleCallClicked();
 

@@ -35,9 +35,17 @@ void ULCOContainerItemWidget::SetItem(FName InItemID, int32 InQuantity, const FT
 		ItemNameText->SetText(InDisplayName);
 	}
 
+	// 빈 칸이면 채움 표시 숨김
+	if (Img_SlotFilled)
+	{
+		Img_SlotFilled->SetVisibility(ItemID.IsNone() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+	}
+
 	if (QuantityText)
 	{
+		// 수량은 2개 이상일 때만 표시 (인벤토리 칸과 같음)
 		QuantityText->SetText(FText::AsNumber(Quantity));
+		QuantityText->SetVisibility(Quantity >= 2 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	if (ItemIconImage)
@@ -72,6 +80,9 @@ void ULCOContainerItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, co
 {
 	Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
 	SetHovered(true);
+
+	// 마우스를 올린 칸으로 오른쪽 상세가 따라옴 (떠나도 마지막 칸 상세 유지)
+	OnItemHighlighted.Broadcast(ItemID);
 }
 
 void ULCOContainerItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
@@ -80,13 +91,64 @@ void ULCOContainerItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEve
 	SetHovered(false);
 }
 
-void ULCOContainerItemWidget::SetHovered(bool bHovered)
+void ULCOContainerItemWidget::SetHovered(bool bInHovered)
+{
+	bHovered = bInHovered;
+	ApplySelectionVisual();
+}
+
+void ULCOContainerItemWidget::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	ApplySelectionVisual();
+}
+
+void ULCOContainerItemWidget::ApplySelectionVisual()
 {
 	if (Img_Selected)
 	{
-		Img_Selected->SetVisibility(bHovered ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		Img_Selected->SetVisibility((bSelected || bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+
+	if (Img_Focus)
+	{
+		Img_Focus->SetVisibility((bFocused && !bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 }
+
+void ULCOContainerItemWidget::FocusSlot()
+{
+	if (ItemButton)
+	{
+		ItemButton->SetKeyboardFocus();
+	}
+	else
+	{
+		SetKeyboardFocus();
+	}
+}
+
+// ======================================================================
+// 키보드 / 패드
+// ======================================================================
+
+void ULCOContainerItemWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnAddedToFocusPath(InFocusEvent);
+	bFocused = true;
+	ApplySelectionVisual();
+	OnItemHighlighted.Broadcast(ItemID);
+}
+
+void ULCOContainerItemWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
+	bFocused = false;
+	ApplySelectionVisual();
+}
+
+// Enter / Space / 패드 A는 ItemButton이 클릭으로 처리 → HandleItemButtonClicked → OnItemClicked (좌클릭과 같은 꺼내기)
+// 우클릭은 버튼이 받지 않음 (쓰지 않음)
 
 // ======================================================================
 // 툴팁 (마우스를 올리면 설명 창)

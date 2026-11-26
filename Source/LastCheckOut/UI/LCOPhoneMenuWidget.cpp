@@ -142,8 +142,46 @@ bool ULCOPhoneMenuWidget::OpenPhoneMenuInternal(ALCOPhone* InPhone, bool bForRep
 	InputMode.SetWidgetToFocus(TakeWidget());
 	PC->SetInputMode(InputMode);
 	PC->SetShowMouseCursor(true);
-	SetKeyboardFocus();
+	// 열자마자 방향키 / Enter로 고를 수 있도록 누를 수 있는 첫 버튼에 포커스 (Esc는 이 창의 PreviewKeyDown이 받음)
+	FocusFirstAvailableButton();
 	return true;
+}
+
+void ULCOPhoneMenuWidget::FocusFirstAvailableButton()
+{
+	UButton* Candidates[] = { Btn_Call, Btn_Save, Btn_Cancel };
+	for (UButton* Candidate : Candidates)
+	{
+		if (Candidate && Candidate->IsVisible() && Candidate->GetIsEnabled())
+		{
+			Candidate->SetKeyboardFocus();
+			return;
+		}
+	}
+
+	SetKeyboardFocus();
+}
+
+void ULCOPhoneMenuWidget::RefreshFocusFrames()
+{
+	auto ApplyFrame = [](UWidget* Frame, const UButton* Button)
+	{
+		if (!Frame)
+		{
+			return;
+		}
+
+		const bool bShow = Button && Button->IsVisible() && Button->HasKeyboardFocus() && !Button->IsHovered();
+		const ESlateVisibility NewVisibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+		if (Frame->GetVisibility() != NewVisibility)
+		{
+			Frame->SetVisibility(NewVisibility);
+		}
+	};
+
+	ApplyFrame(Img_CallFocus, Btn_Call);
+	ApplyFrame(Img_SaveFocus, Btn_Save);
+	ApplyFrame(Img_CancelFocus, Btn_Cancel);
 }
 
 void ULCOPhoneMenuWidget::DismissPhoneMenu()
@@ -202,6 +240,7 @@ void ULCOPhoneMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 			return;
 		}
 		RefreshButtonStates();
+		RefreshFocusFrames();
 	}
 }
 

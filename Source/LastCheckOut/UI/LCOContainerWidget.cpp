@@ -2,7 +2,10 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
 #include "Components/PanelWidget.h"
+#include "Components/UniformGridPanel.h"
+#include "Engine/Texture2D.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -26,6 +29,8 @@ void ULCOContainerWidget::NativeOnInitialized()
 		CloseButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleCloseButtonClicked);
 		CloseButton->OnClicked.AddDynamic(this, &ThisClass::HandleCloseButtonClicked);
 	}
+
+	HideItemDetail();
 }
 
 void ULCOContainerWidget::NativeConstruct()
@@ -39,6 +44,12 @@ void ULCOContainerWidget::NativeConstruct()
 void ULCOContainerWidget::NativeDestruct()
 {
 	UnbindLocalizationEvents();
+
+	if (SlotFocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SlotFocusTickerHandle);
+		SlotFocusTickerHandle.Reset();
+	}
 
 	RestoreGameInputMode();
 
@@ -57,6 +68,12 @@ FReply ULCOContainerWidget::NativeOnKeyDown(const FGeometry& InGeometry, const F
 	}
 
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOContainerWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// 칸 / 버튼 클릭은 각 버튼이 먼저 처리하므로 여기에는 빈 배경 클릭만 옴
+	return FReply::Handled();
 }
 
 void ULCOContainerWidget::OpenContainer(ALCOContainer* InContainer, AActor* InInteractor)
@@ -84,7 +101,11 @@ void ULCOContainerWidget::OpenContainer(ALCOContainer* InContainer, AActor* InIn
 
 	ApplyContainerInputMode();
 	RefreshLocalizedTexts();
+
+	// 열 때마다 선택 초기화 → 첫 칸에 포커스 (포커스가 들어오면 상세가 그 아이템으로)
+	SelectedItemID = NAME_None;
 	RefreshItems();
+	FocusSlotNextTick(0);
 }
 
 void ULCOContainerWidget::CloseContainer()
@@ -151,6 +172,8 @@ void ULCOContainerWidget::RefreshItems()
 		EmptyText->SetVisibility(Items.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
+	bool bSelectedItemFound = false;
+	int32 GridIndex = 0;
 	for (const FLCOContainerItem& Item : Items)
 	{
 		if (Item.ItemID.IsNone() || Item.Quantity <= 0)
@@ -167,8 +190,313 @@ void ULCOContainerWidget::RefreshItems()
 		ItemWidget->SetItem(Item.ItemID, Item.Quantity, ResolveItemName(Item.ItemID), ResolveItemIcon(Item.ItemID));
 		ItemWidget->OnItemClicked.RemoveDynamic(this, &ThisClass::HandleItemClicked);
 		ItemWidget->OnItemClicked.AddDynamic(this, &ThisClass::HandleItemClicked);
-		ItemsPanel->AddChild(ItemWidget);
+		ItemWidget->OnItemHighlighted.RemoveDynamic(this, &ThisClass::HandleItemHighlighted);
+		ItemWidget->OnItemHighlighted.AddDynamic(this, &ThisClass::HandleItemHighlighted);
+		AddGridChild(ItemWidget, GridIndex++);
+
+		if (Item.ItemID == SelectedItemID)
+		{
+			bSelectedItemFound = true;
+		}
 	}
+
+	// UniformGridPanel일 때만 빈 칸 채우기 (인벤토리와 같은 슬롯 스타일)
+	if (Cast<UUniformGridPanel>(ItemsPanel))
+	{
+		const int32 Columns = FMath::Max(1, GridColumns);
+		const int32 TotalSlots = FMath::Max(Columns * FMath::Max(1, MinGridRows), FMath::DivideAndRoundUp(GridIndex, Columns) * Columns);
+		while (GridIndex < TotalSlots)
+		{
+			ULCOContainerItemWidget* EmptyWidget = CreateWidget<ULCOContainerItemWidget>(GetOwningPlayer(), ItemWidgetClass);
+			if (!EmptyWidget)
+			{
+				break;
+			}
+
+			EmptyWidget->SetItem(NAME_None, 0, FText::GetEmpty(), nullptr);
+			EmptyWidget->OnItemHighlighted.AddDynamic(this, &ThisClass::HandleItemHighlighted);
+			AddGridChild(EmptyWidget, GridIndex++);
+		}
+	}
+
+	// 선택했던 아이템을 다 꺼냈으면 상세 닫기, 남아 있으면 갱신
+	if (bSelectedItemFound)
+	{
+		ShowItemDetail(SelectedItemID);
+	}
+	else
+	{
+		HideItemDetail();
+	}
+}
+
+void ULCOContainerWidget::AddGridChild(UWidget* Child, int32 Index)
+{
+	if (!ItemsPanel || !Child)
+	{
+		return;
+	}
+
+	if (UUniformGridPanel* Grid = Cast<UUniformGridPanel>(ItemsPanel))
+	{
+		const int32 Columns = FMath::Max(1, GridColumns);
+		Grid->AddChildToUniformGrid(Child, Index / Columns, Index % Columns);
+	}
+	else
+	{
+		ItemsPanel->AddChild(Child);
+	}
+}
+
+// ======================================================================
+// 선택 / 상세 / 꺼내기
+// ======================================================================
+
+void ULCOContainerWidget::HandleItemHighlighted(FName ItemID)
+{
+	// 마우스를 올리거나 키보드로 칸을 옮기면 상세가 따라옴 (빈 칸이면 상세 닫힘)
+	if (ItemID.IsNone())
+	{
+		HideItemDetail();
+	}
+	else
+	{
+		ShowItemDetail(ItemID);
+	}
+}
+
+void ULCOContainerWidget::TakeAndRefocus(FName ItemID, int32 ListedQuantity)
+{
+	// 보관 목록의 실제 수량 기준 (칸에 표시된 수량과 다르면 실제 수량 우선)
+	const int32 ActualQuantity = GetListedQuantity(ItemID);
+	const int32 Quantity = ActualQuantity > 0 ? ActualQuantity : ListedQuantity;
+	if (ItemID.IsNone() || Quantity <= 0)
+	{
+		return;
+	}
+
+	// 꺼내기 전 그 아이템의 칸 번호 (꺼낸 뒤 같은 자리에 포커스)
+	int32 SlotIndex = 0;
+	if (ItemsPanel)
+	{
+		const TArray<UWidget*> Children = ItemsPanel->GetAllChildren();
+		for (int32 Index = 0; Index < Children.Num(); ++Index)
+		{
+			const ULCOContainerItemWidget* ItemWidget = Cast<ULCOContainerItemWidget>(Children[Index]);
+			if (ItemWidget && ItemWidget->GetItemID() == ItemID)
+			{
+				SlotIndex = Index;
+				break;
+			}
+		}
+	}
+
+	// 칸 수량 통째로 꺼냄. 이미 가진 아이템이면 TakeContainerItem이 MONOLOGUE_ITEM_ALREADY_OWNED 독백만 띄우고 false
+	if (TakeContainerItem(ItemID, Quantity))
+	{
+		FocusSlotNextTick(SlotIndex);
+	}
+}
+
+int32 ULCOContainerWidget::GetListedQuantity(FName ItemID) const
+{
+	const ALCOContainer* ContainerActor = Container.Get();
+	if (!IsValid(ContainerActor))
+	{
+		return 0;
+	}
+
+	for (const FLCOContainerItem& Item : ContainerActor->GetContainedItems())
+	{
+		if (Item.ItemID == ItemID)
+		{
+			return Item.Quantity;
+		}
+	}
+	return 0;
+}
+
+void ULCOContainerWidget::ShowItemDetail(FName ItemID)
+{
+	if (ItemID.IsNone())
+	{
+		HideItemDetail();
+		return;
+	}
+
+	SelectedItemID = ItemID;
+
+	if (Img_DetailIcon)
+	{
+		if (UTexture2D* DetailIcon = ResolveItemIcon(ItemID))
+		{
+			Img_DetailIcon->SetBrushFromTexture(DetailIcon);
+			Img_DetailIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			Img_DetailIcon->SetVisibility(ESlateVisibility::Hidden);
+		}
+	}
+
+	if (Txt_DetailName)
+	{
+		Txt_DetailName->SetText(ResolveItemName(ItemID));
+	}
+
+	if (Txt_DetailType)
+	{
+		Txt_DetailType->SetText(ResolveItemTypeText(ItemID));
+	}
+
+	if (Txt_DetailQuantity)
+	{
+		// 칸 수량 표시와 같은 규칙: 2개 이상일 때만 "×N"
+		const int32 ListedQuantity = GetListedQuantity(ItemID);
+		Txt_DetailQuantity->SetText(FText::Format(FText::FromString(TEXT("×{0}")), FText::AsNumber(ListedQuantity)));
+		Txt_DetailQuantity->SetVisibility(ListedQuantity >= 2 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	if (Txt_DetailDescription)
+	{
+		Txt_DetailDescription->SetText(ResolveItemDescription(ItemID));
+	}
+
+	if (DetailPanel)
+	{
+		DetailPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+
+	UpdateItemSelectionVisuals();
+}
+
+void ULCOContainerWidget::HideItemDetail()
+{
+	SelectedItemID = NAME_None;
+
+	if (DetailPanel)
+	{
+		DetailPanel->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	UpdateItemSelectionVisuals();
+}
+
+FText ULCOContainerWidget::ResolveItemTypeText(FName ItemID) const
+{
+	const AActor* InteractorActor = Interactor.Get();
+	const UInventoryComponent* Inventory = IsValid(InteractorActor) ? InteractorActor->FindComponentByClass<UInventoryComponent>() : nullptr;
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	if (!ItemData)
+	{
+		return FText::GetEmpty();
+	}
+
+	// 인벤토리 상세와 같은 UI.csv ITEM_TYPE_* 키
+	FName TypeKey = NAME_None;
+	switch (ItemData->ItemType)
+	{
+	case EItemType::Consumable: TypeKey = TEXT("ITEM_TYPE_CONSUMABLE"); break;
+	case EItemType::KeyItem:    TypeKey = TEXT("ITEM_TYPE_KEYITEM");    break;
+	case EItemType::Evidence:   TypeKey = TEXT("ITEM_TYPE_EVIDENCE");   break;
+	case EItemType::Passive:    TypeKey = TEXT("ITEM_TYPE_PASSIVE");    break;
+	case EItemType::Equipment:  TypeKey = TEXT("ITEM_TYPE_EQUIPMENT");  break;
+	default:                    return FText::GetEmpty();
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	return LocalizationSubsystem ? LocalizationSubsystem->GetUIText(TypeKey) : FText::GetEmpty();
+}
+
+void ULCOContainerWidget::UpdateItemSelectionVisuals()
+{
+	if (!ItemsPanel)
+	{
+		return;
+	}
+
+	for (UWidget* Child : ItemsPanel->GetAllChildren())
+	{
+		if (ULCOContainerItemWidget* ItemWidget = Cast<ULCOContainerItemWidget>(Child))
+		{
+			ItemWidget->SetSelected(!SelectedItemID.IsNone() && ItemWidget->GetItemID() == SelectedItemID);
+		}
+	}
+}
+
+FText ULCOContainerWidget::ResolveItemDescription(FName ItemID) const
+{
+	// Items.csv에 "아이템ID_DESC" 키가 있으면 번역 문구 우선 (인벤토리와 같음)
+	if (const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	{
+		const FName DescKey(*FString::Printf(TEXT("%s_DESC"), *ItemID.ToString()));
+		const FText LocalizedDesc = LocalizationSubsystem->GetItemText(DescKey);
+		if (!LocalizedDesc.IsEmpty())
+		{
+			return LocalizedDesc;
+		}
+	}
+
+	const AActor* InteractorActor = Interactor.Get();
+	const UInventoryComponent* Inventory = IsValid(InteractorActor) ? InteractorActor->FindComponentByClass<UInventoryComponent>() : nullptr;
+	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
+	return ItemData ? ItemData->Description : FText::GetEmpty();
+}
+
+// ======================================================================
+// 키보드 / 패드 포커스
+// ======================================================================
+
+void ULCOContainerWidget::FocusSlotNextTick(int32 SlotIndex)
+{
+	if (SlotFocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SlotFocusTickerHandle);
+	}
+
+	TWeakObjectPtr<ULCOContainerWidget> WeakThis(this);
+	SlotFocusTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, SlotIndex](float)
+	{
+		if (ULCOContainerWidget* Self = WeakThis.Get())
+		{
+			Self->SlotFocusTickerHandle.Reset();
+			Self->FocusSlot(SlotIndex);
+		}
+		return false;
+	}));
+}
+
+void ULCOContainerWidget::FocusSlot(int32 SlotIndex)
+{
+	if (!ItemsPanel || !IsInViewport())
+	{
+		return;
+	}
+
+	// 아이템 칸 수 (아이템 칸이 앞쪽, 빈 칸이 뒤쪽)
+	TArray<ULCOContainerItemWidget*> Slots;
+	int32 ItemSlotCount = 0;
+	for (UWidget* Child : ItemsPanel->GetAllChildren())
+	{
+		if (ULCOContainerItemWidget* ItemWidget = Cast<ULCOContainerItemWidget>(Child))
+		{
+			Slots.Add(ItemWidget);
+			if (!ItemWidget->IsEmptySlot())
+			{
+				++ItemSlotCount;
+			}
+		}
+	}
+
+	if (Slots.IsEmpty())
+	{
+		return;
+	}
+
+	// 아이템이 남아 있으면 아이템 칸 안에서 고름 (마지막 아이템을 꺼냈으면 바로 앞 칸), 다 비었으면 첫 칸
+	const int32 TargetIndex = ItemSlotCount > 0 ? FMath::Clamp(SlotIndex, 0, ItemSlotCount - 1) : 0;
+	Slots[TargetIndex]->FocusSlot();
 }
 
 bool ULCOContainerWidget::TakeContainerItem(FName ItemID, int32 Quantity)
@@ -213,8 +541,8 @@ void ULCOContainerWidget::HandleCloseButtonClicked()
 
 void ULCOContainerWidget::HandleItemClicked(FName ItemID, int32 ListedQuantity)
 {
-	const int32 Quantity = FMath::Clamp(QuantityToTakeOnClick, 1, ListedQuantity);
-	TakeContainerItem(ItemID, Quantity);
+	// 좌클릭 / Enter = 그 칸 수량 통째로 바로 꺼내기
+	TakeAndRefocus(ItemID, ListedQuantity);
 }
 
 void ULCOContainerWidget::HandleLanguageChanged(FName NewLanguage)
@@ -254,7 +582,9 @@ void ULCOContainerWidget::RefreshLocalizedTexts()
 
 	if (ContainerTitleText)
 	{
-		const FName ContainerNameKey = TEXT("CONTAINER_STORAGE_CABINET");
+		// 열린 액터가 고른 제목 키 (없으면 기본 "수납장")
+		const ALCOContainer* ContainerActor = Container.Get();
+		const FName ContainerNameKey = IsValid(ContainerActor) ? ContainerActor->GetContainerTitleKey() : FName(TEXT("CONTAINER_STORAGE_CABINET"));
 		const FText ContainerTitle = LocalizationSubsystem->GetUIText(ContainerNameKey);
 
 		if (!ContainerNameKey.IsNone() && !ContainerTitle.IsEmpty() && ContainerTitle.ToString() != ContainerNameKey.ToString())
@@ -271,6 +601,17 @@ void ULCOContainerWidget::RefreshLocalizedTexts()
 	if (EmptyText)
 	{
 		EmptyText->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_EMPTY")));
+	}
+
+	if (Txt_KeyHint_Take)
+	{
+		// UI.csv CONTAINER_TAKE (꺼내기)
+		Txt_KeyHint_Take->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_TAKE")));
+	}
+
+	if (Txt_KeyHint_Close)
+	{
+		Txt_KeyHint_Close->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")));
 	}
 }
 

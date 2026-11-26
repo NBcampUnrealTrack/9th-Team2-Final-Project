@@ -47,6 +47,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Inventory")
 	void FocusSlot();
 
+	// 키보드 이동(내비게이션)으로 이 칸에 올 때 포커스를 받을 위젯 (ItemButton, 없으면 칸 자체)
+	UWidget* GetFocusTarget();
+
 	// 이 칸(또는 안쪽 버튼)이 키보드 / 패드 포커스를 갖고 있는지
 	UFUNCTION(BlueprintPure, Category = "LCO|Inventory")
 	bool HasSlotFocus() const { return bFocused; }

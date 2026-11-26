@@ -45,6 +45,7 @@ CONTAINER_DRAWER,서랍,Drawer,引き出し,抽屉,抽屜,Cajón,Tiroir,Schublad
 CONTAINER_DESK_DRAWER,책상 서랍,Desk Drawer,机の引き出し,书桌抽屉,書桌抽屜,Cajón de escritorio,Tiroir de bureau,Schreibtischschublade,Gaveta da escrivaninha,Kirjoituspöydän laatikko
 CONTAINER_FRONT_DESK_DRAWER,프런트 서랍,Front Desk Drawer,フロントの引き出し,前台抽屉,櫃檯抽屜,Cajón de recepción,Tiroir de réception,Rezeptionsschublade,Gaveta da recepção,Vastaanottotiskin laatikko
 CONTAINER_SAFE,금고,Safe,金庫,保险箱,保險箱,Caja fuerte,Coffre-fort,Tresor,Cofre,Kassakaappi
+CONTAINER_TAKE,꺼내기,Take Out,取り出す,取出,取出,Sacar,Sortir,Herausnehmen,Retirar,Ota esiin
 INVENTORY_TITLE,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
 INVENTORY_EMPTY,소지품이 없다.,No items in inventory.,持ち物は何もない。,没有携带任何物品。,沒有攜帶任何物品。,No llevas ningún objeto.,Vous ne portez aucun objet.,Du hast keine Gegenstände dabei.,Você não possui nenhum item.,Sinulla ei ole esineitä.
 INVENTORY_USE,사용,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
@@ -194,3 +195,4 @@ PHOTO_ALL_DONE,다 찍었다. 1층 전화기로 보고하자.,That's all of them
 TRAVEL_BLOCKED_NOTHING_TO_DO,여기는 지금 볼 일이 없다.,I've got no business here right now.,ここには今用はない。,这里现在没什么事要办。,這裡現在沒什麼事要辦。,Ahora mismo no tengo nada que hacer aquí.,Je n'ai rien à faire ici pour l'instant.,Hier habe ich gerade nichts zu tun.,Não tenho nada para fazer aqui agora.,Minulla ei ole täällä nyt asiaa.
 KEYHINT_SELECT,선택,Select,選択,选择,選擇,Seleccionar,Sélectionner,Auswählen,Selecionar,Valitse
 KEYHINT_CLOSE,닫기,Close,閉じる,关闭,關閉,Cerrar,Fermer,Schließen,Fechar,Sulje
+KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä

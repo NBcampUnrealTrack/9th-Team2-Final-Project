@@ -146,12 +146,35 @@ void ALCOElevator::HandleInteraction_Implementation(ULCOInteractComponent* Sourc
 		return;
 	}
 
+	// 이미 가고 있는 층 버튼을 다시 누른 경우: 새 요청 없이 눌림 피드백(버튼 소리 + Glow)만
+	if (IsHeadingToFloor(FloorID))
+	{
+		OnFloorRequested(CurrentFloorIndex, TargetFloorIndex, Interactor);
+		return;
+	}
+
 	RequestFloor(FloorID, Interactor);
 }
 
 bool ALCOElevator::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
-	return State != ELCOElevatorState::Idle;
+	if (State == ELCOElevatorState::Idle)
+	{
+		return false;
+	}
+
+	// 동작 중에는 지금 향하고 있는 층 버튼만 연타 허용 (다른 층 버튼은 잠김)
+	const FName FloorID = SourceComponent ? SourceComponent->GetInputID() : NAME_None;
+	return !IsHeadingToFloor(FloorID);
+}
+
+bool ALCOElevator::IsHeadingToFloor(FName FloorID) const
+{
+	// 출발~도착 전까지만 true (도착 후 문이 열리는 중에는 false → 불이 다시 켜지지 않음)
+	return State != ELCOElevatorState::Idle
+		&& !FloorID.IsNone()
+		&& TargetFloorIndex != CurrentFloorIndex
+		&& FindFloorIndex(FloorID) == TargetFloorIndex;
 }
 
 FText ALCOElevator::GetInteractionPrompt_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const

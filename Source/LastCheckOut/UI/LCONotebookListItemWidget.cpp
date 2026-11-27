@@ -113,7 +113,7 @@ void ULCONotebookListItemWidget::SetThumbnail(UTexture2D* InTexture)
 
 	if (InTexture)
 	{
-		SetFittedTexture(Img_Thumb, InTexture);
+		SetFittedTexture(Img_Thumb, InTexture, 0.94f);
 		Img_Thumb->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	else

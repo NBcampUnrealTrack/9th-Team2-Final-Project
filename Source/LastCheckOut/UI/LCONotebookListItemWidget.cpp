@@ -7,6 +7,8 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Components/ScaleBox.h"
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
@@ -111,13 +113,33 @@ void ULCONotebookListItemWidget::SetThumbnail(UTexture2D* InTexture)
 
 	if (InTexture)
 	{
-		Img_Thumb->SetBrushFromTexture(InTexture);
+		SetFittedTexture(Img_Thumb, InTexture);
 		Img_Thumb->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	else
 	{
 		Img_Thumb->SetVisibility(ESlateVisibility::Hidden);
 	}
+}
+
+void ULCONotebookListItemWidget::SetFittedTexture(UImage* Image, UTexture2D* Texture, float IconScale)
+{
+	if (!Image || !Texture)
+	{
+		return;
+	}
+
+	// WBP에서 Image를 ScaleBox로 감싸 두었다 (SB_Thumb / SB_DetailImage / SB_DeductionSlot1·2)
+	UScaleBox* Box = Cast<UScaleBox>(Image->GetParent());
+
+	Image->SetBrushFromTexture(Texture, /*bMatchSize=*/true);
+
+	const bool bSquareIcon = FMath::Abs(Texture->GetSizeX() - Texture->GetSizeY()) <= 1;
+	if (Box)
+	{
+		Box->SetStretch(bSquareIcon ? EStretch::ScaleToFit : EStretch::ScaleToFill);
+	}
+	Image->SetRenderScale(FVector2D(bSquareIcon ? IconScale : 1.f));
 }
 
 void ULCONotebookListItemWidget::SetPlaceholderIcon(UTexture2D* InIcon)

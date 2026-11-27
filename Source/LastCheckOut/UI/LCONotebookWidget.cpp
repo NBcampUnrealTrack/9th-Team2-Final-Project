@@ -1319,7 +1319,7 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 	{
 		if (UTexture2D* EntryImage = ULCOPhotoSubsystem::ResolveEntryImage(this, Entry))
 		{
-			Img_DetailImage->SetBrushFromTexture(EntryImage);
+			ULCONotebookListItemWidget::SetFittedTexture(Img_DetailImage, EntryImage);
 			Img_DetailImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 			SetDetailPhotoVisible(true);
 		}
@@ -2558,7 +2558,7 @@ void ULCONotebookWidget::UpdateDeductionSlotVisual(int32 SlotIndex, const FLCONo
 
 	if (Photos[SlotIndex] && PhotoTexture)
 	{
-		Photos[SlotIndex]->SetBrushFromTexture(PhotoTexture);
+		ULCONotebookListItemWidget::SetFittedTexture(Photos[SlotIndex], PhotoTexture);
 	}
 	Show(Photos[SlotIndex], PhotoTexture != nullptr);
 

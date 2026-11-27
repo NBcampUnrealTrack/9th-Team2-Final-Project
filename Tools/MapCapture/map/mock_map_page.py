@@ -76,7 +76,7 @@ rot_paste(st, 8, ox + OV_W - 22 * S - st.width, oy + OV_H - 10 * S - st.height)
 if MARKER:
     (mx, my, yaw) = MARKER
     u = (mx + 9308) / 18616.0
-    v = (my + 10509) / 12119.0
+    v = (my + 10509) / 14210.0
     mk = Image.open('../../../Content/UI/NoteBook/Textures/Deco/T_NB_MapMarker.png').convert('RGBA').resize((18 * S, 18 * S), Image.LANCZOS)
     layer = Image.new('RGBA', mp.size, (0, 0, 0, 0))
     mkr = mk.rotate(-(yaw + 90), expand=True, resample=Image.BICUBIC)

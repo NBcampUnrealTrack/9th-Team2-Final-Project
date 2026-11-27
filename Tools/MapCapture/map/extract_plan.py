@@ -56,8 +56,17 @@ bld = np.isin(lab3, np.nonzero(s3 >= 20000)[0] + 1)
 bld = ndi.binary_fill_holes(bld)
 yy = Y_LEFT + np.arange(W) * S
 xx = X_TOP - np.arange(H) * S
-out = (yy[None, :] > Y_CLIP) & ((np.abs(xx)[:, None] > ENTRANCE[0]) | (yy[None, :] > ENTRANCE[1] + 30))
-bld[out] = False
+# v2 (2026-11-27): 정문 쪽(Y > 140)도 건물은 남기고 정문 앞 광장만 뺌
+#  - 가로 통로: Main_Corridor02_Floor/Wall (전체 폭, Y <= 691)
+#  - 양쪽 날개: Main_Hotel_4L (|X| 6615~8333, Y <= 3405)
+#  - 가운데 현관 + 계단실: |X| <= 3489, Y <= 1354 (Main_Entrance_Wall, EX_Main_Stairs)
+#  - 지하 연회장: |X| <= 2100, Y <= 2677 (B1만)
+M = 60.0
+ax = np.abs(xx)[:, None]; yv = yy[None, :]
+keep = (yv <= Y_CLIP) | (yv <= 691 + M)     | ((ax >= 6615 - M) & (ax <= 8333 + M) & (yv <= 3405 + M))     | ((ax <= 3489 + M) & (yv <= 1354 + M))
+if FLOOR == 'B1':
+    keep = keep | ((ax <= 2100 + M) & (yv <= 2677 + M))
+bld[~keep] = False
 ink = (wall | edge) & ndi.binary_dilation(bld, iterations=6)
 
 # 벽 끊김 메우기
@@ -89,8 +98,23 @@ for i, sl in enumerate(ndi.find_objects(lab4)):
     if not (ink[y0_:y1_, x0_:x1_] & ~comp[y0_:y1_, x0_:x1_]).any():
         ink[comp] = False
 
+# v2: 가로 통로(Main_Corridor02, |X| 3100~9000, Y 129~576) 위·아래 경계
+#  촬영 높이에서 벽이 아니라 바닥 사이 틈(깊이 200 이상 가는 선)으로만 보여, 중정 아래처럼 양옆이 바닥이면 선이 빠짐
+#  → 띠 안의 가로로 긴 틈을 경계선으로 그림 (날개·건물로 이어지는 곳은 틈이 없어 자연히 열림)
+if FLOOR in ('1F', '2F'):
+    ax_ = np.abs(xx)[:, None]
+    band = (ax_ >= 3050) & (ax_ <= 8990) & (((yy[None, :] >= 60) & (yy[None, :] <= 150)) | ((yy[None, :] >= 560) & (yy[None, :] <= 650)))
+    slit = (d >= 200) & band   # 위 경계(Y 약 100)·아래 경계(Y 약 600) 줄만 따로 봄
+    slit = ndi.binary_closing(slit, structure=np.ones((px(220), 1)))     # X 방향 끊김(열주 기둥, 약 1.8m) 메움
+    lab6, n6 = ndi.label(slit, structure=np.ones((3, 3)))
+    for i, sl in enumerate(ndi.find_objects(lab6)):
+        if sl is None:
+            continue
+        if (sl[0].stop - sl[0].start) * S >= 400 and (sl[1].stop - sl[1].start) * S <= 100:   # X로 4m 이상 (Y는 줄 높이 0.9m 안)
+            ink |= ndi.binary_dilation(lab6 == i + 1, iterations=2)
+
 # 현관 벽 (1층: 정문 쪽 윤곽을 닫음. 정문 개구부 |X| < 580 은 남김)
-if FLOOR == '1F':
+if FLOOR == '1F':   # v2: 현관 벽은 촬영에 안 잡혀 계속 그림
     t = px(30)
     ex, ey = ENTRANCE
     r0, r1 = row_of(ex), row_of(-ex)

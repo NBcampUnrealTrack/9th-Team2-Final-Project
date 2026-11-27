@@ -83,6 +83,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetThumbnail(UTexture2D* InTexture);
 
+	// 비율을 유지한 채 이미지를 프레임에 넣는다 (늘어나 보이지 않게)
+	// - 정사각 아이콘(증거·아이템 이미지): 프레임 안에 맞춰 가운데 정렬, IconScale만큼 여백
+	// - 직사각 사진(촬영 사진): 프레임을 꽉 채우고 넘치는 부분은 잘라냄
+	// Image의 부모가 ScaleBox여야 비율 처리가 된다 (아니면 그냥 텍스처만 넣음)
+	static void SetFittedTexture(UImage* Image, UTexture2D* Texture, float IconScale = 0.84f);
+
 	// 사진이 없을 때 대신 보여줄 아이콘 (Img_ThumbIcon. nullptr이면 숨김, 사진이 있으면 항상 숨김)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetPlaceholderIcon(UTexture2D* InIcon);

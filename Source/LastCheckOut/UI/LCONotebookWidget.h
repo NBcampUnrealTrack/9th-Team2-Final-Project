@@ -159,6 +159,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
 	FString MapAreaNameKeyPrefix = TEXT("NOTEBOOK_MAP_AREA_");
 
+	// 지도 도면 제목 키 접두사 (UI.csv의 "<접두사><구역 이름>", {0} = 층 이름. 예: "HOTEL HOSTIA — {0} PLAN")
+	// 구역별 키가 없으면 MapPlanTitleDefaultFormat 사용
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
+	FString MapPlanTitleKeyPrefix = TEXT("NOTEBOOK_MAP_PLAN_TITLE_");
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
+	FText MapPlanTitleDefaultFormat = FText::FromString(TEXT("HOTEL HOSTIA — {0} PLAN"));
+
 	// 탭별 페이지 제목 (Txt_PageTitle에 표시, 비우면 표시 안 함)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	TMap<ELCONotebookTab, FText> TabTitles;
@@ -501,6 +509,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_MapAreaName;
 	
+	// 청사진 위 도면 제목 "HOTEL HOSTIA — 1F PLAN" (층 탭에 따라 바뀜, 층 없는 구역은 숨김)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_MapPlanTitle;
+
 	// 층 버튼 목록 (VerticalBox 권장)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> Panel_MapFloorList;
@@ -864,6 +876,8 @@ private:
 	float BookOpenAlpha = 1.f;
 
 	FText GetMapAreaDisplayName(const FText& AreaName) const;
+	// 도면 제목 갱신 (Floor가 nullptr이면 숨김)
+	void UpdateMapPlanTitle(const FLCONotebookMapArea& Area, const FLCONotebookMapFloor* Floor);
 	FText GetTabLabelText(ELCONotebookTab Tab) const;
 
 	bool HasBookAnim() const;

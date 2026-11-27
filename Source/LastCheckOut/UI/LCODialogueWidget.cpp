@@ -180,10 +180,12 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 		return;
 	}
 
-	// 대사가 다 출력된 뒤에만: 타이핑 중 / 자동 진행 / 선택지 / 전화 연출 중에는 숨김
+	// 대사가 나오는 동안에도 자리를 지키되 흐리게, 다 나오면 온전히 켜짐
+	// 자동 진행 / 선택지 / 전화 연출 중에는 숨김
 	const bool bChoicesShown = Border_Choices && Border_Choices->GetVisibility() != ESlateVisibility::Collapsed
 		&& Border_Choices->GetVisibility() != ESlateVisibility::Hidden;
-	const bool bShouldShow = !ActiveNodeID.IsNone() && !bIsTypewriting && !bAutoAdvanceActive && !bChoicesShown && !IsPhoneProgressBlocked();
+	const bool bShouldShow = !ActiveNodeID.IsNone() && !bAutoAdvanceActive && !bChoicesShown && !IsPhoneProgressBlocked();
+	const bool bReady = bShouldShow && !bIsTypewriting;
 
 	if (bShouldShow != bContinueHintShown)
 	{
@@ -219,12 +221,21 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 		return;
 	}
 
-	// 은은한 깜빡임 + 살짝 위아래
+	constexpr float TypingOpacity = 0.3f;	// 대사 출력 중 흐린 정도
+	constexpr float ReadyFadeSeconds = 0.2f;	// 다 나왔을 때 밝아지는 시간
+	if (!bReady)
+	{
+		ContinueHintElapsed = 0.f;
+		Text_ContinueHint->SetRenderOpacity(TypingOpacity);
+		Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
+		return;
+	}
+
+	// 다 나옴: 0.2초 동안 밝아진 뒤 깜빡임 없이 켜진 채 유지
 	ContinueHintElapsed += DeltaSeconds;
-	const float Wave = FMath::Sin(ContinueHintElapsed * ContinueHintPulseSpeed * UE_TWO_PI);
-	const float Pulse = ContinueHintPulseSpeed > 0.f ? FMath::Lerp(ContinueHintMinOpacity, 1.f, 0.5f + 0.5f * Wave) : 1.f;
-	Text_ContinueHint->SetRenderOpacity(Pulse);
-	Text_ContinueHint->SetRenderTranslation(FVector2D(0.f, ContinueHintPulseSpeed > 0.f ? -ContinueHintBobAmplitude * Wave : 0.f));
+	const float FadeIn = FMath::Clamp(ContinueHintElapsed / ReadyFadeSeconds, 0.f, 1.f);
+	Text_ContinueHint->SetRenderOpacity(FMath::Lerp(TypingOpacity, 1.f, FadeIn));
+	Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
 }
 
 void ULCODialogueWidget::NativeDestruct()
@@ -315,7 +326,7 @@ void ULCODialogueWidget::HandlePhoneNodeEntered(FName DialogueID, FName NodeID)
 		CloseDialogue();
 		return;
 	}
-	PhoneOverlay->Configure(FText::GetEmpty(), nullptr, false);
+	PhoneOverlay->ConfigureFade();
 	PhoneOverlay->SetFadeOpacity(0.f);
 	PhoneOverlay->AddToViewport(ViewportZOrder - 1);
 }
@@ -343,13 +354,9 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 		CloseDialogue();
 		return;
 	}
-	const FText Title = Tutorial == FName(TEXT("Camera"))
-		? NSLOCTEXT("LCOPhoneTutorial", "Camera", "카메라")
-		: Tutorial == FName(TEXT("Sense"))
-		? NSLOCTEXT("LCOPhoneTutorial", "Sense", "감각 능력")
-		: NSLOCTEXT("LCOPhoneTutorial", "Notebook", "수첩 및 추리");
-	const TObjectPtr<UTexture2D>* Texture = PhoneTutorialImages.Find(Tutorial);
-	PhoneOverlay->Configure(Title, Texture ? Texture->Get() : nullptr, true, TutorialHoldSeconds);
+	// 픽토그램 튜토리얼 카드 (제목 / 그림 / 문구는 오버레이가 UI.csv에서 가져옴)
+	PhoneOverlay->ConfigureTutorial(Tutorial);
+	PhoneOverlay->SetHoldProgress(0.f);
 	PhoneOverlay->AddToViewport(ViewportZOrder + 1);
 	bTutorialOpen = true;
 	bTutorialNeedsFreshPress = bPhoneFDown;
@@ -374,6 +381,7 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 		bTutorialHolding = false;
 		bTutorialNeedsFreshPress = false;
 		TutorialHeldSeconds = 0.f;
+		if (PhoneOverlay && bTutorialOpen) PhoneOverlay->SetHoldProgress(0.f);
 		if (bTutorialAwaitRelease)
 		{
 			ReleaseTutorialInput();
@@ -442,10 +450,12 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		{
 			bTutorialHolding = false;
 			TutorialHeldSeconds = 0.f;
+			if (PhoneOverlay) PhoneOverlay->SetHoldProgress(0.f);
 		}
 		else
 		{
 			TutorialHeldSeconds += InDeltaTime;
+			if (PhoneOverlay) PhoneOverlay->SetHoldProgress(TutorialHeldSeconds / FMath::Max(0.01f, TutorialHoldSeconds));
 			if (TutorialHeldSeconds >= FMath::Max(0.01f, TutorialHoldSeconds))
 			{
 				if (PhoneOverlay) PhoneOverlay->RemoveFromParent();

@@ -140,10 +140,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue", meta = (ClampMin = "0.01"))
 	float FastForwardInterval = 0.05f;
 
-	// Optional future artwork: Camera, Sense, Notebook. Missing images use a text card.
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Phone")
-	TMap<FName, TObjectPtr<UTexture2D>> PhoneTutorialImages;
-
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;

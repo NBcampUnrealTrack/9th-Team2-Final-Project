@@ -1319,7 +1319,7 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 	{
 		if (UTexture2D* EntryImage = ULCOPhotoSubsystem::ResolveEntryImage(this, Entry))
 		{
-			Img_DetailImage->SetBrushFromTexture(EntryImage);
+			ULCONotebookListItemWidget::SetFittedTexture(Img_DetailImage, EntryImage, 0.96f);
 			Img_DetailImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 			SetDetailPhotoVisible(true);
 		}
@@ -1560,6 +1560,7 @@ void ULCONotebookWidget::SelectMapArea(int32 ItemIndex, int32 PreferredFloorInde
 		{
 			Txt_MapAreaName->SetText(GetMapAreaDisplayName(Area.AreaName));
 		}
+		UpdateMapPlanTitle(Area, nullptr);
 
 		UpdatePlayerMapMarker();
 		return;
@@ -1656,8 +1657,34 @@ void ULCONotebookWidget::SelectMapFloor(int32 FloorIndex)
 	{
 		Txt_MapAreaName->SetText(FText::Format(FText::FromString(TEXT("{0} {1}")), GetMapAreaDisplayName(Area->AreaName), Floor.FloorName));
 	}
+	UpdateMapPlanTitle(*Area, &Floor);
 
 	UpdatePlayerMapMarker();
+}
+
+void ULCONotebookWidget::UpdateMapPlanTitle(const FLCONotebookMapArea& Area, const FLCONotebookMapFloor* Floor)
+{
+	if (!Txt_MapPlanTitle)
+	{
+		return;
+	}
+
+	// 층이 없는 구역은 도면 제목 없음
+	if (!Floor)
+	{
+		Txt_MapPlanTitle->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	// 구역별 형식 (UI.csv "NOTEBOOK_MAP_PLAN_TITLE_<구역 이름>"), 없으면 기본 형식
+	FText Format = MapPlanTitleDefaultFormat;
+	if (!MapPlanTitleKeyPrefix.IsEmpty() && !Area.AreaName.IsEmpty())
+	{
+		Format = GetUITextOrDefault(FName(*(MapPlanTitleKeyPrefix + Area.AreaName.ToString())), MapPlanTitleDefaultFormat);
+	}
+
+	Txt_MapPlanTitle->SetText(FText::Format(Format, Floor->FloorName));
+	Txt_MapPlanTitle->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void ULCONotebookWidget::ShowMapImage(UTexture2D* Texture)
@@ -2558,7 +2585,7 @@ void ULCONotebookWidget::UpdateDeductionSlotVisual(int32 SlotIndex, const FLCONo
 
 	if (Photos[SlotIndex] && PhotoTexture)
 	{
-		Photos[SlotIndex]->SetBrushFromTexture(PhotoTexture);
+		ULCONotebookListItemWidget::SetFittedTexture(Photos[SlotIndex], PhotoTexture, 0.94f);
 	}
 	Show(Photos[SlotIndex], PhotoTexture != nullptr);
 

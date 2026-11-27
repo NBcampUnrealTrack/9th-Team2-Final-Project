@@ -117,7 +117,7 @@ NOTEBOOK_GROUP_Office,사무실,Office,事務室,办公室,辦公室,Oficina,Bur
 NOTEBOOK_GROUP_RecordRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
 NOTEBOOK_GROUP_MaintenanceRoom,관리실,Maintenance Room,管理室,管理室,管理室,Sala de mantenimiento,Local technique,Hausmeisterraum,Sala de manutenção,Huoltohuone
 NOTEBOOK_GROUP_Room205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
-"NOTEBOOK_GROUP_Annex, Room 407",별관 407호,"Annex, Room 407",別館407号室,别馆407号房,別館407號房,"Anexo, habitación 407","Annexe, chambre 407","Nebengebäude, Zimmer 407","Anexo, quarto 407","Sivurakennus, huone 407"
+"NOTEBOOK_GROUP_Annex, Room 407",별관 405호,"Annex, Room 405",別館405号室,别馆405号房,別館405號房,"Anexo, habitación 405","Annexe, chambre 405","Nebengebäude, Zimmer 405","Anexo, quarto 405","Sivurakennus, huone 405"
 NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
 "NOTEBOOK_GROUP_Annex, 4th Floor Hallway",별관 4층 복도,"Annex, 4th Floor Hallway",別館4階廊下,别馆4楼走廊,別館4樓走廊,"Anexo, pasillo de la tercera planta","Annexe, couloir du 3e étage","Nebengebäude, Flur im 3. Stock","Anexo, corredor do 3º andar","Sivurakennus, 4. kerroksen käytävä"
 NOTEBOOK_GROUP_Annex Janitor's Closet,별관 청소 창고,Annex Cleaning Storeroom,別館清掃倉庫,别馆清洁仓库,別館清潔倉庫,Almacén de limpieza del anexo,Réserve de ménage de l'annexe,Putzkammer im Nebengebäude,Depósito de limpeza do anexo,Sivurakennuksen siivousvarasto
@@ -203,4 +203,35 @@ NOTEBOOK_MAP_CURRENT_LOCATION,현재 위치: {0} {1},Current location: {0} {1},�
 NOTEBOOK_MAP_LOCATION_UNKNOWN,현재 위치: 확인 불가,Current location: Unknown,現在地：不明,当前位置：无法确认,目前位置：無法確認,Ubicación actual: desconocida,Position actuelle : inconnue,Aktueller Standort: unbekannt,Localização atual: desconhecida,Nykyinen sijainti: tuntematon
 NOTEBOOK_MAP_AREA_본관,본관,Main Building,本館,主楼,主樓,Edificio principal,Bâtiment principal,Hauptgebäude,Prédio principal,Päärakennus
 NOTEBOOK_MAP_AREA_별관,별관,Annex,別館,别馆,別館,Anexo,Annexe,Nebengebäude,Anexo,Sivurakennus
+NOTEBOOK_MAP_PLAN_TITLE_본관,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN
+NOTEBOOK_MAP_PLAN_TITLE_별관,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN
 KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä
+PHONE_TUT_CALLING,선배와 통화 중,On the phone with my senior,先輩と通話中,正在与前辈通话,正在與前輩通話,Al teléfono con mi veterano,En ligne avec mon collègue,Im Gespräch mit meinem Kollegen,Ao telefone com meu veterano,Puhelu kollegan kanssa
+PHONE_TUT_HOLD_CLOSE,길게 눌러 닫기,Hold to close,長押しで閉じる,长按关闭,長按關閉,Mantén pulsado para cerrar,Maintenir pour fermer,Gedrückt halten zum Schließen,Segure para fechar,Pidä pohjassa sulkeaksesi
+PHONE_TUT_KEY_LMB,좌클릭,LMB,左クリック,左键,左鍵,Clic izq.,Clic gauche,Linksklick,Clique esq.,Vasen klikkaus
+PHONE_TUT_KEY_RMB,우클릭,RMB,右クリック,右键,右鍵,Clic der.,Clic droit,Rechtsklick,Clique dir.,Oikea klikkaus
+PHONE_TUT_TAB_FORMAT,{0} 탭,{0} tab,{0}タブ,{0}页,{0}頁,Pestaña {0},Onglet {0},Reiter {0},Aba {0},{0}-välilehti
+PHONE_TUT_CAMERA_TITLE,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
+PHONE_TUT_HOLD,꾹,Hold,長押し,按住,按住,Mantén,Maintenir,Halten,Segure,Pidä
+PHONE_TUT_CAMERA_1_CAP,휠에서 카메라 선택,Pick the camera on the wheel,ホイールでカメラを選択,在轮盘中选择相机,在輪盤中選擇相機,Elige la cámara en la rueda,Choisissez l'appareil sur la roue,Kamera im Rad wählen,Escolha a câmera na roda,Valitse kamera kiekosta
+PHONE_TUT_CAMERA_1_SUB,방향을 고르고 떼면 장착,Point the mouse and release to equip,マウスで選んで離すと装備,用鼠标选择，松开即装备,用滑鼠選擇，放開即裝備,Apunta con el ratón y suelta para equipar,Visez à la souris et relâchez pour équiper,Mit der Maus zeigen und loslassen,Aponte com o mouse e solte para equipar,Osoita hiirellä ja päästä irti
+PHONE_TUT_CAMERA_2_KEY,단서에 조준,Aim at a clue,手がかりに向ける,对准线索,對準線索,Apunta a una pista,Visez un indice,Auf einen Hinweis zielen,Mire numa pista,Tähtää vihjeeseen
+PHONE_TUT_CAMERA_2_CAP,초점선이 맞물리면 촬영 가능,Shoot when the focus lines meet,ピント線が揃えば撮影できる,对焦线重合即可拍摄,對焦線重合即可拍攝,Dispara cuando el enfoque coincida,Déclenchez quand la mise au point s'aligne,Auslösen sobald der Fokus stimmt,Fotografe quando o foco se alinhar,Kuvaa kun tarkennus osuu kohdalleen
+PHONE_TUT_CAMERA_2_SUB,찍을 곳이면 프레임이 밝아진다,The frame brightens on something worth a photo,撮れる場所ならフレームが明るくなる,可拍摄时取景框会变亮,可拍攝時取景框會變亮,El marco se ilumina si vale la pena,Le cadre s'éclaire si ça vaut une photo,Der Rahmen leuchtet bei lohnenden Motiven,A moldura acende quando vale a foto,Kehys kirkastuu kun kohde kannattaa kuvata
+PHONE_TUT_CAMERA_3_CAP,촬영하면 수첩 사진에 기록,Photos are saved in your notebook,撮影すると手帳の写真に記録,拍下的照片会记入笔记本,拍下的照片會記入筆記本,Las fotos se guardan en el cuaderno,Les photos vont dans le carnet,Fotos landen im Notizbuch,As fotos vão para o caderno,Kuvat tallentuvat muistikirjaan
+PHONE_TUT_CAMERA_3_SUB,찍은 뒤엔 잠시 필름 감는 중,Then the film winds for a moment,撮影後はしばらくフィルムを巻く,拍摄后需要卷片片刻,拍攝後需要捲片片刻,Luego la película se rebobina un momento,Puis le film s'enroule un instant,Danach wird kurz der Film gespult,Depois o filme rebobina por um instante,Sen jälkeen filmi kelautuu hetken
+PHONE_TUT_SENSE_TITLE,감각 능력,Sense,感覚能力,感知能力,感知能力,Sentido,Sens,Sinn,Sentido,Aisti
+PHONE_TUT_SENSE_1_KEY,1초 홀드,Hold 1 sec,1秒長押し,按住1秒,按住1秒,Mantén 1 s,Maintenir 1 s,1 Sek. halten,Segure 1 s,Pidä 1 s
+PHONE_TUT_SENSE_1_CAP,숨을 고르고 집중,Steady your breath and focus,息を整えて集中,调整呼吸，集中精神,調整呼吸，集中精神,Respira y concéntrate,Reprenez votre souffle et concentrez-vous,Durchatmen und konzentrieren,Respire e concentre-se,Tasaa hengitys ja keskity
+PHONE_TUT_SENSE_1_SUB,체력이 가득할 때만 쓸 수 있다,Only works with full stamina,スタミナが満タンの時だけ使える,体力全满时才能使用,體力全滿時才能使用,Solo con la resistencia al máximo,Seulement avec l'endurance au maximum,Nur mit voller Ausdauer,Só com a energia cheia,Vain täydellä kestävyydellä
+PHONE_TUT_SENSE_2_KEY,감각 발동,Sense activates,感覚発動,感知发动,感知發動,Se activa el sentido,Le sens s'active,Sinn aktiviert,O sentido é ativado,Aisti aktivoituu
+PHONE_TUT_SENSE_2_CAP,근처에 단서가 있으면 직감이 알려줌,Your instinct tells you when a clue is near,近くに手がかりがあれば直感が教えてくれる,附近有线索时直觉会提醒你,附近有線索時直覺會提醒你,Tu instinto te avisa si hay una pista cerca,Votre instinct signale un indice proche,Dein Instinkt meldet Hinweise in der Nähe,Seu instinto avisa se há uma pista perto,Vaisto kertoo kun vihje on lähellä
+PHONE_TUT_SENSE_3_KEY,최대 3회,Up to 3 uses,最大3回,最多3次,最多3次,Hasta 3 usos,3 utilisations max,Bis zu 3-mal,Até 3 usos,Enintään 3 kertaa
+PHONE_TUT_SENSE_3_CAP,쓸 때마다 체력을 모두 소모,Each use drains all your stamina,使うたびにスタミナを使い切る,每次使用都会耗尽体力,每次使用都會耗盡體力,Cada uso agota toda la resistencia,Chaque utilisation vide l'endurance,Jede Nutzung verbraucht alle Ausdauer,Cada uso gasta toda a energia,Jokainen käyttö vie kaiken kestävyyden
+PHONE_TUT_SENSE_3_SUB,"필요할 때만, 아껴서 쓰기",Save it for when it counts,必要な時だけ、大切に,只在需要时节省使用,只在需要時節省使用,Guárdalo para cuando importe,Gardez-le pour les moments clés,Spar es dir für wichtige Momente auf,Guarde para quando importar,Säästä tärkeisiin hetkiin
+PHONE_TUT_NOTEBOOK_TITLE,수첩 및 추리,Notebook & Deduction,手帳と推理,笔记本与推理,筆記本與推理,Cuaderno y deducción,Carnet et déduction,Notizbuch & Schlussfolgerung,Caderno e dedução,Muistikirja ja päättely
+PHONE_TUT_NOTEBOOK_1_CAP,언제든 수첩 열기,Open your notebook anytime,いつでも手帳を開ける,随时打开笔记本,隨時打開筆記本,Abre el cuaderno cuando quieras,Ouvrez le carnet à tout moment,Notizbuch jederzeit öffnen,Abra o caderno quando quiser,Avaa muistikirja milloin vain
+PHONE_TUT_NOTEBOOK_1_SUB,목표도 여기서 확인,Your objectives are here too,目標もここで確認,也可以在这里查看目标,也可以在這裡查看目標,Aquí también están tus objetivos,Vos objectifs y sont aussi,Auch die Ziele stehen hier,Seus objetivos também estão aqui,Tavoitteet löytyvät myös täältä
+PHONE_TUT_NOTEBOOK_2_CAP,얻은 정보는 자동으로 기록,Everything you find is noted down,得た情報は自動で記録,获得的信息会自动记录,獲得的資訊會自動記錄,Todo lo que encuentres se anota,Tout ce que vous trouvez est noté,Alles Gefundene wird notiert,Tudo o que encontrar é anotado,Kaikki löydetty kirjataan ylös
+PHONE_TUT_NOTEBOOK_2_SUB,탭을 넘기며 다시 살펴보기,Flip through the tabs to review,タブをめくって見返す,翻看各个分页重新查看,翻看各個分頁重新查看,Revisa las pestañas cuando quieras,Feuilletez les onglets pour revoir,In den Reitern nachlesen,Folheie as abas para rever,Selaa välilehtiä uudelleen
+PHONE_TUT_NOTEBOOK_3_CAP,두 단서를 실로 이어 추리,Link two clues to make a deduction,二つの手がかりを糸で結んで推理,用线连起两条线索进行推理,用線連起兩條線索進行推理,Une dos pistas para deducir,Reliez deux indices pour déduire,Verbinde zwei Hinweise zu einem Schluss,Ligue duas pistas para deduzir,Yhdistä kaksi vihjettä päätelläksesi

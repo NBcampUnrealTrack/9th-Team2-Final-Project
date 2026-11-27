@@ -203,6 +203,8 @@ NOTEBOOK_MAP_CURRENT_LOCATION,현재 위치: {0} {1},Current location: {0} {1},�
 NOTEBOOK_MAP_LOCATION_UNKNOWN,현재 위치: 확인 불가,Current location: Unknown,現在地：不明,当前位置：无法确认,目前位置：無法確認,Ubicación actual: desconocida,Position actuelle : inconnue,Aktueller Standort: unbekannt,Localização atual: desconhecida,Nykyinen sijainti: tuntematon
 NOTEBOOK_MAP_AREA_본관,본관,Main Building,本館,主楼,主樓,Edificio principal,Bâtiment principal,Hauptgebäude,Prédio principal,Päärakennus
 NOTEBOOK_MAP_AREA_별관,별관,Annex,別館,别馆,別館,Anexo,Annexe,Nebengebäude,Anexo,Sivurakennus
+NOTEBOOK_MAP_PLAN_TITLE_본관,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN
+NOTEBOOK_MAP_PLAN_TITLE_별관,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN
 KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä
 PHONE_TUT_CALLING,선배와 통화 중,On the phone with my senior,先輩と通話中,正在与前辈通话,正在與前輩通話,Al teléfono con mi veterano,En ligne avec mon collègue,Im Gespräch mit meinem Kollegen,Ao telefone com meu veterano,Puhelu kollegan kanssa
 PHONE_TUT_HOLD_CLOSE,길게 눌러 닫기,Hold to close,長押しで閉じる,长按关闭,長按關閉,Mantén pulsado para cerrar,Maintenir pour fermer,Gedrückt halten zum Schließen,Segure para fechar,Pidä pohjassa sulkeaksesi

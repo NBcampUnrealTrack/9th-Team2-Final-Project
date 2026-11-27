@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Fonts/CompositeFont.h"
 #include "LCOLocalizationSubsystem.generated.h"
+
+class UFont;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOLanguageChanged, FName, NewLanguage);
 
@@ -28,6 +31,7 @@ class LASTCHECKOUT_API ULCOLocalizationSubsystem : public UGameInstanceSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetUIText(FName Key) const;
@@ -91,6 +95,14 @@ private:
 	FText GetLocalizedText(const TMap<FName, FLCOLocalizedTextRow>& Rows, FName Key, bool bFallbackToKey) const;
 	bool IsSupportedLanguage(FName LanguageCode) const;
 	bool LoadUtf8FileToString(const FString& FullPath, FString& OutContent) const;
+
+	// 한국어 / 영어 외 언어는 프로젝트 글꼴(나눔 계열)에 글자가 없어 깨지므로 엔진 기본 글꼴로 바꿔 씀
+	// 글꼴 에셋의 글꼴 구성만 메모리에서 바꾸고, 종료 / 한국어·영어로 돌아오면 원래대로 되돌림
+	void ApplyFontForLanguage();
+	void RestoreProjectFonts();
+
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UFont>, FCompositeFont> OriginalProjectFonts;
 
 	UPROPERTY()
 	FName CurrentLanguage = TEXT("ko");

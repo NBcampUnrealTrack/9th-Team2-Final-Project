@@ -365,6 +365,12 @@ protected:
 	void PlayDoorOpenMontage();
 	// 아이템을 주웠을 때 줍는 동작 재생 (앉아 있으면 앉아서 줍는 동작)
 	void PlayPickupMontage();
+	// 줍기 몽타주(서서 / 앉아서)가 재생 중인지 (빠지기 시작했으면 false)
+	bool IsPlayingPickupMontage() const;
+	// 웅크렸을 때 발이 벽에 박히지 않게 몸 메시를 밀어냄
+	void UpdateMeshWallPush(float DeltaSeconds);
+	// 줍는 동안 눌러 둔 웅크리기 / 일어서기를 줍기가 끝나면 적용
+	void UpdatePendingCrouch();
 	// 수납장 UI에서 아이템을 꺼냈을 때 줍는 동작 재생
 	UFUNCTION()
 	void HandleContainerItemTaken(ALCOContainer* Container, AActor* Interactor, FName ItemID, int32 Quantity);
@@ -610,6 +616,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (ClampMin = "0.1"))
 	float FirstPersonCameraHoldInterpSpeed = 8.f;
 
+	// 1인칭으로 든 카메라를 화면 좌우 가운데로 맞추는 정도 (0: 안 맞춤, 1: 정확히 가운데). 위아래 / 앞뒤는 위 Offset 값 그대로
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Held", meta = (ClampMin = "0", ClampMax = "1"))
+	float FirstPersonCameraHoldCenterAlpha = 1.f;
+
 	// 뷰파인더 화면에 들어가 있는 동안 캐릭터 그림자 끄기 (몸 / 얼굴 / 옷 / 머리카락 / 손 카메라 / 손전등 모델)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow")
 	bool bHideShadowInViewfinder = true;
@@ -731,8 +741,9 @@ protected:
 	float CameraRaiseTime = 0.35f;
 
 	// 카메라를 다 든 뒤, 시점이 손에 든 카메라 쪽으로 다가가면서 뷰파인더로 들어가는 연출 사용
+	// (끄면 드는 동작이 끝나자마자 짧은 암전과 함께 바로 뷰파인더 화면 + 카메라 UI)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
-	bool bZoomIntoHeldCamera = true;
+	bool bZoomIntoHeldCamera = false;
 
 	// 손에 든 카메라 쪽으로 다가가는 시간 (뷰파인더에 들어갈 때)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.01"))
@@ -792,6 +803,10 @@ protected:
 	// 1인칭 눈 위치를 몸 앞쪽으로 당기는 거리 (목 / 머리 안쪽 단면이 보이지 않게)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
 	float FirstPersonCameraForwardOffset = 10.f;
+
+	// 1인칭 눈이 벽 안으로 들어가지 않게 막는 구 크기 (cm). 웅크려 몸을 숙일 때 머리가 캡슐 밖으로 나가 벽을 뚫고 보이는 것 방지 (0이면 끔)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float FirstPersonCameraWallProbeRadius = 12.f;
 	
 	// 1인칭 카메라 높이를 애니메이션 머리 뼈 높이에 맞출지 (앉기 등 자세가 바뀌어도 눈 위치 유지)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
@@ -853,6 +868,17 @@ protected:
 	// 흔들림이 켜지고 꺼지는 / 상태별로 바뀌는 속도
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob", meta = (ClampMin = "0"))
 	float BobBlendSpeed = 8.f;
+
+	// 달릴 때만 추가되는 카메라 기울어짐 (도). 걸음마다 좌우로 기울고(Roll) 위아래로 끄덕임(Pitch) → 걷기와 확실히 구분
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob", meta = (ClampMin = "0"))
+	float SprintBobRollAngle = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob", meta = (ClampMin = "0"))
+	float SprintBobPitchAngle = 0.6f;
+
+	// 달릴 때 위아래 / 좌우 흔들림 크기를 걷기 크기의 최소 몇 배로 (BP의 달리기 크기가 이보다 작아도 이만큼은 흔들림)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|HeadBob", meta = (ClampMin = "1"))
+	float SprintBobMinWalkRatio = 1.8f;
 	
 	// 손전등 (스프링암 시작점 = 눈 높이에 부착, 바라보는 방향으로 회전)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Flashlight")
@@ -943,7 +969,31 @@ protected:
 	// false: 누르고 있는 동안만 웅크림
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
 	bool bToggleCrouch = true;
-	
+
+	// 웅크리기 / 일어서기를 다시 누를 수 있기까지 시간 (초). C 연타로 앉았다 일어났다 촐싹거리는 것 방지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchToggleCooldown = 0.35f;
+
+	// 웅크렸을 때 발 / 무릎이 캡슐 밖으로 나가 벽에 박히면 몸 메시를 벽 반대쪽으로 살짝 밀어냄 (보이는 것만, 충돌 캡슐은 그대로)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
+	bool bPushMeshFromWallsWhileCrouched = true;
+
+	// 벽에 박히는지 검사할 뼈
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
+	TArray<FName> WallPushBones = { TEXT("foot_l"), TEXT("foot_r"), TEXT("ball_l"), TEXT("ball_r"), TEXT("calf_l"), TEXT("calf_r") };
+
+	// 뼈와 벽 사이에 남길 여유 (cm, 발 / 신발 두께)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float WallPushBoneMargin = 8.f;
+
+	// 최대로 밀어내는 거리 (cm)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float WallPushMaxDistance = 30.f;
+
+	// 밀어내고 돌아오는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0.1"))
+	float WallPushInterpSpeed = 12.f;
+
 	// 감각 설정(최대 횟수 / 홀드 시간 / 사운드 / 독백)은 SenseComponent의 Details에서
 
 private:
@@ -961,6 +1011,17 @@ private:
 	float HeadBobAlpha = 0.f;
 	float CurrentBobFrequency = 0.f;
 	float CurrentBobAmplitude = 0.f;
+	// 달리기 전용 기울어짐 진행도 0 ~ 1
+	float SprintBobAlpha = 0.f;
+	// 마지막으로 웅크리기 / 일어서기를 누른 시간 (연타 방지)
+	float LastCrouchToggleTime = -100.f;
+	// 줍는 동안 누른 웅크리기 입력 (줍기가 끝나면 적용). bPendingCrouchState: true 웅크리기 / false 일어서기
+	bool bHasPendingCrouch = false;
+	bool bPendingCrouchState = false;
+	// 벽 때문에 몸 메시를 밀어낸 양 (캐릭터 기준 좌표, 앞뒤 / 좌우만)
+	FVector AppliedMeshWallPush = FVector::ZeroVector;
+	// 화면 가운데 맞추기용 좌우 보정 (부드럽게)
+	float CameraHoldCenterShift = 0.f;
 	
 	bool bCameraEquipped = false;
 	bool bUVLightOn = false;

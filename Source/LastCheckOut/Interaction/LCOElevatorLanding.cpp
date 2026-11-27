@@ -1,5 +1,7 @@
 #include "Interaction/LCOElevatorLanding.h"
 #include "Interaction/LCOElevator.h"
+#include "Interaction/LCOInteractComponent.h"
+#include "TimerManager.h"
 
 ALCOElevatorLanding::ALCOElevatorLanding()
 {
@@ -43,6 +45,29 @@ void ALCOElevatorLanding::BeginPlay()
 	}
 }
 
+namespace
+{
+	// 호출 버튼 눌림 피드백: OnLandingCalled(소리 + Glow) 후 1초 뒤 Glow 끔
+	void FlashCallButtonImpl(ALCOElevatorLanding* Landing, ULCOInteractComponent* Button)
+	{
+		if (!IsValid(Landing) || !IsValid(Button))
+		{
+			return;
+		}
+
+		static const FName GlowParam(TEXT("Glow"));
+		TWeakObjectPtr<ULCOInteractComponent> WeakButton = Button;
+		FTimerHandle PressFlashHandle;
+		Landing->GetWorldTimerManager().SetTimer(PressFlashHandle, FTimerDelegate::CreateWeakLambda(Landing, [WeakButton]()
+		{
+			if (WeakButton.IsValid())
+			{
+				WeakButton->SetScalarParameterValueOnMaterials(GlowParam, 0.f);
+			}
+		}), 1.f, false);
+	}
+}
+
 void ALCOElevatorLanding::HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor)
 {
 	if (!IsValid(Elevator))
@@ -50,17 +75,48 @@ void ALCOElevatorLanding::HandleInteraction_Implementation(ULCOInteractComponent
 		return;
 	}
 
-	// 이미 이 층에 있으면 RequestFloor가 true여도 이동하지 않으므로 알림 없음
+	// 이미 이 층에 있으면 RequestFloor가 true여도 이동하지 않으므로 호출 알림 대신 짧은 버튼 피드백만
+	// 이동/문 동작 중: 새 요청은 하지 않고 눌림 피드백만
+	if (Elevator->GetElevatorState() != ELCOElevatorState::Idle)
+	{
+		// 이 층으로 오는 중이면 기존 호출처럼 켜 두고(문 열릴 때 꺼짐), 아니면 잠깐만 켬
+		const bool bComingHere = Elevator->GetTargetFloorIndex() == MyFloorIndex
+			&& Elevator->GetCurrentFloorIndex() != MyFloorIndex;
+		if (bComingHere)
+		{
+			OnLandingCalled(SourceComponent);
+		}
+		else
+		{
+			OnLandingCalled(SourceComponent);
+			FlashCallButtonImpl(this, SourceComponent);
+		}
+		return;
+	}
+
 	const bool bAlreadyHere = Elevator->GetCurrentFloorIndex() == MyFloorIndex;
-	if (Elevator->RequestFloor(FloorID, Interactor) && !bAlreadyHere)
+	if (!Elevator->RequestFloor(FloorID, Interactor))
+	{
+		return;
+	}
+
+	if (!bAlreadyHere)
 	{
 		OnLandingCalled(SourceComponent);
+	}
+	else
+	{
+		// 같은 층에서 누른 경우: 호출과 같은 피드백(버튼 소리 + Glow)을 주고 1초 뒤 끔
+		// (RequestFloor 안에서 문 열림 처리(Glow 0)가 먼저 끝난 뒤라 바로 꺼지지 않음)
+		OnLandingCalled(SourceComponent);
+			FlashCallButtonImpl(this, SourceComponent);
 	}
 }
 
 bool ALCOElevatorLanding::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
-	return !IsValid(Elevator) || MyFloorIndex == INDEX_NONE || Elevator->GetElevatorState() != ELCOElevatorState::Idle;
+	// 엘리베이터가 움직이는 중에도 호출 버튼은 눌림 피드백(소리/불빛)을 위해 열어 둠 (실제 요청은 HandleInteraction에서 Idle일 때만)
+	return !IsValid(Elevator) || MyFloorIndex == INDEX_NONE;
 }
 
 FText ALCOElevatorLanding::GetInteractionPrompt_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const

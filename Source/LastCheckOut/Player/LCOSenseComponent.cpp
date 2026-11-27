@@ -10,6 +10,8 @@
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCOInteractionPromptSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "UObject/ConstructorHelpers.h"
 
 ULCOSenseComponent::ULCOSenseComponent()
@@ -84,6 +86,19 @@ int32 ULCOSenseComponent::GetRequiredStamina() const
 	return Stamina ? Stamina->GetMaxStamina() : 0;
 }
 
+namespace
+{
+	// 플레이어가 직접 조작 중인지 (대화 / 택시 인트로 / 컷신 / 로딩 / UI 중이면 false)
+	bool IsOwnerInDirectControl(const UActorComponent* Component)
+	{
+		const APawn* OwnerPawn = Component ? Cast<APawn>(Component->GetOwner()) : nullptr;
+		const APlayerController* PC = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+		const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+		const ULCOInteractionPromptSubsystem* Prompt = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>() : nullptr;
+		return !Prompt || Prompt->IsPlayerInDirectControl();
+	}
+}
+
 bool ULCOSenseComponent::CanUseSense() const
 {
 	return CurrentSenseCharges >= 1 && GetCurrentStamina() >= GetRequiredStamina();
@@ -109,6 +124,12 @@ void ULCOSenseComponent::BeginSenseHold()
 {
 	UWorld* World = GetWorld();
 	if (!World)
+	{
+		return;
+	}
+
+	// 대화 / 인트로 / 컷신 중에는 아무 반응 없이 무시 (거부 연출도 없음)
+	if (!IsOwnerInDirectControl(this))
 	{
 		return;
 	}
@@ -141,7 +162,7 @@ void ULCOSenseComponent::ActivateSense()
 	// 홀드하는 동안 상태가 바뀌었을 수 있으므로 다시 확인 (달리기로 스태미나 소모, 메뉴 열림 등)
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	const ALCOPlayerController* PC = OwnerPawn ? Cast<ALCOPlayerController>(OwnerPawn->GetController()) : nullptr;
-	if ((PC && PC->IsInUIMode()) || !CanUseSense())
+	if ((PC && PC->IsInUIMode()) || !IsOwnerInDirectControl(this) || !CanUseSense())
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOSenseComponent] Sense blocked on activate"));
 		return;

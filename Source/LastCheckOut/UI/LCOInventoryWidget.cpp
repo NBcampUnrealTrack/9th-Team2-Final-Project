@@ -8,6 +8,8 @@
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Engine/LocalPlayer.h"
+#include "InputCoreTypes.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Inventory/InventoryComponent.h"
@@ -20,6 +22,7 @@
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOInventoryItemWidget.h"
 #include "UI/LCOContainerWidget.h"
+#include "UI/LCONotebookWidget.h"
 
 void ULCOInventoryWidget::NativeOnInitialized()
 {
@@ -37,6 +40,11 @@ void ULCOInventoryWidget::NativeOnInitialized()
 	{
 		Btn_Use->OnClicked.RemoveDynamic(this, &ThisClass::HandleUseClicked);
 		Btn_Use->OnClicked.AddDynamic(this, &ThisClass::HandleUseClicked);
+
+		// [사용]에서 ← 를 누르면 선택된 칸으로 돌아감
+		FCustomWidgetNavigationDelegate UseToSlot;
+		UseToSlot.BindDynamic(this, &ThisClass::HandleNavigateUseToSlot);
+		Btn_Use->SetNavigationRuleCustom(EUINavigation::Left, UseToSlot);
 	}
 
 	if (Btn_TabConsumables)
@@ -94,29 +102,31 @@ void ULCOInventoryWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-namespace LCOInventoryWidgetPrivate
+FReply ULCOInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	// 화면에 열려 있는 상자(서랍장) 창을 모두 닫음 (상자 위에 인벤토리 / 수첩을 겹쳐 열지 않도록)
-	void CloseOpenContainerWidgets(UObject* WorldContextObject)
+	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::Tab)
 	{
-		TArray<UUserWidget*> FoundWidgets;
-		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, FoundWidgets, ULCOContainerWidget::StaticClass(), true);
-
-		for (UUserWidget* Widget : FoundWidgets)
+		// 길게 누른 반복 입력은 무시 (탭이 빠르게 넘어가지 않게), 그래도 소비해서 Slate 이동 / IA_Sense로 안 넘어가게
+		if (!InKeyEvent.IsRepeat())
 		{
-			ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
-			if (ContainerWidget && ContainerWidget->IsInViewport())
-			{
-				ContainerWidget->CloseContainer();
-			}
+			CycleTab(InKeyEvent.IsShiftDown() ? -1 : 1);
 		}
+		return FReply::Handled();
 	}
+
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOInventoryWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// 칸 / 버튼 클릭은 각 버튼이 먼저 처리하므로 여기에는 빈 배경 클릭만 옴
+	return FReply::Handled();
 }
 
 void ULCOInventoryWidget::OpenInventory()
 {
 	// 상자 창이 열려 있으면 먼저 닫음 (상자 입력 모드가 먼저 정리된 뒤 인벤토리 UI 모드 적용)
-	LCOInventoryWidgetPrivate::CloseOpenContainerWidgets(this);
+	ULCOContainerWidget::CloseAllOpenContainers(this);
 
 	if (!IsInViewport())
 	{
@@ -174,6 +184,12 @@ void ULCOInventoryWidget::ToggleInventory()
 	else
 	{
 		if (UGameplayStatics::IsGamePaused(this))
+		{
+			return;
+		}
+
+		// 수첩이 열려 있으면 인벤토리를 열지 않음
+		if (ULCONotebookWidget::IsAnyNotebookOpen(this))
 		{
 			return;
 		}
@@ -256,6 +272,21 @@ void ULCOInventoryWidget::RefreshItems()
 
 		EmptyWidget->SetItem(NAME_None, 0, FText::GetEmpty(), nullptr);
 		AddGridChild(EmptyWidget, GridIndex++);
+	}
+
+	// 맨 오른쪽 열 칸: → 를 누르면 [사용]으로 (보일 때만, 안 보이면 그 자리에 머묾)
+	{
+		FCustomWidgetNavigationDelegate SlotToUse;
+		SlotToUse.BindDynamic(this, &ThisClass::HandleNavigateSlotToUse);
+
+		const TArray<UWidget*> Children = ItemsPanel->GetAllChildren();
+		for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
+		{
+			if (Children[ChildIndex] && ChildIndex % Columns == Columns - 1)
+			{
+				Children[ChildIndex]->SetNavigationRuleCustom(EUINavigation::Right, SlotToUse);
+			}
+		}
 	}
 
 	// 선택했던 아이템이 사라졌으면(다 씀 등) 상세 패널 닫기, 남아 있으면 내용 갱신
@@ -555,6 +586,11 @@ void ULCOInventoryWidget::RefreshLocalizedTexts()
 		Txt_KeyHint_Close->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")));
 	}
 
+	if (Txt_KeyHint_Tab)
+	{
+		Txt_KeyHint_Tab->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_TAB_SWITCH")));
+	}
+
 	// 상세에 보이는 종류 이름도 언어에 맞게
 	if (Txt_DetailType && !SelectedItemID.IsNone())
 	{
@@ -596,6 +632,74 @@ void ULCOInventoryWidget::SetCurrentTab(ELCOInventoryTab NewTab)
 
 	// 탭을 바꾸면 첫 칸으로
 	FocusInitialSlotNextTick();
+}
+
+void ULCOInventoryWidget::CycleTab(int32 Direction)
+{
+	// 소모품 → 소지품 → 증거품 → 소모품 (Shift+Tab은 반대)
+	static const ELCOInventoryTab TabOrder[] = { ELCOInventoryTab::Consumables, ELCOInventoryTab::Items, ELCOInventoryTab::Evidence };
+	constexpr int32 TabCount = UE_ARRAY_COUNT(TabOrder);
+
+	int32 CurrentIndex = 0;
+	for (int32 Index = 0; Index < TabCount; ++Index)
+	{
+		if (TabOrder[Index] == CurrentTab)
+		{
+			CurrentIndex = Index;
+			break;
+		}
+	}
+
+	const int32 NextIndex = (CurrentIndex + (Direction >= 0 ? 1 : TabCount - 1)) % TabCount;
+	if (TabSwitchSound)
+	{
+		UGameplayStatics::PlaySound2D(this, TabSwitchSound);
+	}
+
+	// SetCurrentTab이 그리드 갱신 + 첫 칸 포커스까지 처리
+	SetCurrentTab(TabOrder[NextIndex]);
+}
+
+ULCOInventoryItemWidget* ULCOInventoryWidget::FindSelectedOrFirstSlot() const
+{
+	if (!ItemsPanel)
+	{
+		return nullptr;
+	}
+
+	ULCOInventoryItemWidget* FirstSlot = nullptr;
+	for (UWidget* Child : ItemsPanel->GetAllChildren())
+	{
+		ULCOInventoryItemWidget* ItemWidget = Cast<ULCOInventoryItemWidget>(Child);
+		if (!ItemWidget)
+		{
+			continue;
+		}
+
+		if (!SelectedItemID.IsNone() && ItemWidget->GetItemID() == SelectedItemID)
+		{
+			return ItemWidget;
+		}
+
+		if (!FirstSlot)
+		{
+			FirstSlot = ItemWidget;
+		}
+	}
+
+	return FirstSlot;
+}
+
+UWidget* ULCOInventoryWidget::HandleNavigateSlotToUse(EUINavigation InNavigation)
+{
+	// [사용]이 보일 때만 이동 (nullptr이면 제자리)
+	return (Btn_Use && Btn_Use->IsVisible() && Btn_Use->GetIsEnabled()) ? Btn_Use.Get() : nullptr;
+}
+
+UWidget* ULCOInventoryWidget::HandleNavigateUseToSlot(EUINavigation InNavigation)
+{
+	ULCOInventoryItemWidget* TargetSlot = FindSelectedOrFirstSlot();
+	return TargetSlot ? TargetSlot->GetFocusTarget() : nullptr;
 }
 
 void ULCOInventoryWidget::FocusInitialSlotNextTick()
@@ -751,18 +855,9 @@ bool ULCOInventoryWidget::CanUseFromInventory(FName ItemID) const
 		return false;
 	}
 
-	// UInventoryComponent::UseItem / UseEquipment가 실제로 처리하는 경우만
-	if (ItemData->ItemType == EItemType::Consumable)
-	{
-		return !ItemData->BuffEffects.IsEmpty();
-	}
-
-	if (ItemData->ItemType == EItemType::Equipment)
-	{
-		return ItemID == FName(TEXT("Flashlight"));
-	}
-
-	return false;
+	// 버프가 있는 소모품만 [사용] 표시
+	// (손전등 등 장비 / 열쇠 / 증거품은 소지품·증거품 탭에서 보기만 함)
+	return ItemData->ItemType == EItemType::Consumable && !ItemData->BuffEffects.IsEmpty();
 }
 
 void ULCOInventoryWidget::RefreshActionButtons()
@@ -798,6 +893,13 @@ void ULCOInventoryWidget::HandleUseClicked()
 	{
 		// 이 창은 OnInventoryChanged를 구독하지 않으므로 직접 갱신 (다 쓰면 상세 닫힘)
 		RefreshItems();
+
+		// 다 써서 [사용]이 사라지면 키보드 포커스가 갈 곳이 없어지므로 칸으로 돌려놓음
+		// (남아 있으면 [사용]에 그대로 → Enter로 연달아 사용 가능)
+		if (!Btn_Use || !Btn_Use->IsVisible())
+		{
+			FocusInitialSlotNextTick();
+		}
 	}
 }
 

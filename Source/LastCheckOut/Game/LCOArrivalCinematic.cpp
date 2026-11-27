@@ -144,11 +144,48 @@ void ALCOArrivalCinematic::ShowHotelShot()
 
 	if (HotelFadeInDuration > 0.f)
 	{
-		GetWorldTimerManager().SetTimer(StepTimer, this, &ThisClass::NotifyReadyForDialogue, HotelFadeInDuration, false);
+		GetWorldTimerManager().SetTimer(StepTimer, this, &ThisClass::HandleHotelFadedIn, HotelFadeInDuration, false);
 	}
 	else
 	{
-		NotifyReadyForDialogue();
+		HandleHotelFadedIn();
+	}
+}
+
+void ALCOArrivalCinematic::HandleHotelFadedIn()
+{
+	// 본관 화면 후 바로 뒤로 빠짐 (대화는 1인칭이 된 뒤)
+	if (bDialogueAfterPullBack)
+	{
+		StartPullBack();
+		return;
+	}
+
+	NotifyReadyForDialogue();
+}
+
+void ALCOArrivalCinematic::StartPullBack()
+{
+	if (bPullBackStarted)
+	{
+		return;
+	}
+	bPullBackStarted = true;
+
+	if (PullBackPlayer)
+	{
+		PullBackPlayer->Play();
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOArrivalCinematic] Pull back start"));
+		return;
+	}
+
+	// 후진 시퀀스가 없으면 바로 끝난 것으로
+	bPullBackFinished = true;
+	if (bDialogueAfterPullBack)
+	{
+		BeginBlend();
 	}
 }
 
@@ -162,23 +199,12 @@ void ALCOArrivalCinematic::NotifyReadyForDialogue()
 
 void ALCOArrivalCinematic::HandleDialogueNodeConfirmed(FName DialogueID, FName NodeID)
 {
-	if (DialogueID != TaxiDialogueID || NodeID != PullBackStartNode || bPullBackStarted)
+	if (bDialogueAfterPullBack || DialogueID != TaxiDialogueID || NodeID != PullBackStartNode)
 	{
 		return;
 	}
-	bPullBackStarted = true;
 
-	if (PullBackPlayer)
-	{
-		PullBackPlayer->Play();
-
-		// Log Test
-		UE_LOG(LogLCOCore, Log, TEXT("[LCOArrivalCinematic] Pull back start"));
-	}
-	else
-	{
-		bPullBackFinished = true;
-	}
+	StartPullBack();
 }
 
 void ALCOArrivalCinematic::HandlePullBackFinished()
@@ -192,6 +218,13 @@ void ALCOArrivalCinematic::HandlePullBackFinished()
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOArrivalCinematic] Pull back finished"));
 
+	// 1인칭이 된 뒤 택시 기사 대화
+	if (bDialogueAfterPullBack)
+	{
+		BeginBlend();
+		return;
+	}
+
 	TryBlendToFirstPerson();
 }
 
@@ -204,10 +237,17 @@ void ALCOArrivalCinematic::HandleDialogueFinished(FName DialogueID, bool bComple
 		// 택시 인트로가 대화 종료 때 HUD를 다시 켜므로 연출 중에는 다시 숨김
 		GetWorldTimerManager().SetTimerForNextTick([this]() { SetHUDHidden(true); });
 
+		// 이미 1인칭 (후진 → 1인칭 → 대화 순서) → 대화창이 닫힌 뒤 마지막 대사
+		if (bDialogueAfterPullBack)
+		{
+			GetWorldTimerManager().SetTimer(StepTimer, this, &ThisClass::StartEndDialogue, 0.3f, false);
+			return;
+		}
+
 		// 후진 대사를 건너뛴 경우에도 진행
 		if (!bPullBackStarted)
 		{
-			HandleDialogueNodeConfirmed(TaxiDialogueID, PullBackStartNode);
+			StartPullBack();
 		}
 
 		TryBlendToFirstPerson();
@@ -220,7 +260,17 @@ void ALCOArrivalCinematic::HandleDialogueFinished(FName DialogueID, bool bComple
 
 void ALCOArrivalCinematic::TryBlendToFirstPerson()
 {
-	if (bBlendStarted || !bPullBackFinished || !bTaxiDialogueFinished)
+	if (!bPullBackFinished || !bTaxiDialogueFinished)
+	{
+		return;
+	}
+
+	BeginBlend();
+}
+
+void ALCOArrivalCinematic::BeginBlend()
+{
+	if (bBlendStarted)
 	{
 		return;
 	}
@@ -288,6 +338,23 @@ void ALCOArrivalCinematic::FinishBlend()
 	{
 		BlendCamera->Destroy();
 		BlendCamera = nullptr;
+	}
+
+	// 1인칭이 된 뒤 택시 기사 대화 (택시 인트로가 대화 시작)
+	if (bDialogueAfterPullBack && !bTaxiDialogueFinished)
+	{
+		NotifyReadyForDialogue();
+		return;
+	}
+
+	StartEndDialogue();
+}
+
+void ALCOArrivalCinematic::StartEndDialogue()
+{
+	if (bEndDialogueStarted)
+	{
+		return;
 	}
 
 	ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(this);

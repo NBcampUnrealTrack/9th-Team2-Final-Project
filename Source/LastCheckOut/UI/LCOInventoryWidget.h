@@ -9,6 +9,7 @@ class APlayerController;
 class UButton;
 class UInventoryComponent;
 class UPanelWidget;
+class USoundBase;
 class UImage;
 class UTextBlock;
 class UTexture2D;
@@ -52,8 +53,18 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
+	// Tab / Shift+Tab = 다음 / 이전 탭 (칸·버튼보다 먼저 받음 → Slate Tab 이동, IA_Sense(Tab)로 넘어가지 않음)
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+
+	// 빈 배경 클릭은 여기서 소비 → 게임 화면으로 포커스가 빠지지 않음 (키보드 조작 유지)
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Inventory")
 	TSubclassOf<ULCOInventoryItemWidget> ItemWidgetClass;
+
+	// 키보드로 탭을 바꿀 때 소리 (비워 두면 소리 없음, 예: SCue_UI_Select)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Inventory|Tab")
+	TObjectPtr<USoundBase> TabSwitchSound;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Inventory")
 	int32 ViewportZOrder = 7;
@@ -152,6 +163,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
 
+	// [Tab] 탭 전환 (UI.csv KEYHINT_TAB_SWITCH)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_KeyHint_Tab;
+
 	// ---------- 상세 영역 아래 동작 버튼 줄 (전부 선택사항) ----------
 	// 선택한 아이템에서 가능한 동작만 표시. 하나도 없으면 ActionBar 숨김
 
@@ -201,8 +216,24 @@ private:
 	// 선택 아이템 기준으로 버튼 표시 / 활성 갱신
 	void RefreshActionButtons();
 
-	// 인벤토리 창에서 바로 쓸 수 있는지 (UseItem이 실제로 처리하는 경우: 버프 있는 소비 아이템, 손전등)
+	// 인벤토리 창에서 바로 쓸 수 있는지: 버프가 있는 소모품(Consumable)만
+	// (손전등 등 소지품 / 증거품은 [사용] 숨김 - 손전등은 전용 키로 켜고 끔)
 	bool CanUseFromInventory(FName ItemID) const;
+
+	// ---------- 키보드: 칸 ↔ [사용] ----------
+	// 맨 오른쪽 열 칸에서 → : [사용]이 보이면 [사용]으로
+	UFUNCTION()
+	UWidget* HandleNavigateSlotToUse(EUINavigation InNavigation);
+
+	// [사용]에서 ← : 선택된 칸(없으면 첫 칸)으로
+	UFUNCTION()
+	UWidget* HandleNavigateUseToSlot(EUINavigation InNavigation);
+
+	// 선택된 칸 위젯 (없으면 첫 칸)
+	ULCOInventoryItemWidget* FindSelectedOrFirstSlot() const;
+
+	// 탭 순환 (Direction = +1 다음 / -1 이전)
+	void CycleTab(int32 Direction);
 
 	// ---------- 탭 / 그리드 ----------
 	UFUNCTION()

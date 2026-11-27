@@ -8,6 +8,23 @@ ALCOContainer::ALCOContainer()
 	ItemDataTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(TEXT("/Game/Data/DT/DT_ItemData.DT_ItemData")));
 }
 
+FName ALCOContainer::GetContainerTitleKey() const
+{
+	return ContainerTitleKey.IsNone() ? FName(TEXT("CONTAINER_STORAGE_CABINET")) : ContainerTitleKey;
+}
+
+TArray<FName> ALCOContainer::GetContainerTitleKeyOptions() const
+{
+	// UI.csv에 이미 있는 키만
+	return {
+		TEXT("CONTAINER_STORAGE_CABINET"),
+		TEXT("CONTAINER_DRAWER"),
+		TEXT("CONTAINER_DESK_DRAWER"),
+		TEXT("CONTAINER_FRONT_DESK_DRAWER"),
+		TEXT("CONTAINER_SAFE")
+	};
+}
+
 bool ALCOContainer::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	// 열려 있는 동안(UI 사용 중)에는 상호작용 불가

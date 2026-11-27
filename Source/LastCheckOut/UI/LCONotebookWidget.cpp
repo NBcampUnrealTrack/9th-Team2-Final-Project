@@ -43,20 +43,23 @@
 
 namespace LCONotebookWidgetPrivate
 {
-	// 화면에 열려 있는 상자(서랍장) 창을 모두 닫음 (상자 위에 인벤토리 / 수첩을 겹쳐 열지 않도록)
-	void CloseOpenContainerWidgets(UObject* WorldContextObject)
+	// 글자 한 줄이 실제로 차지하는 높이 (글꼴 최대 높이 × 줄 높이 배율)
+	// 페이지 나누기와 종이 줄 간격을 같은 값으로 맞추기 위해 사용
+	float GetTextLineSpacing(const UTextBlock* TextWidget)
 	{
-		TArray<UUserWidget*> FoundWidgets;
-		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, FoundWidgets, ULCOContainerWidget::StaticClass(), true);
-
-		for (UUserWidget* Widget : FoundWidgets)
+		if (!TextWidget || !FSlateApplication::IsInitialized())
 		{
-			ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
-			if (ContainerWidget && ContainerWidget->IsInViewport())
-			{
-				ContainerWidget->CloseContainer();
-			}
+			return 0.f;
 		}
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const float MaxHeight = FontMeasure->GetMaxCharacterHeight(TextWidget->GetFont());
+		// LineHeightPercentage는 getter가 없어 리플렉션으로 읽음 (protected UPROPERTY)
+		float LineHeightPercentage = 1.f;
+		if (const FFloatProperty* LineHeightProp = FindFProperty<FFloatProperty>(TextWidget->GetClass(), TEXT("LineHeightPercentage")))
+		{
+			LineHeightPercentage = LineHeightProp->GetPropertyValue_InContainer(TextWidget);
+		}
+		return MaxHeight * LineHeightPercentage;
 	}
 }
 
@@ -156,6 +159,7 @@ void ULCONotebookWidget::NativeOnInitialized()
 	}
 	SyncSearchInputs();
 	ApplySearchHintText();
+	RefreshStaticLabels();
 
 	// J 키 → 수첩 토글
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer()))
@@ -202,6 +206,21 @@ ULCONotebookSubsystem* ULCONotebookWidget::GetNotebookSubsystem() const
 // 열기 / 닫기
 // ======================================================================
 
+bool ULCONotebookWidget::IsAnyNotebookOpen(const UObject* WorldContextObject)
+{
+	TArray<UUserWidget*> Notebooks;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(const_cast<UObject*>(WorldContextObject), Notebooks, ULCONotebookWidget::StaticClass(), true);
+	for (const UUserWidget* Widget : Notebooks)
+	{
+		const ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget);
+		if (Notebook && Notebook->IsNotebookOpen())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ULCONotebookWidget::OpenNotebook()
 {
 	if (IsInViewport())
@@ -234,7 +253,7 @@ void ULCONotebookWidget::OpenNotebook()
 	}
 
 	// 상자 창이 열려 있으면 먼저 닫음 (닫은 뒤 일시정지 + UI 모드 적용)
-	LCONotebookWidgetPrivate::CloseOpenContainerWidgets(this);
+	ULCOContainerWidget::CloseAllOpenContainers(this);
 
 	AddDebugEntriesOnce();
 
@@ -245,6 +264,8 @@ void ULCONotebookWidget::OpenNotebook()
 	}
 	SetPlayerUIMode(true);
 	StartOpenAnim();
+
+	RefreshStaticLabels();
 
 	// 마지막으로 보던 탭으로 열기 (힌트 독백은 추리 탭에서만 - SelectTab 참고)
 	SelectTab(CurrentTab);
@@ -542,24 +563,40 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	// 글꼴 실제 줄 높이와 기준선 (Slate 단위)
 	const FSlateFontInfo Font = BodyText->GetFont();
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const float MaxHeight = FontMeasure->GetMaxCharacterHeight(Font);
-	const float Baseline = FontMeasure->GetBaseline(Font); // 음수 (아래로 내려간 글자 길이)
-	// LineHeightPercentage는 getter가 없어 리플렉션으로 읽음 (protected UPROPERTY)
-	float LineHeightPercentage = 1.f;
-	if (const FFloatProperty* LineHeightProp = FindFProperty<FFloatProperty>(BodyText->GetClass(), TEXT("LineHeightPercentage")))
+	// 화면 배율에서 픽셀 단위로 반올림된 값이 실제로 쓰이므로 배율을 넣어 재고 다시 나눔
+	const float FontScale = FMath::Max(TextGeo.Scale, 0.01f);
+	const float MaxHeight = FontMeasure->GetMaxCharacterHeight(Font, FontScale) / FontScale;
+	const float Baseline = FontMeasure->GetBaseline(Font, FontScale) / FontScale; // 음수 (아래로 내려간 글자 길이)
+	float Spacing = LCONotebookWidgetPrivate::GetTextLineSpacing(BodyText);
+
+	// 실제 그려진 높이 / 줄 수로 다시 잼 (페이지 나누기에서 줄마다 \n 으로 끊어 두므로 줄 수가 정확함)
+	int32 LineCount = 1;
+	for (const TCHAR Ch : BodyText->GetText().ToString())
 	{
-		LineHeightPercentage = LineHeightProp->GetPropertyValue_InContainer(BodyText);
+		if (Ch == TEXT('\n'))
+		{
+			++LineCount;
+		}
 	}
-	const float Spacing = MaxHeight * LineHeightPercentage;
+	if (LineCount >= 2 && Spacing > 1.f)
+	{
+		const float Measured = TextGeo.GetLocalSize().Y / LineCount;
+		if (FMath::Abs(Measured - Spacing) < Spacing * 0.08f)
+		{
+			Spacing = Measured;
+		}
+	}
 	if (Spacing <= 1.f)
 	{
 		return;
 	}
 
 	// 페이지 이미지 기준 본문 첫 줄 위치 → 첫 줄 기준선 + 보정
-	// (줄 높이 배율로 늘어난 여백은 글자 위쪽에 붙으므로 기준선 = 줄 아래끝 + Baseline)
+	// (줄 높이 배율로 늘어난 여백은 글자 아래쪽에 붙음 → 기준선 = 줄 윗변 + 글꼴 높이 + Baseline)
 	const float TextTop = PageGeo.AbsoluteToLocal(TextGeo.GetAbsolutePosition()).Y;
-	const float Offset = TextTop + Spacing + Baseline + PaperLineBaselineNudge;
+	const float Offset = TextTop + MaxHeight + Baseline + PaperLineBaselineNudge;
+	// 줄은 본문 첫 줄부터 그음 (그 위 제목 / 사진 영역은 빈 종이)
+	const float LineStart = Offset - Spacing * 0.5f;
 
 	if (FMath::Abs(Offset - AppliedPaperLineOffset) < 0.25f && FMath::Abs(Spacing - AppliedPaperLineSpacing) < 0.01f)
 	{
@@ -579,6 +616,7 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 		{
 			MID->SetScalarParameterValue(TEXT("LineSpacing"), Spacing);
 			MID->SetScalarParameterValue(TEXT("LineOffset"), Offset);
+			MID->SetScalarParameterValue(TEXT("LineStart"), LineStart);
 			MID->SetScalarParameterValue(TEXT("PageHeight"), PageGeo.GetLocalSize().Y);
 		}
 	}
@@ -959,7 +997,7 @@ void ULCONotebookWidget::ApplyTextPage(UTextBlock* TextWidget, UWidget* Pager, U
 void ULCONotebookWidget::SetDetailText(const FText& InText)
 {
 	DetailSource = InText;
-	DetailPages = PaginateText(InText, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bDetailNeedsRepaginate);
+	DetailPages = PaginateText(InText, Txt_DetailDescription, Scroll_Detail, FMath::Max3(DetailLineHeight, DetailMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DetailDescription)), bDetailNeedsRepaginate);
 	CurrentDetailPage = 0;
 	ShowDetailPage(0);
 }
@@ -1027,7 +1065,7 @@ float ULCONotebookWidget::GetResultLineHeight() const
 void ULCONotebookWidget::SetResultBodyText(const FText& InText)
 {
 	ResultSource = InText;
-	ResultPages = PaginateText(InText, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bResultNeedsRepaginate);
+	ResultPages = PaginateText(InText, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bResultNeedsRepaginate);
 	CurrentResultPage = 0;
 	ShowResultPage(0);
 }
@@ -1078,8 +1116,10 @@ void ULCONotebookWidget::UpdatePageTitle()
 		return;
 	}
 
+	// 탭 이름 번역을 우선 사용 (없으면 TabTitles 값)
+	const FText Localized = GetTabLabelText(CurrentTab);
 	const FText* Title = TabTitles.Find(CurrentTab);
-	Txt_PageTitle->SetText(Title ? *Title : FText::GetEmpty());
+	Txt_PageTitle->SetText(!Localized.IsEmpty() ? Localized : (Title ? *Title : FText::GetEmpty()));
 }
 
 ELCONotebookCategory ULCONotebookWidget::TabToCategory(ELCONotebookTab Tab)
@@ -1377,14 +1417,14 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	if (bDetailNeedsRepaginate && Scroll_Detail && Scroll_Detail->GetCachedGeometry().GetLocalSize().Y > 10.f)
 	{
 		bool bUnused = false;
-		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bUnused);
+		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max3(DetailLineHeight, DetailMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DetailDescription)), bUnused);
 		bDetailNeedsRepaginate = false;
 		ShowDetailPage(0);
 	}
 	if (bResultNeedsRepaginate && Scroll_DeductionResult && Scroll_DeductionResult->GetCachedGeometry().GetLocalSize().Y > 10.f)
 	{
 		bool bUnused = false;
-		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bUnused);
+		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bUnused);
 		bResultNeedsRepaginate = false;
 		ShowResultPage(0);
 	}
@@ -1393,13 +1433,13 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	if (FixPageOverflow(Txt_DetailDescription, Scroll_Detail, DetailPages, CurrentDetailPage, DetailMeasuredLineHeight))
 	{
 		bool bUnused = false;
-		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max(DetailLineHeight, DetailMeasuredLineHeight), bUnused);
+		DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max3(DetailLineHeight, DetailMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DetailDescription)), bUnused);
 		ShowDetailPage(0);
 	}
 	if (FixPageOverflow(Txt_DeductionResult, Scroll_DeductionResult, ResultPages, CurrentResultPage, ResultMeasuredLineHeight))
 	{
 		bool bUnused = false;
-		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max(GetResultLineHeight(), ResultMeasuredLineHeight), bUnused);
+		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bUnused);
 		ShowResultPage(0);
 	}
 
@@ -1458,7 +1498,7 @@ void ULCONotebookWidget::RebuildMapAreaList()
 				continue;
 			}
 
-			Item->SetItemData(i, MapData->Areas[i].AreaName, false);
+			Item->SetItemData(i, GetMapAreaDisplayName(MapData->Areas[i].AreaName), false);
 			Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleMapAreaClicked);
 			Panel_MapAreaList->AddChild(Item);
 			MapAreaItemWidgets.Add(Item);
@@ -1518,7 +1558,7 @@ void ULCONotebookWidget::SelectMapArea(int32 ItemIndex, int32 PreferredFloorInde
 
 		if (Txt_MapAreaName)
 		{
-			Txt_MapAreaName->SetText(Area.AreaName);
+			Txt_MapAreaName->SetText(GetMapAreaDisplayName(Area.AreaName));
 		}
 
 		UpdatePlayerMapMarker();
@@ -1614,7 +1654,7 @@ void ULCONotebookWidget::SelectMapFloor(int32 FloorIndex)
 
 	if (Txt_MapAreaName)
 	{
-		Txt_MapAreaName->SetText(FText::Format(FText::FromString(TEXT("{0} {1}")), Area->AreaName, Floor.FloorName));
+		Txt_MapAreaName->SetText(FText::Format(FText::FromString(TEXT("{0} {1}")), GetMapAreaDisplayName(Area->AreaName), Floor.FloorName));
 	}
 
 	UpdatePlayerMapMarker();
@@ -1707,7 +1747,7 @@ void ULCONotebookWidget::UpdateMapLocationText()
 	{
 		const FLCONotebookMapArea& Area = MapData->Areas[PlayerMapAreaIndex];
 		const FText Format = GetUITextOrDefault(MapCurrentLocationTextKey, FText::FromString(TEXT("현재 위치: {0} {1}")));
-		Txt_MapCurrentLocation->SetText(FText::Format(Format, Area.AreaName, Area.Floors[PlayerMapFloorIndex].FloorName));
+		Txt_MapCurrentLocation->SetText(FText::Format(Format, GetMapAreaDisplayName(Area.AreaName), Area.Floors[PlayerMapFloorIndex].FloorName));
 	}
 	else
 	{
@@ -1807,6 +1847,93 @@ FText ULCONotebookWidget::GetUIText(FName Key) const
 	return FText::FromName(Key);
 }
 
+FText ULCONotebookWidget::GetMapAreaDisplayName(const FText& AreaName) const
+{
+	if (AreaName.IsEmpty() || MapAreaNameKeyPrefix.IsEmpty())
+	{
+		return AreaName;
+	}
+	return GetUITextOrDefault(FName(*(MapAreaNameKeyPrefix + AreaName.ToString())), AreaName);
+}
+
+FText ULCONotebookWidget::GetTabLabelText(ELCONotebookTab Tab) const
+{
+	FName Key;
+	switch (Tab)
+	{
+	case ELCONotebookTab::Objective: Key = TEXT("NOTEBOOK_OBJECTIVES"); break;
+	case ELCONotebookTab::Clue:      Key = TEXT("NOTEBOOK_CLUES"); break;
+	case ELCONotebookTab::Testimony: Key = TEXT("NOTEBOOK_TESTIMONIES"); break;
+	case ELCONotebookTab::Photo:     Key = TEXT("NOTEBOOK_PHOTOS"); break;
+	case ELCONotebookTab::Map:       Key = TEXT("NOTEBOOK_MAPS"); break;
+	case ELCONotebookTab::Deduction: Key = TEXT("NOTEBOOK_DEDUCTIONS"); break;
+	case ELCONotebookTab::Combine:   Key = TEXT("NOTEBOOK_COMBINE"); break;
+	default: return FText::GetEmpty();
+	}
+	return GetUITextOrDefault(Key, FText::GetEmpty());
+}
+
+void ULCONotebookWidget::RefreshStaticLabels()
+{
+	if (!WidgetTree)
+	{
+		return;
+	}
+
+	auto SetLabel = [this](const TCHAR* WidgetName, const FText& Text)
+	{
+		if (Text.IsEmpty())
+		{
+			return;
+		}
+		if (UTextBlock* TextWidget = Cast<UTextBlock>(WidgetTree->FindWidget(FName(WidgetName))))
+		{
+			TextWidget->SetText(Text);
+		}
+	};
+
+	// 탭 이름: 뒤쪽 탭 / 선택 시 앞에 그려지는 탭 복사본 모두
+	struct FTabLabelWidgets { ELCONotebookTab Tab; const TCHAR* Back; const TCHAR* Front; };
+	const FTabLabelWidgets TabLabels[] =
+	{
+		{ ELCONotebookTab::Objective, TEXT("TextBlock_131"),    TEXT("Txt_TF_Objective") },
+		{ ELCONotebookTab::Clue,      TEXT("TextBlock"),        TEXT("Txt_TF_Clue") },
+		{ ELCONotebookTab::Testimony, TEXT("TextBlock_1"),      TEXT("Txt_TF_Testimony") },
+		{ ELCONotebookTab::Photo,     TEXT("TextBlock_2"),      TEXT("Txt_TF_Photo") },
+		{ ELCONotebookTab::Map,       TEXT("TextBlock_3"),      TEXT("Txt_TF_Map") },
+		{ ELCONotebookTab::Deduction, TEXT("TextBlock_5"),      TEXT("Txt_TF_Deduction") },
+		{ ELCONotebookTab::Combine,   TEXT("TextBlock_Combine"), TEXT("Txt_TF_Combine") },
+	};
+	for (const FTabLabelWidgets& Label : TabLabels)
+	{
+		const FText Text = GetTabLabelText(Label.Tab);
+		SetLabel(Label.Back, Text);
+		SetLabel(Label.Front, Text);
+	}
+
+	// 조합 탭
+	SetLabel(TEXT("Txt_CombineTitle"), GetTabLabelText(ELCONotebookTab::Combine));
+	SetLabel(TEXT("Txt_CombineHint"), GetUITextOrDefault(TEXT("NOTEBOOK_COMBINE_HINT"), FText::GetEmpty()));
+
+	// 이전 / 다음 페이지
+	const FText Prev = GetUITextOrDefault(TEXT("NOTEBOOK_PAGE_PREV"), FText::GetEmpty());
+	const FText Next = GetUITextOrDefault(TEXT("NOTEBOOK_PAGE_NEXT"), FText::GetEmpty());
+	if (!Prev.IsEmpty())
+	{
+		const FText PrevLabel = FText::Format(FText::FromString(TEXT("\u2039 {0}")), Prev);
+		SetLabel(TEXT("Txt_DetailPrevLabel"), PrevLabel);
+		SetLabel(TEXT("Txt_ResultPrevLabel"), PrevLabel);
+	}
+	if (!Next.IsEmpty())
+	{
+		const FText NextLabel = FText::Format(FText::FromString(TEXT("{0} \u203A")), Next);
+		SetLabel(TEXT("Txt_DetailNextLabel"), NextLabel);
+		SetLabel(TEXT("Txt_ResultNextLabel"), NextLabel);
+	}
+
+	UpdatePageTitle();
+}
+
 FText ULCONotebookWidget::GetUITextOrDefault(FName Key, const FText& DefaultText) const
 {
 	// UI.csv에 키가 없으면 키 이름이 그대로 오므로 기본 문구로 대체
@@ -1849,6 +1976,7 @@ void ULCONotebookWidget::RefreshLocalizedEntries()
 
 	// 검색창 안내 문구 (수첩이 닫혀 있어도 갱신. 결과 없음 문구는 목록을 다시 그릴 때 갱신)
 	ApplySearchHintText();
+	RefreshStaticLabels();
 
 	if (IsInViewport())
 	{

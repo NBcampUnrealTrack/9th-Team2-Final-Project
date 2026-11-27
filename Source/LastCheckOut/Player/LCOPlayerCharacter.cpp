@@ -213,8 +213,11 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateHeadBob(DeltaSeconds);
 	UpdateFlashlight();
 	UpdateContainerFocus(DeltaSeconds);
+	// 몸 메시를 벽에서 밀어낸 뒤에 머리 높이를 읽도록 먼저
+	UpdateMeshWallPush(DeltaSeconds);
 	UpdateCameraHeight(DeltaSeconds);
 	UpdateContainerCrouch();
+	UpdatePendingCrouch();
 	UpdateFirstPersonArms();
 	// 카메라를 든 팔을 화면 안쪽으로 (손 카메라 위치가 정해진 다음 다가가는 연출이 그걸 보고 따라가도록 먼저)
 	UpdateCameraHoldView(DeltaSeconds);
@@ -1023,6 +1026,25 @@ void ALCOPlayerCharacter::CrouchPressed()
 		return;
 	}
 
+	// 줍는 동작 중이면 바로 바꾸지 않고 기억해 뒀다가 줍기가 끝나면 적용
+	// (앉아서 줍는 도중 일어서면 몽타주 자세와 섞여 팔이 만세하듯 올라가는 문제 방지. 한 번 더 누르면 취소)
+	if (IsPlayingPickupMontage())
+	{
+		const bool bCurrentTarget = bHasPendingCrouch ? bPendingCrouchState : GetCharacterMovement()->bWantsToCrouch;
+		const bool bNewTarget = bToggleCrouch ? !bCurrentTarget : true;
+		bHasPendingCrouch = (bNewTarget != GetCharacterMovement()->bWantsToCrouch);
+		bPendingCrouchState = bNewTarget;
+		return;
+	}
+
+	// 연타 방지: 바로 전에 눌렀으면 무시 (앉았다 일어났다가 촐싹거리지 않게)
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (Now - LastCrouchToggleTime < CrouchToggleCooldown)
+	{
+		return;
+	}
+	LastCrouchToggleTime = Now;
+
 	// 토글: 웅크리려는 중이면 일어서기, 아니면 웅크리기
 	// (bWantsToCrouch 기준이라 천장에 막혀 못 일어서는 중에 누르면 다시 웅크림으로 취소됨)
 	if (bToggleCrouch && GetCharacterMovement()->bWantsToCrouch)
@@ -1039,6 +1061,128 @@ void ALCOPlayerCharacter::CrouchReleased()
 {
 	// 누르고 있는 동안만 웅크리는 방식일 때만 뗄 때 일어섬
 	if (!bToggleCrouch)
+	{
+		// 줍는 중이면 줍기가 끝난 뒤 일어섬
+		if (IsPlayingPickupMontage())
+		{
+			bHasPendingCrouch = GetCharacterMovement()->bWantsToCrouch;
+			bPendingCrouchState = false;
+			return;
+		}
+		bHasPendingCrouch = false;
+		UnCrouch();
+	}
+}
+
+bool ALCOPlayerCharacter::IsPlayingPickupMontage() const
+{
+	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (!AnimInstance)
+	{
+		return false;
+	}
+
+	for (UAnimMontage* Montage : { PickupMontage.Get(), CrouchPickupMontage.Get() })
+	{
+		const FAnimMontageInstance* Instance = Montage ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+		if (Instance && !Instance->IsStopped())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ALCOPlayerCharacter::UpdateMeshWallPush(float DeltaSeconds)
+{
+	USkeletalMeshComponent* MeshComponent = GetMesh();
+	UWorld* World = GetWorld();
+	if (!MeshComponent || !World)
+	{
+		return;
+	}
+
+	const FTransform ActorTransform = GetActorTransform();
+	const FVector AppliedWorld = ActorTransform.TransformVectorNoScale(AppliedMeshWallPush);
+
+	// 밀어내야 할 양: 캡슐 중심(뼈 높이)에서 각 뼈까지 수평으로 선을 그어, 벽에 막히면 벽 앞(여유만큼)까지 당김
+	// 뼈 위치는 이미 밀어낸 양을 빼서 원래 위치 기준으로 계산 (매 프레임 새로 계산해서 흔들리지 않음)
+	FVector TargetWorld = FVector::ZeroVector;
+	if (bPushMeshFromWallsWhileCrouched && bIsCrouched)
+	{
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(LCOMeshWallPush), false, this);
+		const FVector Center = GetActorLocation();
+		for (const FName& Bone : WallPushBones)
+		{
+			if (!MeshComponent->DoesSocketExist(Bone))
+			{
+				continue;
+			}
+
+			const FVector BoneLocation = MeshComponent->GetSocketLocation(Bone) - AppliedWorld;
+			const FVector Start(Center.X, Center.Y, BoneLocation.Z);
+			const FVector Direction = (BoneLocation - Start).GetSafeNormal2D();
+			if (Direction.IsNearlyZero())
+			{
+				continue;
+			}
+
+			const FVector End = BoneLocation + Direction * WallPushBoneMargin;
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, QueryParams) || Hit.ImpactNormal.Z > 0.7f)
+			{
+				continue;
+			}
+
+			// 바닥은 무시, 벽까지 들어간 만큼 반대로
+			FVector Push = Hit.Location - End;
+			Push.Z = 0.f;
+			if (Push.SizeSquared() > TargetWorld.SizeSquared())
+			{
+				TargetWorld = Push;
+			}
+		}
+		TargetWorld = TargetWorld.GetClampedToMaxSize(WallPushMaxDistance);
+	}
+
+	if (TargetWorld.IsNearlyZero() && AppliedMeshWallPush.IsNearlyZero(0.01f))
+	{
+		return;
+	}
+
+	// 부드럽게 옮김 (앞뒤 / 좌우만 바꿈. 위아래는 웅크리기 처리가 메시 높이를 직접 정해서 건드리지 않음)
+	const FVector NewWorld = FMath::VInterpTo(AppliedWorld, TargetWorld, DeltaSeconds, WallPushInterpSpeed);
+	FVector NewLocal = ActorTransform.InverseTransformVectorNoScale(NewWorld);
+	NewLocal.Z = 0.f;
+	if (NewLocal.IsNearlyZero(0.01f) && TargetWorld.IsNearlyZero())
+	{
+		NewLocal = FVector::ZeroVector;
+	}
+
+	MeshComponent->SetRelativeLocation(MeshComponent->GetRelativeLocation() - AppliedMeshWallPush + NewLocal);
+	AppliedMeshWallPush = NewLocal;
+}
+
+void ALCOPlayerCharacter::UpdatePendingCrouch()
+{
+	if (!bHasPendingCrouch || IsPlayingPickupMontage())
+	{
+		return;
+	}
+
+	// 줍기가 끝남(빠지기 시작) → 눌러 둔 대로 웅크리기 / 일어서기
+	bHasPendingCrouch = false;
+	LastCrouchToggleTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (IsActionBlocked())
+	{
+		return;
+	}
+
+	if (bPendingCrouchState)
+	{
+		Crouch();
+	}
+	else
 	{
 		UnCrouch();
 	}
@@ -1129,6 +1273,23 @@ void ALCOPlayerCharacter::ApplyCameraHeight()
 	{
 		const FVector HeadCameraLocation(SmoothedHeadOffset.X + FirstPersonCameraForwardOffset, SmoothedHeadOffset.Y, CurrentCameraHeight);
 		CameraLocation = FMath::Lerp(CameraLocation, HeadCameraLocation, BodyFollowAlpha);
+	}
+
+	// 1인칭 눈이 벽 안으로 들어가지 않게: 캡슐 중심(같은 높이)에서 눈 위치까지 구를 밀어 보고, 막히면 그 앞에서 멈춤
+	// (웅크려 몸을 숙이면 머리가 캡슐 밖으로 나가서 벽에 붙으면 벽 너머가 보였음)
+	UWorld* World = GetWorld();
+	if (bIsFirstPerson && FirstPersonCameraWallProbeRadius > 0.f && World)
+	{
+		const FTransform ActorTransform = GetActorTransform();
+		const FVector ProbeStart = ActorTransform.TransformPosition(FVector(0.f, 0.f, CameraLocation.Z));
+		const FVector ProbeEnd = ActorTransform.TransformPosition(CameraLocation);
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(LCOFirstPersonCameraWall), false, this);
+		FHitResult Hit;
+		if (World->SweepSingleByChannel(Hit, ProbeStart, ProbeEnd, FQuat::Identity, ECC_Camera,
+			FCollisionShape::MakeSphere(FirstPersonCameraWallProbeRadius), QueryParams))
+		{
+			CameraLocation = ActorTransform.InverseTransformPosition(Hit.Location);
+		}
 	}
 
 	SpringArm->SetRelativeLocation(CameraLocation);
@@ -1428,6 +1589,7 @@ void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
 		{
 			FirstPersonMesh->SetRelativeTransform(FirstPersonMeshBaseRelative);
 		}
+		CameraHoldCenterShift = 0.f;
 		return;
 	}
 
@@ -1454,6 +1616,20 @@ void ALCOPlayerCharacter::UpdateCameraHoldView(float DeltaSeconds)
 	const FVector NewLocation = EyeLocation + TotalRotation.RotateVector(BaseWorld.GetLocation() - EyeLocation)
 		+ ViewQuat.RotateVector(FirstPersonCameraHoldOffset * EasedAlpha);
 	FirstPersonMesh->SetWorldLocationAndRotation(NewLocation, TotalRotation * BaseWorld.GetRotation());
+
+	// 든 카메라를 화면 좌우 가운데로: 방금 옮긴 위치에서 카메라 메시 중심이 시점 기준 좌우로 얼마나 벗어났는지 재서 팔 전체를 그만큼 반대로 옮김
+	// (1인칭 그리기 축소는 눈 기준이라 좌우 0이면 화면에서도 가운데)
+	float TargetCenterShift = 0.f;
+	if (bCameraEquipped && FirstPersonCameraHoldCenterAlpha > 0.f)
+	{
+		const float SideOffset = ViewQuat.UnrotateVector(HeldCameraMesh->Bounds.Origin - EyeLocation).Y;
+		TargetCenterShift = -SideOffset * FirstPersonCameraHoldCenterAlpha;
+	}
+	CameraHoldCenterShift = FMath::FInterpTo(CameraHoldCenterShift, TargetCenterShift, DeltaSeconds, FirstPersonCameraHoldInterpSpeed);
+	if (!FMath::IsNearlyZero(CameraHoldCenterShift))
+	{
+		FirstPersonMesh->AddWorldOffset(ViewQuat.GetRightVector() * CameraHoldCenterShift * EasedAlpha);
+	}
 }
 
 void ALCOPlayerCharacter::UpdateHeldCameraOffset()
@@ -1510,8 +1686,9 @@ void ALCOPlayerCharacter::UpdateHeadBob(float DeltaSeconds)
 	}
 	else if (bIsSprinting)
 	{
+		// 달리기는 걷기보다 확실히 크게 (BP 달리기 크기가 걷기와 비슷해도 최소 SprintBobMinWalkRatio 배)
 		TargetFrequency = SprintBobFrequency;
-		TargetAmplitude = SprintBobAmplitude;
+		TargetAmplitude = FMath::Max(SprintBobAmplitude, WalkBobAmplitude * SprintBobMinWalkRatio);
 	}
 
 	// 걷기 → 달리기 등 상태가 바뀔 때도 부드럽게
@@ -1530,6 +1707,13 @@ void ALCOPlayerCharacter::UpdateHeadBob(float DeltaSeconds)
 	const float Side = FMath::Sin(HeadBobTime * PI) * CurrentBobAmplitude * BobSideRatio;
 
 	Camera->SetRelativeLocation(FVector(0.f, Side, Vertical) * HeadBobAlpha);
+
+	// 달릴 때만: 걸음에 맞춰 좌우로 기울고(좌우 흔들림과 같은 박자) 위아래로 끄덕임(위아래 흔들림과 같은 박자)
+	const bool bSprintBob = bShouldBob && bIsSprinting && !bIsCrouched;
+	SprintBobAlpha = FMath::FInterpTo(SprintBobAlpha, bSprintBob ? 1.f : 0.f, DeltaSeconds, BobBlendSpeed);
+	const float Roll = FMath::Sin(HeadBobTime * PI) * SprintBobRollAngle * SprintBobAlpha;
+	const float Pitch = FMath::Sin(HeadBobTime * 2.f * PI) * SprintBobPitchAngle * SprintBobAlpha;
+	Camera->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
 }
 
 // ---------- 손전등 ----------

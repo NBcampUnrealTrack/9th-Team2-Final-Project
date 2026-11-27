@@ -67,6 +67,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Monologue", meta = (ClampMin = "0.0"))
 	float FadeOutTime = 0.4f;
 
+	// 나타날 때 아래에서 떠오르는 거리 (px). 사라질 때는 이 거리의 절반만큼 위로 흘러가며 사라짐
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Monologue")
+	float FadeDriftDistance = 10.0f;
+
+	// 수첩이 열려 있을 때 독백 패널의 화면 아래 기준 Y 위치 (수첩 아래 빈 공간으로 내려 겹치지 않게)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Monologue")
+	float NotebookOpenOffsetY = -4.0f;
+
 	// 자동 표시 시간 = BaseDuration + 글자 수 × PerCharacterDuration (Min~Max로 제한)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Monologue", meta = (ClampMin = "0.0"))
 	float BaseDuration = 1.5f;
@@ -94,6 +102,15 @@ private:
 
 	// 대화창이 열려 있으면 독백을 띄우지 않고 기다림
 	bool IsDialogueOpen() const;
+
+	// 수첩이 열려 있으면 패널을 아래로 내림 (0.2초마다 확인)
+	// bSnap: 독백이 새로 시작할 때(아직 안 보임) 바로 맞춤. 보이는 중에는 부드럽게 이동
+	void UpdateNotebookAvoidance(float DeltaTime, bool bSnap = false);
+	float NotebookCheckCooldown = 0.0f;
+	float CurrentOffsetY = 0.0f;
+	bool bAvoidingNotebook = false;
+	bool bHasDefaultOffsetY = false;
+	float DefaultOffsetY = 0.0f;
 
 	TArray<FLCOMonologueRequest> Queue;
 	FLCOMonologueRequest Current;

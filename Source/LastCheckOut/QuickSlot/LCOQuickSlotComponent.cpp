@@ -521,6 +521,12 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 			return false;
 		}
 
+		// 휠을 연 동안 이미 마우스 휠로 모드를 바꿨으면 켜진 불은 그대로 둠
+		if (bLightModeChangedInWheel && IsAnyLightOn())
+		{
+			return true;
+		}
+
 		ToggleLight();
 		return true;
 	}
@@ -630,6 +636,7 @@ void ULCOQuickSlotComponent::OpenWheel()
 	}
 
 	bWheelOpen = true;
+	bLightModeChangedInWheel = false;
 	WheelCursor = FVector2D::ZeroVector;
 	SelectedWheelIndex = INDEX_NONE;
 
@@ -838,13 +845,23 @@ void ULCOQuickSlotComponent::SwitchLightMode()
 
 void ULCOQuickSlotComponent::HandleLightModeInput()
 {
-	// 휠이 열려 있으면 손전등 칸의 모드만 바꿈 (떼면 그 모드로 켜짐)
+	// 휠이 열려 있을 때
 	if (bWheelOpen)
 	{
 		if (HasUVLight() && HasFlashlight())
 		{
-			bUVModeSelected = !bUVModeSelected;
-			RefreshWidgets();
+			if (IsAnyLightOn())
+			{
+				// 불이 켜져 있으면 바로 일반 ↔ UV 전환 (bUVModeSelected도 같이 바뀜)
+				SwitchLightMode();
+				bLightModeChangedInWheel = true;
+			}
+			else
+			{
+				// 꺼져 있으면 모드만 바꿈 (손전등 칸에서 떼면 그 모드로 켜짐)
+				bUVModeSelected = !bUVModeSelected;
+				RefreshWidgets();
+			}
 		}
 		return;
 	}

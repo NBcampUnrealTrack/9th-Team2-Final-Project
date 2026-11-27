@@ -91,6 +91,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Notebook")
 	bool IsNotebookOpen() const { return IsInViewport(); }
 
+	// 화면에 열린 수첩이 하나라도 있는지 (인벤토리 / 독백 등에서 사용)
+	static bool IsAnyNotebookOpen(const UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SelectTab(ELCONotebookTab NewTab);
 
@@ -101,6 +104,9 @@ public:
 
 	// 언어 변경 시 열려 있는 수첩 내용을 다시 그림 (LCONotebookUISubsystem에서 호출)
 	void RefreshLocalizedEntries();
+
+	// 위젯에 직접 적힌 고정 문구(탭 이름, 조합 안내, 이전/다음 등)를 현재 언어로 다시 씀
+	void RefreshStaticLabels();
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -148,6 +154,10 @@ protected:
 	// 위치를 알 수 없을 때 문구 (UI.csv 키. 키가 없으면 "현재 위치: 확인 불가")
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
 	FName MapUnknownLocationTextKey = TEXT("NOTEBOOK_MAP_LOCATION_UNKNOWN");
+
+	// 지도 구역 이름 번역 키 접두사 (UI.csv의 "<접두사><구역 이름>", 없으면 데이터 이름 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
+	FString MapAreaNameKeyPrefix = TEXT("NOTEBOOK_MAP_AREA_");
 
 	// 탭별 페이지 제목 (Txt_PageTitle에 표시, 비우면 표시 안 함)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
@@ -852,6 +862,9 @@ private:
 
 	// 0 = 닫힌 책, 1 = 다 펼침
 	float BookOpenAlpha = 1.f;
+
+	FText GetMapAreaDisplayName(const FText& AreaName) const;
+	FText GetTabLabelText(ELCONotebookTab Tab) const;
 
 	bool HasBookAnim() const;
 	void StartOpenAnim();

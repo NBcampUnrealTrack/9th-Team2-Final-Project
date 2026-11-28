@@ -2,12 +2,33 @@
 #include "LastCheckOut.h"
 #include "LastCheckOut/Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Core/LCONavigationConfig.h"
+#include "Framework/Application/SlateApplication.h"
 
 void ULCOGameInstance::Init()
 {
 	Super::Init();
 	// Log Test 
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameInstance] Init"));
+
+	// UI 키보드 이동: 방향키 + WASD (게임 전체 한 번)
+	if (FSlateApplication::IsInitialized() && !IsDedicatedServerInstance())
+	{
+		PrevNavigationConfig = FSlateApplication::Get().GetNavigationConfig();
+		FSlateApplication::Get().SetNavigationConfig(MakeShared<FLCONavigationConfig>());
+	}
+}
+
+void ULCOGameInstance::Shutdown()
+{
+	// 등록 전 설정으로 되돌림 (PIE 종료 후 에디터 창에 WASD 이동이 남지 않게)
+	if (PrevNavigationConfig.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetNavigationConfig(PrevNavigationConfig.ToSharedRef());
+	}
+	PrevNavigationConfig.Reset();
+
+	Super::Shutdown();
 }
 
 void ULCOGameInstance::SetStartMode(ELCOGameStartMode NewMode)

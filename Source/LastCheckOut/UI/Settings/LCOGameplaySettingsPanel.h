@@ -36,6 +36,13 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> InvertLookYCheckBox;
+
+	// 화면 흔들림 (Y축 반전 아래 줄)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CameraShakeText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCheckBox> CameraShakeCheckBox;
 	
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ResetDefaultsButton;
@@ -49,6 +56,9 @@ private:
 
 	UFUNCTION()
 	void HandleInvertLookYChanged(bool bIsChecked);
+
+	UFUNCTION()
+	void HandleCameraShakeChanged(bool bIsChecked);
 
 	UFUNCTION()
 	void HandleResetDefaultsClicked();

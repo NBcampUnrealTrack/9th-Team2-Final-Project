@@ -8,9 +8,9 @@ OUT = R + 'Saved/UIMock/'
 
 # ---- DA_NotebookMap 본관 (에디터에서 읽은 값) ----
 DA = {
-    '2F': dict(min=(-9308, -10509, 350), max=(9308, 3701, 1300), swap=True, fu=False, fv=False, yawoff=90),
-    '1F': dict(min=(-9308, -10509, -250), max=(9308, 3701, 350), swap=True, fu=False, fv=False, yawoff=90),
-    'B1': dict(min=(-9308, -10509, -800), max=(9308, 3701, -250), swap=True, fu=False, fv=False, yawoff=90),
+    '2F': dict(min=(-9153, -10514, 350), max=(9146, 3705, 1300), swap=True, fu=False, fv=False, yawoff=90),
+    '1F': dict(min=(-9153, -10514, -250), max=(9146, 3705, 350), swap=True, fu=False, fv=False, yawoff=90),
+    'B1': dict(min=(-9153, -10514, -800), max=(9146, 3705, -250), swap=True, fu=False, fv=False, yawoff=90),
 }
 ORDER = ['2F', '1F', 'B1']   # DA 배열 순서 = 위젯 판정 순서
 
@@ -67,7 +67,7 @@ for fl in ('B1', '1F', '2F'):
     def label(x, y, t, col):
         d.text((x + 7, y - 9), t, font=font, fill=col, stroke_width=2, stroke_fill=(255, 255, 255))
 
-    plan = json.load(open(R + 'Saved/UIMock/map_cap/%s_plan.json' % fl, encoding='utf8'))
+    plan = json.load(open(R + 'Saved/UIMock/map_cap/v3/%s_plan.json' % fl, encoding='utf8'))
     z = FLOOR_Z[fl]
     # 계단·엘리베이터: 예측 사각형(빨강) vs 그려진 기호 바운드(초록)
     items = [('계단%d' % (i + 1), s[:4]) for i, s in enumerate(plan['stairs'])] + \

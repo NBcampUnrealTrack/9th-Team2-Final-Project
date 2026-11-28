@@ -31,6 +31,7 @@ void ULCOGameplaySettingsPanel::RefreshLocalizedTexts()
 	SetUIText(GameplayTitleText, TEXT("SETTINGS_GAMEPLAY_TITLE"));
 	SetUIText(LookSensitivityText, TEXT("SETTINGS_LOOK_SENSITIVITY"));
 	SetUIText(InvertLookYText, TEXT("SETTINGS_INVERT_LOOK_Y"));
+	SetUIText(CameraShakeText, TEXT("SETTINGS_CAMERA_SHAKE"));
 	SetUIText(ResetDefaultsButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 }
 
@@ -62,6 +63,20 @@ void ULCOGameplaySettingsPanel::HandleInvertLookYChanged(bool bIsChecked)
 	}
 }
 
+void ULCOGameplaySettingsPanel::HandleCameraShakeChanged(bool bIsChecked)
+{
+	if (bUpdatingControls)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[LCOGameplaySettingsPanel] Camera shake changed: %s"), bIsChecked ? TEXT("true") : TEXT("false"));
+	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
+	{
+		GameSettings->SetCameraShakeEnabled(bIsChecked);
+	}
+}
+
 void ULCOGameplaySettingsPanel::HandleResetDefaultsClicked()
 {
 	UE_LOG(LogTemp, Warning, TEXT("[LCOGameplaySettingsPanel] Reset defaults clicked"));
@@ -88,6 +103,12 @@ void ULCOGameplaySettingsPanel::BindControls()
 		InvertLookYCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleInvertLookYChanged);
 	}
 
+	if (CameraShakeCheckBox)
+	{
+		CameraShakeCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCameraShakeChanged);
+		CameraShakeCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleCameraShakeChanged);
+	}
+
 	if (ResetDefaultsButton)
 	{
 		ResetDefaultsButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleResetDefaultsClicked);
@@ -105,6 +126,11 @@ void ULCOGameplaySettingsPanel::UnbindControls()
 	if (InvertLookYCheckBox)
 	{
 		InvertLookYCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleInvertLookYChanged);
+	}
+
+	if (CameraShakeCheckBox)
+	{
+		CameraShakeCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCameraShakeChanged);
 	}
 
 	if (ResetDefaultsButton)
@@ -133,6 +159,10 @@ void ULCOGameplaySettingsPanel::InitializeControls()
 	if (InvertLookYCheckBox)
 	{
 		InvertLookYCheckBox->SetIsChecked(GameSettings->IsInvertLookY());
+	}
+	if (CameraShakeCheckBox)
+	{
+		CameraShakeCheckBox->SetIsChecked(GameSettings->IsCameraShakeEnabled());
 	}
 	bUpdatingControls = false;
 

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/Button.h"
 #include "Styling/SlateTypes.h"
 #include "LCONotebookListItemWidget.generated.h"
 
@@ -34,6 +35,22 @@ public:
 };
 
 /**
+ * 태그 버튼 (키보드 포커스를 받지 않음: 방향키 이동이 항목 사이에서만 움직이게)
+ */
+UCLASS()
+class LASTCHECKOUT_API ULCONotebookTagButton : public UButton
+{
+	GENERATED_BODY()
+
+public:
+	ULCONotebookTagButton(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer)
+	{
+		InitIsFocusable(false);
+	}
+};
+
+/**
  * 수첩 목록 한 줄 (WBP_NotebookListItem의 부모)
  * 왼쪽 페이지 항목 목록, 지도 탭 구역 버튼에 공용으로 사용
  *   Btn_Item     (필수) : 클릭 영역
@@ -42,6 +59,7 @@ public:
  *   Img_Selected (선택) : 선택된 줄 표시 (밑줄, 동그라미 표시 등)
  *   Panel_Tags   (선택) : 태그 표시 줄 (WrapBox 권장, Btn_Item 바깥 아래쪽)
  *                         SetTags를 호출한 항목만 보이고, 지도 버튼 등 태그가 없으면 접혀서 자리를 차지하지 않음
+ *   Img_Focus    (선택) : 키보드 포커스 테두리 (1px. 포커스가 있고 마우스가 올라가 있지 않을 때만 보임)
  */
 UCLASS(Abstract)
 class LASTCHECKOUT_API ULCONotebookListItemWidget : public UUserWidget
@@ -107,11 +125,29 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook|Tag")
 	FOnLCONotebookListItemTagClicked OnTagClicked;
 
+	// 방향키(WASD)로 이 항목에 포커스가 왔을 때만 (마우스 클릭·코드로 준 포커스는 제외)
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")
+	FOnLCONotebookListItemClicked OnItemFocused;
+
+	// 키보드 포커스가 이 항목에서 떠났을 때 (원인 상관없음. 수첩의 읽음 대기 취소용)
+	UPROPERTY(BlueprintAssignable, Category = "LCO|Notebook")
+	FOnLCONotebookListItemClicked OnItemUnfocused;
+
+	// 키보드 포커스 주기 (Btn_Item. 없으면 항목 자체)
+	void FocusItem();
+
+	// 키보드 포커스가 이 항목(또는 안쪽)에 있는지
+	bool IsItemFocused() const { return bFocused; }
+
 	// ULCONotebookTagClickProxy에서 호출
 	void NotifyTagClicked(FName TagKey);
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
+	virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
+	virtual void NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
 
 	// BP 연출용 (선택 시 글씨 색 변경 등)
 	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Notebook")
@@ -197,6 +233,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Img_CheckMark;
 
+	// 키보드 포커스 테두리 (선택. Hidden으로 두면 코드가 켜고 끔)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus;
+
 private:
 	UFUNCTION()
 	void HandleItemClicked();
@@ -204,6 +244,11 @@ private:
 	int32 ItemIndex = INDEX_NONE;
 
 	bool bIsDone = false;
+
+	// 포커스 테두리 (Tick 없이 포커스·마우스 이벤트로만 갱신)
+	bool bFocused = false;
+	bool bHovered = false;
+	void ApplyFocusVisual();
 	bool bShowCheckbox = false;
 	bool bHasThumbnail = false;
 

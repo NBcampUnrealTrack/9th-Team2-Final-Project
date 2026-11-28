@@ -8,6 +8,7 @@
 #include "LCOGameInstance.generated.h"
 
 class ULCOStorySubsystem;
+class FNavigationConfig;
 class ULCONotebookSubsystem;
 
 UENUM(BlueprintType)
@@ -75,6 +76,7 @@ class LASTCHECKOUT_API ULCOGameInstance : public UGameInstance
 public:
 	// 게임 실행 시 1회 호출. GameInstance 적용 여부 확인용 로그
 	virtual void Init() override;
+	virtual void Shutdown() override;
 	
 	// 시작 방식 설정 (메인 메뉴 시작 버튼 LCOMainMenuWidget에서 NewGame으로 설정)
 	UFUNCTION(BlueprintCallable, Category = "LCO|GameStart")
@@ -130,6 +132,10 @@ public:
 	void MarkTitleScreenShown() { bTitleScreenShown = true; }
 
 private:
+	// UI 키보드 이동 설정 (WASD 추가). 등록 전 설정을 보관했다가 Shutdown에서 되돌림
+	// (에디터에서는 PIE와 에디터가 같은 Slate를 써서, 안 되돌리면 PIE를 끈 뒤 에디터 창에도 WASD 이동이 남음)
+	TSharedPtr<FNavigationConfig> PrevNavigationConfig;
+
 	// 현재 시작 방식. 기본값 None
 	// VisibleInstanceOnly: 디버깅 시 디테일 패널에서 값 확인용 (수정은 불가)
 	UPROPERTY(VisibleInstanceOnly, Category = "LCO|GameStart")

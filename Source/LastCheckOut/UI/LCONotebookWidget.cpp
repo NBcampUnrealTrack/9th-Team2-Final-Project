@@ -37,6 +37,9 @@
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Sound/SoundBase.h"
+#include "InputCoreTypes.h"
+#include "Misc/ScopeExit.h"
+#include "Layout/WidgetPath.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
@@ -76,6 +79,9 @@ namespace LCONotebookPage
 void ULCONotebookWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+
+	// 키보드: 수첩 자체도 포커스를 받을 수 있게 (목록이 비었을 때도 Tab 전환·닫기 키가 동작)
+	SetIsFocusable(true);
 
 	if (Btn_Tab_Objective)
 	{
@@ -148,6 +154,22 @@ void ULCONotebookWidget::NativeOnInitialized()
 		Btn_DeductionClear->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionClearClicked);
 	}
 
+	// 버튼 포커스 테두리: 마우스가 올라가 있으면 숨김 (인벤토리 칸과 같은 규칙)
+	{
+		UButton* FrameButtons[NumFocusFrames];
+		UImage* FrameImages[NumFocusFrames];
+		GetFocusFrameWidgets(FrameButtons, FrameImages);
+		for (UButton* Button : FrameButtons)
+		{
+			if (Button)
+			{
+				Button->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleFocusFrameButtonHoverChanged);
+				Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleFocusFrameButtonHoverChanged);
+			}
+		}
+		ApplyFocusFrames();
+	}
+
 	// 태그 검색창 (선택)
 	if (Input_EntrySearch)
 	{
@@ -180,6 +202,14 @@ void ULCONotebookWidget::NativeOnInitialized()
 
 void ULCONotebookWidget::NativeDestruct()
 {
+	CancelReadDwell();
+
+	if (FocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FocusTickerHandle);
+		FocusTickerHandle.Reset();
+	}
+
 	if (ULCONotebookSubsystem* Notebook = GetNotebookSubsystem())
 	{
 		Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::HandleNotebookChanged);
@@ -287,6 +317,15 @@ void ULCONotebookWidget::CloseNotebook()
 	BookAnimState = EBookAnimState::None;
 
 	RemoveFromParent();
+
+	// 닫힌 뒤에 첫 포커스·읽음 처리가 실행되지 않게
+	CancelReadDwell();
+	if (FocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FocusTickerHandle);
+		FocusTickerHandle.Reset();
+	}
+
 	if (bPauseGameWhileOpen)
 	{
 		UGameplayStatics::SetGamePaused(this, false);
@@ -744,6 +783,9 @@ void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 	UpdatePageTitle();
 	RefreshTabVisuals();
 	OnTabChanged(CurrentTab);
+
+	// 열 때·탭을 바꿀 때 첫 포커스 (선택된 항목, 없으면 첫 항목)
+	FocusInitialNextTick();
 }
 
 void ULCONotebookWidget::RefreshTabVisuals()
@@ -1147,6 +1189,17 @@ void ULCONotebookWidget::RebuildEntryList()
 		return;
 	}
 
+	// 항목에 포커스가 있었으면 다시 그린 뒤 포커스를 되돌림 (검색창에서 입력 중이면 그대로)
+	const bool bRefocusAfterRebuild = HasFocusedItem(EntryItemWidgets);
+	CancelReadDwell();   // 목록 인덱스가 바뀌므로
+	ON_SCOPE_EXIT
+	{
+		if (bRefocusAfterRebuild)
+		{
+			FocusInitialNextTick();
+		}
+	};
+
 	// 갱신 전 선택 항목 기억 (내용이 바뀌어도 같은 항목 유지)
 	const FName PrevSelectedID = CurrentEntries.IsValidIndex(SelectedEntryIndex)
 		? CurrentEntries[SelectedEntryIndex].EntryID
@@ -1233,6 +1286,8 @@ void ULCONotebookWidget::RebuildEntryList()
 
 		Item->SetItemData(i, GetEntryTitle(CurrentEntries[i]), CurrentEntries[i].bIsNew);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleEntryClicked);
+		Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleEntryFocused);
+		Item->OnItemUnfocused.AddUniqueDynamic(this, &ThisClass::HandleReadDwellItemUnfocused);
 		if (bShowTagsInList && TabCategory != ELCONotebookCategory::Objective)
 		{
 			ApplyEntryTags(Item, CurrentEntries[i]);
@@ -1278,7 +1333,7 @@ void ULCONotebookWidget::HandleEntryClicked(int32 ItemIndex)
 	SelectEntry(ItemIndex);
 }
 
-void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
+void ULCONotebookWidget::SelectEntry(int32 ItemIndex, bool bMarkRead)
 {
 	if (!CurrentEntries.IsValidIndex(ItemIndex))
 	{
@@ -1336,7 +1391,23 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex)
 		Scroll_Detail->ScrollToStart();
 	}
 
-	// 읽음 처리 (갱신 이벤트로 목록이 다시 그려지지 않도록 막고 처리)
+	// 읽음 처리 (선택할 때만. 키보드 포커스로 지나갈 때는 머문 시간 뒤에 - StartReadDwell)
+	if (bMarkRead)
+	{
+		MarkEntryReadAt(ItemIndex);
+	}
+}
+
+void ULCONotebookWidget::MarkEntryReadAt(int32 ItemIndex)
+{
+	if (!CurrentEntries.IsValidIndex(ItemIndex))
+	{
+		return;
+	}
+
+	FLCONotebookEntry& Entry = CurrentEntries[ItemIndex];
+
+	// 갱신 이벤트로 목록이 다시 그려지지 않도록 막고 처리
 	if (Entry.bIsNew)
 	{
 		Entry.bIsNew = false;
@@ -1460,6 +1531,15 @@ void ULCONotebookWidget::RebuildMapAreaList()
 		return;
 	}
 
+	const bool bRefocusAfterRebuild = HasFocusedItem(MapAreaItemWidgets);
+	ON_SCOPE_EXIT
+	{
+		if (bRefocusAfterRebuild)
+		{
+			FocusInitialNextTick();
+		}
+	};
+
 	Panel_MapAreaList->ClearChildren();
 	MapAreaItemWidgets.Reset();
 
@@ -1500,6 +1580,7 @@ void ULCONotebookWidget::RebuildMapAreaList()
 
 			Item->SetItemData(i, GetMapAreaDisplayName(MapData->Areas[i].AreaName), false);
 			Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleMapAreaClicked);
+			Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleMapAreaFocused);
 			Panel_MapAreaList->AddChild(Item);
 			MapAreaItemWidgets.Add(Item);
 		}
@@ -1625,6 +1706,7 @@ void ULCONotebookWidget::RebuildMapFloorList()
 
 		Item->SetItemData(i, Area->Floors[i].FloorName, false);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleMapFloorClicked);
+		Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleMapFloorFocused);
 		Panel_MapFloorList->AddChild(Item);
 		MapFloorItemWidgets.Add(Item);
 	}
@@ -1936,6 +2018,20 @@ void ULCONotebookWidget::RefreshStaticLabels()
 		const FText Text = GetTabLabelText(Label.Tab);
 		SetLabel(Label.Back, Text);
 		SetLabel(Label.Front, Text);
+	}
+
+	// 키 안내: [Tab] 탭 전환 [Enter] 선택 [Esc] 닫기 (키캡은 WBP 고정)
+	if (Txt_KeyHint_Tab)
+	{
+		Txt_KeyHint_Tab->SetText(GetUIText(TEXT("KEYHINT_TAB_SWITCH")));
+	}
+	if (Txt_KeyHint_Select)
+	{
+		Txt_KeyHint_Select->SetText(GetUIText(TEXT("KEYHINT_SELECT")));
+	}
+	if (Txt_KeyHint_Close)
+	{
+		Txt_KeyHint_Close->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
 	}
 
 	// 조합 탭
@@ -2416,6 +2512,17 @@ void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText
 
 void ULCONotebookWidget::RebuildDeductionCandidates()
 {
+	// 후보에 포커스가 있었으면 다시 그린 뒤 포커스를 되돌림
+	const bool bRefocusAfterRebuild = HasFocusedItem(DeductionItemWidgets);
+	CancelReadDwell();   // 후보 인덱스가 바뀌므로
+	ON_SCOPE_EXIT
+	{
+		if (bRefocusAfterRebuild)
+		{
+			FocusInitialNextTick();
+		}
+	};
+
 	DeductionCandidates.Reset();
 	AllDeductionCandidates.Reset();
 	DeductionItemWidgets.Reset();
@@ -2506,6 +2613,8 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 			Item->SetItemData(i, GetEntryTitle(DeductionCandidates[i]), DeductionCandidates[i].bIsNew);
 			Item->SetSelected(SelectedDeductionIDs.Contains(DeductionCandidates[i].EntryID));
 			Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleDeductionCandidateClicked);
+			Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleDeductionCandidateFocused);
+			Item->OnItemUnfocused.AddUniqueDynamic(this, &ThisClass::HandleReadDwellItemUnfocused);
 			ApplyEntryTags(Item, DeductionCandidates[i]);
 			Item->SetDone(IsEntryDone(DeductionCandidates[i]));
 			Panel_DeductionCandidates->AddChild(Item);
@@ -2619,8 +2728,38 @@ void ULCONotebookWidget::HandleDeductionCandidateClicked(int32 ItemIndex)
 		SelectedDeductionIDs.Add(Entry.EntryID);
 	}
 
-	// 클릭한 항목 내용 보여주기 (추리 항목이면 예전 독백 다시 읽기)
+	// 클릭한 항목 내용 보여주기 + 읽음 처리
+	ShowDeductionCandidateDetail(ItemIndex, true);
+
+	RefreshDeductionSlots();
+}
+
+void ULCONotebookWidget::ShowDeductionCandidateDetail(int32 ItemIndex, bool bMarkRead)
+{
+	if (!DeductionCandidates.IsValidIndex(ItemIndex))
+	{
+		return;
+	}
+
+	const FLCONotebookEntry& Entry = DeductionCandidates[ItemIndex];
+
+	// 항목 내용 보여주기 (추리 항목이면 예전 독백 다시 읽기)
 	SetDeductionResultText(GetEntryDescription(Entry), GetEntryTitle(Entry));
+
+	if (bMarkRead)
+	{
+		MarkDeductionCandidateReadAt(ItemIndex);
+	}
+}
+
+void ULCONotebookWidget::MarkDeductionCandidateReadAt(int32 ItemIndex)
+{
+	if (!DeductionCandidates.IsValidIndex(ItemIndex))
+	{
+		return;
+	}
+
+	FLCONotebookEntry& Entry = DeductionCandidates[ItemIndex];
 
 	// 읽음 처리
 	if (Entry.bIsNew)
@@ -2637,8 +2776,6 @@ void ULCONotebookWidget::HandleDeductionCandidateClicked(int32 ItemIndex)
 			Notebook->MarkEntryAsRead(Entry.EntryID);
 		}
 	}
-
-	RefreshDeductionSlots();
 }
 
 void ULCONotebookWidget::RemoveDeductionSlot(int32 SlotIndex)
@@ -2818,4 +2955,397 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 	}
 
 	OnDeductionResult(Result);
+}
+
+// ======================================================================
+// 키보드 (방향키 / WASD 이동, Enter 선택, Tab 탭 전환, 포커스 테두리)
+// ======================================================================
+
+FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (!IsInViewport())
+	{
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+
+	const FKey Key = InKeyEvent.GetKey();
+
+	// 여닫는 연출 중: 이동·선택·탭 키 무시 (J / Esc는 그대로 → 닫기)
+	if (BookAnimState != EBookAnimState::None)
+	{
+		const bool bMenuKey = Key == EKeys::Tab || Key == EKeys::Enter || Key == EKeys::SpaceBar
+			|| Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right
+			|| Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D;
+		if (bMenuKey)
+		{
+			return FReply::Handled();
+		}
+	}
+
+	// Tab / Shift+Tab: 큰 탭 전환 (인벤토리와 같음). Slate Tab 이동과 IA_Sense(Tab)로 안 넘어가게 항상 소비
+	if (Key == EKeys::Tab)
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			CycleTab(InKeyEvent.IsShiftDown() ? -1 : 1);
+		}
+		return FReply::Handled();
+	}
+
+	// 검색창: Enter / Esc → 목록으로 나감 (Esc 첫 번째는 수첩을 닫지 않음). 나머지는 글자 입력
+	if (IsSearchInputFocused())
+	{
+		if (Key == EKeys::Enter || Key == EKeys::Escape)
+		{
+			FocusInitial();
+			return FReply::Handled();
+		}
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+
+	// 지도 탭: ←→ / A D 로 층 탭 이동 (층 탭이 2개 이상 보일 때만)
+	const int32 FloorStep = (Key == EKeys::Left || Key == EKeys::A) ? -1 : ((Key == EKeys::Right || Key == EKeys::D) ? 1 : 0);
+	if (FloorStep != 0 && CanStepMapFloor())
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			StepMapFloor(FloorStep);
+		}
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCONotebookWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	// 검색창에 입력 중: 검색창이 처리하지 않은 키(J 토글, O 옵션, I 인벤토리 등)가 게임 입력으로 올라가지 않게 막음
+	// (글자는 KeyChar로 따로 들어가므로 입력에는 영향 없음)
+	if (IsInViewport() && IsSearchInputFocused())
+	{
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCONotebookWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// 빈 곳 클릭으로 포커스가 게임 화면으로 빠지면 방향키 조작이 끊기므로 여기서 받음 (인벤토리와 같음)
+	return FReply::Handled();
+}
+
+void ULCONotebookWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+
+	UButton* FrameButtons[NumFocusFrames];
+	UImage* FrameImages[NumFocusFrames];
+	GetFocusFrameWidgets(FrameButtons, FrameImages);
+
+	for (int32 i = 0; i < NumFocusFrames; ++i)
+	{
+		const TSharedPtr<SWidget> SlateButton = FrameButtons[i] ? FrameButtons[i]->GetCachedWidget() : nullptr;
+		FocusFrameFocused[i] = SlateButton.IsValid() && NewWidgetPath.ContainsWidget(SlateButton.Get());
+	}
+
+	ApplyFocusFrames();
+}
+
+void ULCONotebookWidget::HandleFocusFrameButtonHoverChanged()
+{
+	ApplyFocusFrames();
+}
+
+void ULCONotebookWidget::GetFocusFrameWidgets(UButton* (&OutButtons)[NumFocusFrames], UImage* (&OutImages)[NumFocusFrames]) const
+{
+	OutButtons[0] = Btn_DetailPrev;       OutImages[0] = Img_Focus_DetailPrev;
+	OutButtons[1] = Btn_DetailNext;       OutImages[1] = Img_Focus_DetailNext;
+	OutButtons[2] = Btn_ResultPrev;       OutImages[2] = Img_Focus_ResultPrev;
+	OutButtons[3] = Btn_ResultNext;       OutImages[3] = Img_Focus_ResultNext;
+	OutButtons[4] = Btn_DeductionSlot1;   OutImages[4] = Img_Focus_DeductionSlot1;
+	OutButtons[5] = Btn_DeductionSlot2;   OutImages[5] = Img_Focus_DeductionSlot2;
+	OutButtons[6] = Btn_DeductionCombine; OutImages[6] = Img_Focus_DeductionCombine;
+	OutButtons[7] = Btn_DeductionClear;   OutImages[7] = Img_Focus_DeductionClear;
+}
+
+void ULCONotebookWidget::ApplyFocusFrames()
+{
+	UButton* FrameButtons[NumFocusFrames];
+	UImage* FrameImages[NumFocusFrames];
+	GetFocusFrameWidgets(FrameButtons, FrameImages);
+
+	for (int32 i = 0; i < NumFocusFrames; ++i)
+	{
+		if (!FrameImages[i])
+		{
+			continue;
+		}
+
+		const bool bHovered = FrameButtons[i] && FrameButtons[i]->IsHovered();
+		FrameImages[i]->SetVisibility((FocusFrameFocused[i] && !bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+}
+
+void ULCONotebookWidget::FocusInitialNextTick()
+{
+	if (FocusTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FocusTickerHandle);
+	}
+
+	// Core 티커: 일시정지 중에도 동작
+	TWeakObjectPtr<ULCONotebookWidget> WeakThis(this);
+	FocusTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		if (ULCONotebookWidget* Self = WeakThis.Get())
+		{
+			Self->FocusTickerHandle.Reset();
+			Self->FocusInitial();
+		}
+		return false;
+	}));
+}
+
+void ULCONotebookWidget::FocusInitial()
+{
+	if (!IsInViewport())
+	{
+		return;
+	}
+
+	ULCONotebookListItemWidget* Target = nullptr;
+	switch (CurrentTab)
+	{
+	case ELCONotebookTab::Map:
+		Target = PickFocusItem(MapAreaItemWidgets, SelectedMapAreaIndex);
+		break;
+	case ELCONotebookTab::Combine:
+		// 조합 후보는 선택 = 칸 넣기라서 첫 후보부터
+		Target = PickFocusItem(DeductionItemWidgets, INDEX_NONE);
+		break;
+	default:
+		Target = PickFocusItem(EntryItemWidgets, SelectedEntryIndex);
+		break;
+	}
+
+	if (Target)
+	{
+		Target->FocusItem();
+		return;
+	}
+
+	// 목록이 비었으면 수첩 자체 (검색창에 주면 J로 닫기가 막히므로 주지 않음)
+	SetKeyboardFocus();
+}
+
+ULCONotebookListItemWidget* ULCONotebookWidget::PickFocusItem(const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items, int32 PreferredIndex)
+{
+	if (Items.IsValidIndex(PreferredIndex) && Items[PreferredIndex])
+	{
+		return Items[PreferredIndex];
+	}
+
+	for (ULCONotebookListItemWidget* Item : Items)
+	{
+		if (Item)
+		{
+			return Item;
+		}
+	}
+	return nullptr;
+}
+
+bool ULCONotebookWidget::HasFocusedItem(const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items)
+{
+	for (const ULCONotebookListItemWidget* Item : Items)
+	{
+		if (Item && Item->IsItemFocused())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ULCONotebookWidget::CycleTab(int32 Direction)
+{
+	const TPair<UButton*, ELCONotebookTab> Tabs[] =
+	{
+		{ Btn_Tab_Objective, ELCONotebookTab::Objective },
+		{ Btn_Tab_Clue,      ELCONotebookTab::Clue },
+		{ Btn_Tab_Testimony, ELCONotebookTab::Testimony },
+		{ Btn_Tab_Photo,     ELCONotebookTab::Photo },
+		{ Btn_Tab_Map,       ELCONotebookTab::Map },
+		{ Btn_Tab_Deduction, ELCONotebookTab::Deduction },
+		{ Btn_Tab_Combine,   ELCONotebookTab::Combine },
+	};
+
+	// 버튼이 없거나 숨긴 탭은 건너뜀
+	TArray<ELCONotebookTab> Available;
+	for (const TPair<UButton*, ELCONotebookTab>& Tab : Tabs)
+	{
+		if (Tab.Key && Tab.Key->GetVisibility() != ESlateVisibility::Collapsed && Tab.Key->GetVisibility() != ESlateVisibility::Hidden)
+		{
+			Available.Add(Tab.Value);
+		}
+	}
+
+	if (Available.Num() == 0)
+	{
+		return;
+	}
+
+	const int32 Count = Available.Num();
+	const int32 CurrentIndex = Available.IndexOfByKey(CurrentTab);
+	const int32 NextIndex = (CurrentIndex == INDEX_NONE)
+		? 0
+		: (CurrentIndex + (Direction >= 0 ? 1 : Count - 1)) % Count;
+
+	// 탭 소리 + SelectTab (SelectTab 끝에서 첫 포커스)
+	SelectTabByPlayer(Available[NextIndex]);
+}
+
+bool ULCONotebookWidget::CanStepMapFloor() const
+{
+	if (CurrentTab != ELCONotebookTab::Map || !Panel_MapFloorList || Panel_MapFloorList->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return false;
+	}
+
+	const FLCONotebookMapArea* Area = GetSelectedMapArea();
+	return Area && Area->Floors.Num() >= 2;
+}
+
+void ULCONotebookWidget::StepMapFloor(int32 Direction)
+{
+	const FLCONotebookMapArea* Area = GetSelectedMapArea();
+	if (!Area || Area->Floors.Num() == 0)
+	{
+		return;
+	}
+
+	// 층 탭 순서 = DA 순서(위층부터) → 오른쪽(+1)이 아래층. 끝에서 멈춤
+	const int32 NextIndex = FMath::Clamp(SelectedMapFloorIndex + Direction, 0, Area->Floors.Num() - 1);
+	if (NextIndex == SelectedMapFloorIndex)
+	{
+		return;
+	}
+
+	const bool bFloorHadFocus = HasFocusedItem(MapFloorItemWidgets);
+	SelectMapFloor(NextIndex);
+
+	if (bFloorHadFocus && MapFloorItemWidgets.IsValidIndex(NextIndex) && MapFloorItemWidgets[NextIndex])
+	{
+		MapFloorItemWidgets[NextIndex]->FocusItem();
+	}
+}
+
+bool ULCONotebookWidget::IsSearchInputFocused() const
+{
+	const UEditableTextBox* SearchBoxes[] = { Input_EntrySearch, Input_DeductionSearch };
+	for (const UEditableTextBox* Box : SearchBoxes)
+	{
+		if (Box && (Box->HasKeyboardFocus() || Box->HasFocusedDescendants()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ULCONotebookWidget::HandleEntryFocused(int32 ItemIndex)
+{
+	// 수납장처럼 포커스만 옮겨도 상세가 따라옴. 읽음은 Enter / 클릭, 또는 1초 머물렀을 때
+	if (ItemIndex != SelectedEntryIndex)
+	{
+		SelectEntry(ItemIndex, /*bMarkRead=*/false);
+	}
+	StartReadDwell(ItemIndex, /*bDeduction=*/false);
+}
+
+void ULCONotebookWidget::HandleMapAreaFocused(int32 ItemIndex)
+{
+	if (ItemIndex != SelectedMapAreaIndex)
+	{
+		SelectMapArea(ItemIndex);
+	}
+}
+
+void ULCONotebookWidget::HandleMapFloorFocused(int32 ItemIndex)
+{
+	if (ItemIndex != SelectedMapFloorIndex)
+	{
+		SelectMapFloor(ItemIndex);
+	}
+}
+
+void ULCONotebookWidget::HandleDeductionCandidateFocused(int32 ItemIndex)
+{
+	// 조합 탭: 포커스로는 설명만 바꿈. 칸에 넣고 빼기는 Enter(클릭)로만, 읽음은 1초 머물렀을 때
+	ShowDeductionCandidateDetail(ItemIndex, /*bMarkRead=*/false);
+	StartReadDwell(ItemIndex, /*bDeduction=*/true);
+}
+
+void ULCONotebookWidget::HandleReadDwellItemUnfocused(int32 ItemIndex)
+{
+	if (ItemIndex == ReadDwellIndex)
+	{
+		CancelReadDwell();
+	}
+}
+
+void ULCONotebookWidget::StartReadDwell(int32 ItemIndex, bool bDeduction)
+{
+	CancelReadDwell();
+
+	// 이미 읽은 항목이면 기다릴 필요 없음
+	const TArray<FLCONotebookEntry>& Entries = bDeduction ? DeductionCandidates : CurrentEntries;
+	if (!Entries.IsValidIndex(ItemIndex) || !Entries[ItemIndex].bIsNew)
+	{
+		return;
+	}
+
+	ReadDwellIndex = ItemIndex;
+	bReadDwellDeduction = bDeduction;
+
+	// Core 티커 (일시정지 중에도 동작). 시간이 되면 아직 같은 항목에 포커스가 있을 때만 읽음
+	TWeakObjectPtr<ULCONotebookWidget> WeakThis(this);
+	ReadDwellTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		ULCONotebookWidget* Self = WeakThis.Get();
+		if (!Self)
+		{
+			return false;
+		}
+
+		Self->ReadDwellTickerHandle.Reset();
+		const int32 Index = Self->ReadDwellIndex;
+		const bool bIsDeduction = Self->bReadDwellDeduction;
+		Self->ReadDwellIndex = INDEX_NONE;
+
+		const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items = bIsDeduction ? Self->DeductionItemWidgets : Self->EntryItemWidgets;
+		if (Self->IsInViewport() && Items.IsValidIndex(Index) && Items[Index] && Items[Index]->IsItemFocused())
+		{
+			if (bIsDeduction)
+			{
+				Self->MarkDeductionCandidateReadAt(Index);
+			}
+			else
+			{
+				Self->MarkEntryReadAt(Index);
+			}
+		}
+		return false;
+	}), FMath::Max(0.f, FocusReadDelay));
+}
+
+void ULCONotebookWidget::CancelReadDwell()
+{
+	if (ReadDwellTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ReadDwellTickerHandle);
+		ReadDwellTickerHandle.Reset();
+	}
+	ReadDwellIndex = INDEX_NONE;
 }

@@ -40,7 +40,7 @@ def rot_paste(layer, angle_deg_cw, x, y):
 
 # 종이 + 모눈 (같은 레이어로 -1.2도)
 paper = Image.new('RGBA', (OV_W, OV_H), BP + (255,))
-tile = Image.open('../../../Content/UI/NoteBook/Textures/Deco/T_NB_BlueprintGrid.png').convert('RGBA')
+tile = Image.open('../../../../Content/UI/NoteBook/Textures/Deco/T_NB_BlueprintGrid.png').convert('RGBA')
 t = int(round(52.6 * S))
 tile = tile.resize((t, t), Image.LANCZOS)
 for yy in range(0, OV_H, t):
@@ -69,15 +69,15 @@ ImageDraw.Draw(tl).text((0, 0), title, font=f, fill=NAVY + (255,))
 rot_paste(tl, -1.2, ox + 26 * S, oy + 16 * S)
 
 # 도장
-st = Image.open('../../../Content/UI/NoteBook/Textures/Deco/T_NB_Stamp_Copy1993.png').convert('RGBA').resize((130 * S, 27 * S), Image.LANCZOS)
+st = Image.open('../../../../Content/UI/NoteBook/Textures/Deco/T_NB_Stamp_Copy1993.png').convert('RGBA').resize((130 * S, 27 * S), Image.LANCZOS)
 rot_paste(st, 8, ox + OV_W - 22 * S - st.width, oy + OV_H - 10 * S - st.height)
 
 # 현재 위치 마커 예시 (Canvas_MapMarker: 지도와 같은 크기·같은 -1.2도. 위치 = UV x 지도 크기, 화살표 각도 = Yaw + 90)
 if MARKER:
     (mx, my, yaw) = MARKER
-    u = (mx + 9308) / 18616.0
-    v = (my + 10509) / 14210.0
-    mk = Image.open('../../../Content/UI/NoteBook/Textures/Deco/T_NB_MapMarker.png').convert('RGBA').resize((18 * S, 18 * S), Image.LANCZOS)
+    u = (mx + 9153) / 18299.0
+    v = (my + 10514) / 14219.0
+    mk = Image.open('../../../../Content/UI/NoteBook/Textures/Deco/T_NB_MapMarker.png').convert('RGBA').resize((18 * S, 18 * S), Image.LANCZOS)
     layer = Image.new('RGBA', mp.size, (0, 0, 0, 0))
     mkr = mk.rotate(-(yaw + 90), expand=True, resample=Image.BICUBIC)
     layer.alpha_composite(mkr, (int(u * mp.width - mkr.width / 2), int(v * mp.height - mkr.height / 2)))

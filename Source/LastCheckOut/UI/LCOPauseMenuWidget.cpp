@@ -16,6 +16,7 @@
 #include "UI/LCOPhoneMenuWidget.h"
 #include "UI/Settings/LCOSettingsWidget.h"
 #include "UI/LCOUIDebug.h"
+#include "Containers/Ticker.h"
 
 void ULCOPauseMenuWidget::NativeOnInitialized()
 {
@@ -104,6 +105,9 @@ void ULCOPauseMenuWidget::OpenPauseMenu()
 	// 기존 메뉴를 먼저 닫아 입력 복구가 일시정지 메뉴의 UI 모드를 덮어쓰지 않도록 한다.
 	CloseOtherMenus();
 
+	// 지난번에 설정창과 함께 닫혔으면 숨긴 내용을 되돌려 둠
+	RestoreMenuContent();
+
 	AddToViewport(5);
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
@@ -130,11 +134,12 @@ void ULCOPauseMenuWidget::ClosePauseMenu()
 		return;
 	}
 
-	// 설정 위젯이 떠 있으면 같이 닫음
+	// 설정 위젯이 떠 있으면 같이 닫음 (설정창 닫힘 알림을 거치지 않으므로 숨긴 내용도 여기서 되돌림)
 	if (SettingsWidget && SettingsWidget->IsInViewport())
 	{
 		SettingsWidget->RemoveFromParent();
 	}
+	RestoreMenuContent();
 
 	RemoveFromParent();
 	UGameplayStatics::SetGamePaused(this, false);
@@ -324,12 +329,66 @@ bool ULCOPauseMenuWidget::CloseSettingsWidget()
 
 void ULCOPauseMenuWidget::HandleSettingsClosed()
 {
+	// 숨겼던 메뉴 내용 다시 표시
+	RestoreMenuContent();
+
 	// 일시정지 메뉴로 돌아왔을 때 키보드 / 패드 포커스는 설정 버튼에 (일시정지 메뉴까지 닫히는 중이면 무시)
 	if (IsInViewport() && Btn_Settings)
 	{
 		Btn_Settings->SetKeyboardFocus();
+
+		// 방금 다시 보이게 한 버튼이라 다음 프레임에 한 번 더 (Core 티커: 일시정지 중에도 동작)
+		TWeakObjectPtr<ULCOPauseMenuWidget> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+		{
+			ULCOPauseMenuWidget* Self = WeakThis.Get();
+			const bool bSettingsOpen = Self && Self->SettingsWidget && Self->SettingsWidget->IsInViewport();
+			if (Self && Self->IsInViewport() && !bSettingsOpen && Self->Btn_Settings)
+			{
+				Self->Btn_Settings->SetKeyboardFocus();
+			}
+			return false;
+		}));
 	}
 	LCO_UI_DEBUG_FOCUS(TEXT("PauseMenu.SettingsClosed"));
+}
+
+void ULCOPauseMenuWidget::HideMenuContentForSettings()
+{
+	if (bMenuContentHidden)
+	{
+		return;
+	}
+
+	if (MenuContent)
+	{
+		SavedMenuContentVisibility = MenuContent->GetVisibility();
+		MenuContent->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (KeyHints)
+	{
+		SavedKeyHintsVisibility = KeyHints->GetVisibility();
+		KeyHints->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	bMenuContentHidden = true;
+}
+
+void ULCOPauseMenuWidget::RestoreMenuContent()
+{
+	if (!bMenuContentHidden)
+	{
+		return;
+	}
+
+	if (MenuContent)
+	{
+		MenuContent->SetVisibility(SavedMenuContentVisibility);
+	}
+	if (KeyHints)
+	{
+		KeyHints->SetVisibility(SavedKeyHintsVisibility);
+	}
+	bMenuContentHidden = false;
 }
 
 void ULCOPauseMenuWidget::SetPlayerUIMode(bool bEnable)
@@ -390,6 +449,9 @@ void ULCOPauseMenuWidget::HandleSettingsClicked()
 
 		// 일시정지 메뉴보다 위에 표시
 		SettingsWidget->AddToViewport(10);
+
+		// 뒤에 비쳐 보이지 않게, 키보드 포커스가 넘어오지 않게 메뉴 내용 숨김 (닫히면 HandleSettingsClosed에서 표시)
+		HideMenuContentForSettings();
 	}
 }
 

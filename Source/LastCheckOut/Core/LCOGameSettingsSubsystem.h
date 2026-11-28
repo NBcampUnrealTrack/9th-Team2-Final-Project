@@ -7,6 +7,9 @@
 #include "LCOGameSettingsSubsystem.generated.h"
 
 class ALCOPlayerCharacter;
+class AGameModeBase;
+class APawn;
+class APlayerController;
 class ULCOGameSettingsSaveGame;
 class UInputMappingContext;
 class UEnhancedInputUserSettings;
@@ -140,6 +143,7 @@ public:
 	// 게임 시작 시 저장된 설정을 불러와 밝기 적용
 	// (해상도 / 화면 모드 / 품질은 엔진이 시작할 때 GameUserSettings.ini 값을 자동 적용)
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	// 그래픽 (Set 후 ApplyGraphicsSettings를 불러야 실제 적용)
 
@@ -252,7 +256,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")
 	void SetInvertLookY(bool bInvert);
 
-	// 저장된 감도 / Y축 반전을 캐릭터에 적용 (LCOGameMode가 새 캐릭터 생성 후 호출)
+	// 화면(카메라) 흔들림. 끄면
+	//  - PlayerCameraManager의 카메라 흔들림 처리기(UCameraModifier_CameraShake)를 꺼서 StartCameraShake로 시작한 모든 흔들림이 화면에 적용되지 않음
+	//  - 캐릭터 헤드밥도 끔 (끄기 전 값을 기억했다가 다시 켤 때 그 값으로 복원 → 캐릭터 BP 설정 존중)
+	// 흔들림을 만드는 쪽 코드는 그대로
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Gameplay")
+	bool IsCameraShakeEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")
+	void SetCameraShakeEnabled(bool bEnable);
+
+	// 카메라 흔들림 설정을 플레이어 카메라·캐릭터 헤드밥에 적용 (nullptr이면 모든 로컬 플레이어)
+	// 맵 이동·플레이어 생성·리스폰 때 자동 호출 (GameModePostLogin, 빙의 변경, ApplyGameplaySettingsToPlayer)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")
+	void ApplyCameraShakeSetting(APlayerController* PlayerController = nullptr) const;
+
+	// 저장된 감도 / Y축 반전 / 카메라 흔들림을 캐릭터에 적용 (LCOGameMode가 새 캐릭터 생성 후 호출)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")
 	void ApplyGameplaySettingsToPlayer(ALCOPlayerCharacter* Player) const;
 
@@ -288,7 +307,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings")
 	void ResetToDefaults();
 
-	// 게임플레이 탭 기본값 (감도 / Y축 반전)
+	// 게임플레이 탭 기본값 (감도 / Y축 반전 / 카메라 흔들림)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings")
 	void ResetGameplayToDefaults();
 
@@ -311,6 +330,22 @@ public:
 	static constexpr int32 DefaultGraphicsPreset = 2;
 
 private:
+	// 맵이 열리고 플레이어 컨트롤러(= 새 PlayerCameraManager)가 생길 때 카메라 흔들림 설정 적용
+	void HandleGameModePostLogin(AGameModeBase* GameMode, APlayerController* NewPlayer);
+	FDelegateHandle PostLoginHandle;
+
+	// 캐릭터가 새로 빙의될 때 (맵 이동·리스폰) 같은 규칙으로 적용
+	UFUNCTION()
+	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+	// 헤드밥 끄기/복원 (캐릭터 공개 함수 IsHeadBobEnabled / SetHeadBobEnabled만 사용)
+	void ApplyHeadBobSetting(ALCOPlayerCharacter* Player, bool bShakeEnabled) const;
+
+	// 흔들림을 끌 때 기억한 캐릭터 원래 헤드밥 값 (캐릭터가 바뀌면 새로 기억)
+	mutable TWeakObjectPtr<ALCOPlayerCharacter> HeadBobOverrideCharacter;
+	mutable bool bSavedHeadBobEnabled = true;
+	mutable bool bHeadBobOverridden = false;
+
 	// LCO_Settings 슬롯에서 불러오기 (없으면 기본값으로 생성)
 	void LoadSettings();
 

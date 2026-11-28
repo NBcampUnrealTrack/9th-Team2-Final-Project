@@ -200,6 +200,15 @@ void ULCONotebookWidget::NativeOnInitialized()
 	}
 }
 
+void ULCONotebookWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	// 키보드 이동이 이 창 밖(뒤에 있는 다른 위젯·게임 화면)으로 나가지 않게 네 방향 모두 막음
+	// (Stop 경계: 다음 포커스 후보를 이 위젯 안쪽으로만 찾음. 안쪽에 더 갈 곳이 없으면 제자리)
+	SetAllNavigationRules(EUINavigationRule::Stop, NAME_None);
+}
+
 void ULCONotebookWidget::NativeDestruct()
 {
 	CancelReadDwell();

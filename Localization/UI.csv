@@ -140,6 +140,7 @@ SETTINGS_FRAME_UNLIMITED,무제한,Unlimited,無制限,无限制,無限制,Sin l
 SETTINGS_MOTION_BLUR,모션 블러,Motion Blur,モーションブラー,动态模糊,動態模糊,Desenfoque de movimiento,Flou de mouvement,Bewegungsunschärfe,Desfoque de movimento,Liike-epäterävyys
 SETTINGS_LOOK_SENSITIVITY,마우스 감도,Mouse Sensitivity,マウス感度,鼠标灵敏度,滑鼠靈敏度,Sensibilidad del ratón,Sensibilité de la souris,Mausempfindlichkeit,Sensibilidade do mouse,Hiiren herkkyys
 SETTINGS_INVERT_LOOK_Y,Y축 반전,Invert Y-Axis,Y軸反転,反转Y轴,反轉Y軸,Invertir eje Y,Inverser l'axe Y,Y-Achse invertieren,Inverter eixo Y,Käännä Y-akseli
+SETTINGS_CAMERA_SHAKE,화면 흔들림,Camera Shake,画面の揺れ,画面晃动,畫面晃動,Vibración de cámara,Tremblement de l'écran,Kamerawackeln,Tremor da câmera,Kameran tärinä
 SETTINGS_RESET_DEFAULTS,기본값으로,Reset to Default,初期設定に戻す,恢复默认,恢復預設,Restablecer valores,Réinitialiser,Zurücksetzen,Restaurar padrão,Palauta oletukset
 COMMON_APPLY,적용,Apply,適用,应用,套用,Aplicar,Appliquer,Übernehmen,Aplicar,Ota käyttöön
 COMMON_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta

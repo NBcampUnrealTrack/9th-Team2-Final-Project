@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Interaction/LCOContainer.h"
 #include "Interaction/LCODoor.h"
+#include "Interaction/LCODrawerContainer.h"
+#include "Interaction/LCOInspectSpot.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOPhone.h"
 #include "Localization/LCOLocalizationSubsystem.h"
@@ -474,6 +476,26 @@ FText ULCOInteractionPromptSubsystem::GetPromptText(ULCOInteractComponent* Focus
 		return LocalizationSubsystem
 			? LocalizationSubsystem->GetUIText(Door->IsOpen() ? TEXT("INTERACT_CLOSE_DOOR") : TEXT("INTERACT_OPEN_DOOR"))
 			: FocusedComponent->GetInteractPrompt();
+	}
+
+	if (const ALCODrawerContainer* Drawer = Cast<ALCODrawerContainer>(FocusedActor))
+	{
+		if (Drawer->IsLocked() || !LocalizationSubsystem)
+		{
+			return FocusedComponent->GetInteractPrompt(Interactor);
+		}
+		if (Drawer->IsContentsComponent(FocusedComponent))
+		{
+			return LocalizationSubsystem->GetUIText(TEXT("INTERACT_EXAMINE"));
+		}
+		return LocalizationSubsystem->GetUIText(Drawer->IsDrawerOpen() ? TEXT("INTERACT_CLOSE_DRAWER") : TEXT("INTERACT_OPEN_DRAWER"));
+	}
+
+	if (const ALCOInspectSpot* Spot = Cast<ALCOInspectSpot>(FocusedActor))
+	{
+		return LocalizationSubsystem
+			? LocalizationSubsystem->GetUIText(Spot->GetPromptKey())
+			: FocusedComponent->GetInteractPrompt(Interactor);
 	}
 
 	if (Cast<ALCOContainer>(FocusedActor))

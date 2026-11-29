@@ -1,6 +1,9 @@
 #include "Interaction/LCODrawerContainer.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "AI/SuspicionComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "EngineUtils.h"
+#include "Item/LCOFieldItem.h"
 
 ALCODrawerContainer::ALCODrawerContainer()
 {
@@ -11,9 +14,88 @@ ALCODrawerContainer::ALCODrawerContainer()
 
 void ALCODrawerContainer::BeginPlay()
 {
+	// Super에서도 BP BeginPlay / OnInitialized가 실행되므로 닫힌 위치에서 먼저 붙인다.
+	AttachFieldItemsToDrawer();
+
 	Super::BeginPlay();
 
 	OnDrawerInitialized(bDrawerOpen);
+}
+
+void ALCODrawerContainer::AttachFieldItemsToDrawer()
+{
+	TInlineComponentArray<UPrimitiveComponent*> DrawerComponents;
+	GetComponents(DrawerComponents);
+	UPrimitiveComponent* DrawerMesh = nullptr;
+	for (UPrimitiveComponent* Component : DrawerComponents)
+	{
+		if (Component->GetFName() == DrawerMeshComponentName)
+		{
+			DrawerMesh = Component;
+			break;
+		}
+	}
+
+	if (!DrawerMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODrawerContainer] %s: Drawer mesh component '%s' not found"),
+			*GetName(), *DrawerMeshComponentName.ToString());
+		return;
+	}
+
+	const FBox Bounds = DrawerMesh->CalcBounds(DrawerMesh->GetComponentTransform()).GetBox();
+	// 위쪽은 확장하지 않아 위 서랍 바닥의 아이템과 범위가 겹치지 않게 한다.
+	const FBox DrawerBounds = Bounds.ExpandBy(FVector(2.f, 2.f, 2.f), FVector(2.f, 2.f, 0.f));
+	// BeginPlay를 마친 액터 목록에 의존하지 않는다 (ChildActor 서랍과 레벨 아이템의 실행 순서는 보장되지 않음).
+	const FName AttachToDrawerTag(TEXT("AttachToDrawer"));
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Item = *It;
+		if (!IsValid(Item) || Item == this || Item->IsA<ALCODrawerContainer>())
+		{
+			continue;
+		}
+
+		const ALCOFieldItem* FieldItem = Cast<ALCOFieldItem>(Item);
+		if ((!FieldItem && !Item->ActorHasTag(AttachToDrawerTag))
+			|| (FieldItem && FieldItem->IsPickedUp())
+			|| !DrawerBounds.IsInsideOrOn(Item->GetActorLocation()))
+		{
+			continue;
+		}
+
+		USceneComponent* ItemRoot = Item->GetRootComponent();
+		if (!ItemRoot)
+		{
+			continue;
+		}
+
+		// 다른 서랍의 원래 바운드 안에 붙어 있는 아이템은 현재 서랍으로 옮기지 않는다.
+		const UPrimitiveComponent* AttachedMesh = Cast<UPrimitiveComponent>(ItemRoot->GetAttachParent());
+		const ALCODrawerContainer* AttachedDrawer = AttachedMesh ? Cast<ALCODrawerContainer>(AttachedMesh->GetOwner()) : nullptr;
+		if (AttachedDrawer && AttachedDrawer != this && AttachedMesh->GetFName() == AttachedDrawer->DrawerMeshComponentName)
+		{
+			const FBox AttachedBounds = AttachedMesh->CalcBounds(AttachedMesh->GetComponentTransform()).GetBox();
+			if (AttachedBounds.IsInsideOrOn(Item->GetActorLocation()))
+			{
+				continue;
+			}
+		}
+
+		TInlineComponentArray<UPrimitiveComponent*> ItemComponents;
+		Item->GetComponents(ItemComponents);
+		for (UPrimitiveComponent* Component : ItemComponents)
+		{
+			if (Component->IsSimulatingPhysics())
+			{
+				Component->SetSimulatePhysics(false);
+			}
+		}
+
+		// 레벨에 Static으로 배치한 아이템도 움직이는 서랍을 따라갈 수 있어야 한다.
+		ItemRoot->SetMobility(EComponentMobility::Movable);
+		Item->AttachToComponent(DrawerMesh, FAttachmentTransformRules::KeepWorldTransform);
+	}
 }
 
 void ALCODrawerContainer::HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor)

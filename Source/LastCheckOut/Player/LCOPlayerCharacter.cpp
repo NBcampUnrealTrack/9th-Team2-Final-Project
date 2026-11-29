@@ -1241,10 +1241,15 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 	float TargetHeight = bIsCrouched ? CrouchedCameraPivotHeight : CameraPivotHeight;
 
 	// 1인칭: 애니메이션 머리 뼈 높이를 따라감 (앉아도 눈이 실제 머리에 있어서 손 / 다리가 코앞에 오지 않음)
+	// 단, 헤드밥이 꺼져 있고(설정 > 화면 흔들림 끔) 웅크림·루팅 중이 아니면 고정 눈높이(위 CameraPivotHeight)를 그대로 씀
+	// → 걷기 애니메이션의 머리 위아래 움직임이 카메라에 실리지 않음. 켜기/끄기·웅크림 전환은 아래 FInterpTo로 부드럽게 이어짐
 	if (bFirstPersonFollowHead && ViewMode == ELCOViewMode::FirstPerson && GetMesh()->DoesSocketExist(FirstPersonHeadBone))
 	{
 		const FVector HeadLocation = GetMesh()->GetSocketLocation(FirstPersonHeadBone);
-		TargetHeight = (HeadLocation - GetActorLocation()).Z + FirstPersonEyeOffset;
+		if (bHeadBobEnabled || bFollowBody)
+		{
+			TargetHeight = (HeadLocation - GetActorLocation()).Z + FirstPersonEyeOffset;
+		}
 
 		// 몸 따라가기용 머리 앞뒤 / 좌우 위치 (몸 기준). 애니메이션이 바뀔 때 머리가 휙 넘어가도 카메라가 튀지 않게 부드럽게 따라감
 		// 좌우는 기본으로 따라가지 않음 (웅크려 A / D를 번갈아 누르면 좌우로 크게 흔들려서)
@@ -1256,7 +1261,16 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 		bHeadOffsetInitialized = true;
 	}
 
-	CurrentCameraHeight = FMath::FInterpTo(CurrentCameraHeight, TargetHeight, DeltaSeconds, CameraHeightInterpSpeed);
+	// 화면 흔들림 끔 + 웅크림(루팅 아님): 머리 높이를 아주 느리게 따라감 → 웅크려 걸을 때의 짧은 위아래 흔들림은 걸러지고,
+	// 크게 차이 나면(웅크리기 시작 등) 평소 속도로 따라가서 눈이 몸 안으로 들어가지 않음. 루팅 중·흔들림 켬은 지금처럼
+	float HeightInterpSpeed = CameraHeightInterpSpeed;
+	if (!bHeadBobEnabled && bFollowBody && bIsCrouched && !bLootingContainer
+		&& FMath::Abs(TargetHeight - CurrentCameraHeight) < StableCrouchEyeFastFollowDistance)
+	{
+		HeightInterpSpeed = FMath::Min(StableCrouchEyeInterpSpeed, CameraHeightInterpSpeed);
+	}
+
+	CurrentCameraHeight = FMath::FInterpTo(CurrentCameraHeight, TargetHeight, DeltaSeconds, HeightInterpSpeed);
 	ApplyCameraHeight();
 }
 

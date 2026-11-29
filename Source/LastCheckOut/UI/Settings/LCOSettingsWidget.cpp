@@ -257,13 +257,15 @@ void ULCOSettingsWidget::SetupBoundaryNavigation()
 {
 	if (UWidgetSwitcher* Switcher = GetTabSwitcher())
 	{
+		// Custom: 패널 안 ↑↓는 위치(세로 띠) 검사 없이 항상 줄 순서로 (오른쪽 끝 작은 체크박스를 건너뛰고
+		// 아래 하단 버튼으로 가던 문제 방지). 슬라이더 값 조절 중·콤보 목록이 열려 있을 때는 그 위젯이 먼저 처리
 		FCustomWidgetNavigationDelegate PanelUp;
 		PanelUp.BindDynamic(this, &ThisClass::HandleNavigatePanelBoundary);
-		Switcher->SetNavigationRuleCustomBoundary(EUINavigation::Up, PanelUp);
+		Switcher->SetNavigationRuleCustom(EUINavigation::Up, PanelUp);
 
 		FCustomWidgetNavigationDelegate PanelDown;
 		PanelDown.BindDynamic(this, &ThisClass::HandleNavigatePanelBoundary);
-		Switcher->SetNavigationRuleCustomBoundary(EUINavigation::Down, PanelDown);
+		Switcher->SetNavigationRuleCustom(EUINavigation::Down, PanelDown);
 	}
 
 	if (UWidget* LanguageSection = LanguageSectionName.IsNone() ? nullptr : GetWidgetFromName(LanguageSectionName))

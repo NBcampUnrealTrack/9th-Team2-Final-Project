@@ -110,7 +110,7 @@ private:
 	UFUNCTION()
 	UWidget* HandleNavigateTabDown(EUINavigation InNavigation);
 
-	// 패널(SettingsSwitcher) 안에서 위치상 갈 곳이 없을 때 ↑↓ (조작 칸이 오른쪽 열에 있어 세로 이동이 탭 줄·하단 버튼에 닿지 않음)
+	// 패널(SettingsSwitcher) 안 ↑↓ = 항상 줄 순서 (조작 칸이 오른쪽 열에 있고 크기가 달라 위치 기반 이동이 줄을 건너뛰거나 탭 줄에 닿지 않음)
 	//  ↑: 바로 위 줄 → 없으면 (게임 플레이 탭) 언어 줄 → 지금 탭 버튼
 	//  ↓: 바로 아래 줄(하단 버튼 포함) → 없으면 제자리
 	UFUNCTION()

@@ -832,6 +832,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
 	float BodyFollowHeadInterpSpeed = 6.f;
 
+	// 화면 흔들림 끔(헤드밥 꺼짐) + 웅크림(루팅 아님)일 때 카메라 높이가 머리 높이를 따라가는 속도
+	// 작을수록 웅크려 걸을 때의 짧은 위아래 흔들림이 걸러짐 (CameraHeightInterpSpeed보다 작게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float StableCrouchEyeInterpSpeed = 1.5f;
+
+	// 위 상황에서 목표 높이와 이 거리(cm) 이상 차이 나면 평소 속도(CameraHeightInterpSpeed)로 따라감
+	// (웅크리기 시작처럼 큰 움직임은 늦지 않게, 걷기의 작은 흔들림만 느리게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float StableCrouchEyeFastFollowDistance = 8.f;
+
 	// 몸 따라가기 중 머리의 좌우 움직임도 따라갈지 (끄면 앞뒤 숙임만 따라감, 웅크려 옆걸음 때 좌우로 흔들리는 것 방지)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
 	bool bBodyFollowSideways = false;

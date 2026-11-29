@@ -82,6 +82,12 @@ struct FLCOActivityStep
 		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
 	bool bWaitForMontage = true;
 
+	// PlayMontage일 때 몽타주를 반복 재생할지. 켜면 기다리지 않고 바로 다음 동작으로 넘어가며(bWaitForMontage 무시),
+	// 활동이 끝나거나 다음 MoveToSlot으로 걸어가기 시작할 때 몽타주가 멈춘다. (닦기처럼 계속하는 동작을 거리 대기와 함께 쓸 때)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
+	bool bLoopMontage = false;
+
 	// GrabProp일 때 물건이 놓이는 위치. NPC 기준(앞 +X, 오른쪽 +Y)이고, Z는 발바닥 기준 높이(cm)이다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
 		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))

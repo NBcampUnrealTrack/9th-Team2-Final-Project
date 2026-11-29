@@ -13,6 +13,9 @@
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "GameplayTagContainer.h"
 #include "HAL/IConsoleManager.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Camera/CameraModifier_CameraShake.h"
+#include "GameFramework/GameModeBase.h"
 
 namespace
 {
@@ -58,6 +61,78 @@ void ULCOGameSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// 게임 시작 시 적용된 그래픽 값 = 확정 값 (확인 창 되돌리기 기준)
 	CaptureConfirmedGraphics();
+
+	// 맵마다 새로 생기는 PlayerCameraManager에 카메라 흔들림 설정 적용
+	PostLoginHandle = FGameModeEvents::GameModePostLoginEvent.AddUObject(this, &ThisClass::HandleGameModePostLogin);
+}
+
+void ULCOGameSettingsSubsystem::Deinitialize()
+{
+	FGameModeEvents::GameModePostLoginEvent.Remove(PostLoginHandle);
+	PostLoginHandle.Reset();
+
+	Super::Deinitialize();
+}
+
+void ULCOGameSettingsSubsystem::HandleGameModePostLogin(AGameModeBase* GameMode, APlayerController* NewPlayer)
+{
+	// 다른 게임 인스턴스(PIE 여러 창 등)의 로그인은 무시
+	if (!NewPlayer || !NewPlayer->IsLocalController() || NewPlayer->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	ApplyCameraShakeSetting(NewPlayer);
+
+	// 이후 캐릭터가 바뀔 때(리스폰 등)도 헤드밥 규칙 적용
+	NewPlayer->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePossessedPawnChanged);
+}
+
+void ULCOGameSettingsSubsystem::HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
+{
+	if (APlayerController* PC = NewPawn ? Cast<APlayerController>(NewPawn->GetController()) : nullptr)
+	{
+		ApplyCameraShakeSetting(PC);
+	}
+}
+
+void ULCOGameSettingsSubsystem::ApplyHeadBobSetting(ALCOPlayerCharacter* Player, bool bShakeEnabled) const
+{
+	if (!Player)
+	{
+		return;
+	}
+
+	// 다른 캐릭터(맵 이동·리스폰으로 새로 생김)면 기억한 값은 버리고 새 캐릭터 기준으로
+	if (HeadBobOverrideCharacter.Get() != Player)
+	{
+		HeadBobOverrideCharacter = Player;
+		bHeadBobOverridden = false;
+	}
+
+	const bool bBefore = Player->IsHeadBobEnabled();
+	if (!bShakeEnabled)
+	{
+		// 처음 끌 때만 원래 값(캐릭터 BP 설정)을 기억
+		if (!bHeadBobOverridden)
+		{
+			bSavedHeadBobEnabled = bBefore;
+			bHeadBobOverridden = true;
+		}
+		Player->SetHeadBobEnabled(false);
+	}
+	else if (bHeadBobOverridden)
+	{
+		// 무조건 켜지 않고 기억한 원래 값으로 복원
+		Player->SetHeadBobEnabled(bSavedHeadBobEnabled);
+		bHeadBobOverridden = false;
+	}
+
+	// Log Test (화면 흔들림 확인용)
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] HeadBob: Player=%s Shake=%s Before=%s After=%s SavedOriginal=%s"),
+		*GetNameSafe(Player), bShakeEnabled ? TEXT("on") : TEXT("off"),
+		bBefore ? TEXT("true") : TEXT("false"), Player->IsHeadBobEnabled() ? TEXT("true") : TEXT("false"),
+		bSavedHeadBobEnabled ? TEXT("true") : TEXT("false"));
 }
 
 // 그래픽
@@ -626,6 +701,89 @@ void ULCOGameSettingsSubsystem::SetInvertLookY(bool bInvert)
 	OnSettingsChanged.Broadcast();
 }
 
+bool ULCOGameSettingsSubsystem::IsCameraShakeEnabled() const
+{
+	return Settings ? Settings->bCameraShakeEnabled : true;
+}
+
+void ULCOGameSettingsSubsystem::SetCameraShakeEnabled(bool bEnable)
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	Settings->bCameraShakeEnabled = bEnable;
+	SaveSettings();
+
+	// 지금 플레이 중이면 바로 적용
+	ApplyCameraShakeSetting();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] SetCameraShakeEnabled: %s"), bEnable ? TEXT("true") : TEXT("false"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ApplyCameraShakeSetting(APlayerController* PlayerController) const
+{
+	const bool bEnable = IsCameraShakeEnabled();
+
+	auto ApplyTo = [this, bEnable](const APlayerController* PC)
+	{
+		if (!PC)
+		{
+			return;
+		}
+
+		// 헤드밥 (캐릭터가 아직 없으면 빙의 때 다시 적용됨)
+		ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(PC->GetPawn());
+		if (!Player)
+		{
+			// Log Test
+			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] HeadBob: no LCOPlayerCharacter (Pawn=%s)"), *GetNameSafe(PC->GetPawn()));
+		}
+		ApplyHeadBobSetting(Player, bEnable);
+
+		APlayerCameraManager* CameraManager = PC->PlayerCameraManager.Get();
+		if (!CameraManager)
+		{
+			return;
+		}
+
+		// 엔진 기본 처리기 (APlayerCameraManager::DefaultModifiers에 기본으로 들어 있음)
+		UCameraModifier* ShakeModifier = CameraManager->FindCameraModifierByClass(UCameraModifier_CameraShake::StaticClass());
+		if (!ShakeModifier)
+		{
+			return;
+		}
+
+		if (bEnable)
+		{
+			ShakeModifier->EnableModifier();
+		}
+		else
+		{
+			// 바로 끔 (진행 중인 흔들림도 즉시 화면에서 사라짐. 다시 켜면 남은 흔들림은 이어서 보임)
+			ShakeModifier->DisableModifier(/*bImmediate=*/true);
+		}
+	};
+
+	if (PlayerController)
+	{
+		ApplyTo(PlayerController);
+		return;
+	}
+
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		for (const ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
+		{
+			ApplyTo(LocalPlayer ? LocalPlayer->GetPlayerController(GameInstance->GetWorld()) : nullptr);
+		}
+	}
+}
+
 void ULCOGameSettingsSubsystem::ApplyGameplaySettingsToPlayer(ALCOPlayerCharacter* Player) const
 {
 	if (!Player || !Settings)
@@ -635,6 +793,7 @@ void ULCOGameSettingsSubsystem::ApplyGameplaySettingsToPlayer(ALCOPlayerCharacte
 
 	Player->SetLookSensitivity(Settings->LookSensitivity);
 	Player->SetInvertLookY(Settings->bInvertLookY);
+	ApplyCameraShakeSetting(Cast<APlayerController>(Player->GetController()));
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ApplyGameplaySettingsToPlayer: Sensitivity = %.2f, InvertY = %s"),
@@ -663,11 +822,16 @@ void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
 	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
 	Settings->LookSensitivity = Defaults->LookSensitivity;
 	Settings->bInvertLookY = Defaults->bInvertLookY;
+	Settings->bCameraShakeEnabled = Defaults->bCameraShakeEnabled;
 	SaveSettings();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
 	{
 		ApplyGameplaySettingsToPlayer(Player);
+	}
+	else
+	{
+		ApplyCameraShakeSetting();
 	}
 
 	// Log Test
@@ -724,8 +888,9 @@ void ULCOGameSettingsSubsystem::LoadSettings()
 	// Log Test
 	if (Settings)
 	{
-		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Load: Sensitivity = %.2f, InvertY = %s, Brightness = %.2f"),
-			Settings->LookSensitivity, Settings->bInvertLookY ? TEXT("true") : TEXT("false"), Settings->Brightness);
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Load: Sensitivity = %.2f, InvertY = %s, CameraShake = %s, Brightness = %.2f"),
+			Settings->LookSensitivity, Settings->bInvertLookY ? TEXT("true") : TEXT("false"),
+			Settings->bCameraShakeEnabled ? TEXT("true") : TEXT("false"), Settings->Brightness);
 	}
 }
 

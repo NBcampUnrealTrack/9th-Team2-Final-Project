@@ -74,6 +74,13 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_Quit;
 
+	// 설정창이 열려 있는 동안 숨길 내용 (메뉴 버튼 묶음 / 키 안내. 메인 메뉴 MenuContent와 같은 방식)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> MenuContent;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> KeyHints;
+
 private:
 	// LCOPlayerController::OnOptionsRequested (O 키) 수신
 	UFUNCTION()
@@ -100,6 +107,13 @@ private:
 
 	// 설정창이 떠 있으면 설정창의 닫기 처리를 호출 (닫았으면 true)
 	bool CloseSettingsWidget();
+
+	// 설정창을 여는 동안 일시정지 메뉴 내용 숨김(Collapsed) / 다시 표시 (원래 보이기 값으로)
+	void HideMenuContentForSettings();
+	void RestoreMenuContent();
+	bool bMenuContentHidden = false;
+	ESlateVisibility SavedMenuContentVisibility = ESlateVisibility::SelfHitTestInvisible;
+	ESlateVisibility SavedKeyHintsVisibility = ESlateVisibility::SelfHitTestInvisible;
 
 	// UI 모드 전환 (LCOPlayerController면 SetUIMode 사용, 아니면 직접 처리)
 	void SetPlayerUIMode(bool bEnable);

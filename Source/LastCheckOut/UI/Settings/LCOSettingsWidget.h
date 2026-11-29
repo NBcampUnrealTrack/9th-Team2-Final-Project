@@ -3,10 +3,12 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/ComboBoxString.h"
+#include "UI/Settings/LCOSettingsRowHighlight.h"
 #include "LCOSettingsWidget.generated.h"
 
 class UButton;
 class UTextBlock;
+class UWidgetSwitcher;
 
 // 설정창이 닫혔을 때 (돌아가기 버튼 / 외부에서 CloseSettings 호출 모두)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOSettingsClosed);
@@ -34,6 +36,27 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+
+	// Tab 키 소비 (Slate 기본 Tab 포커스 이동 막기. 탭 이동은 방향키·WASD로)
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+
+	// 방향키·WASD로 탭 버튼에 포커스가 오면 바로 그 탭으로 전환 + 언어 줄 강조
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
+
+	// 언어 줄 마우스 강조 (마우스가 움직일 때만)
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
+
+	// 탭 버튼 이름 (SettingsSwitcher 페이지 순서와 같게). 버튼 OnClicked → BP SelectTab
+	UPROPERTY(EditAnywhere, Category = "LCO|Settings|Keyboard")
+	TArray<FName> TabButtonNames = { TEXT("GameplayButton"), TEXT("GraphicsButton"), TEXT("AudioButton"), TEXT("ControlsButton") };
+
+	UPROPERTY(EditAnywhere, Category = "LCO|Settings|Keyboard")
+	FName TabSwitcherName = TEXT("SettingsSwitcher");
+
+	// 게임 플레이 탭에서만 보이는 언어 줄 (보이면 탭 버튼 ↓의 첫 줄)
+	UPROPERTY(EditAnywhere, Category = "LCO|Settings|Keyboard")
+	FName LanguageSectionName = TEXT("LanguageSection");
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UComboBoxString> LanguageComboBox;
@@ -82,4 +105,31 @@ private:
 	void SelectCurrentLanguage();
 	void RefreshLocalizedTexts();
 	void ApplyInitialFocus();
+
+	// 탭 버튼 ↓(S) → 지금 탭의 첫 줄
+	UFUNCTION()
+	UWidget* HandleNavigateTabDown(EUINavigation InNavigation);
+
+	// 패널(SettingsSwitcher) 안 ↑↓ = 항상 줄 순서 (조작 칸이 오른쪽 열에 있고 크기가 달라 위치 기반 이동이 줄을 건너뛰거나 탭 줄에 닿지 않음)
+	//  ↑: 바로 위 줄 → 없으면 (게임 플레이 탭) 언어 줄 → 지금 탭 버튼
+	//  ↓: 바로 아래 줄(하단 버튼 포함) → 없으면 제자리
+	UFUNCTION()
+	UWidget* HandleNavigatePanelBoundary(EUINavigation InNavigation);
+
+	// 언어 줄 ↑ → 지금 탭 버튼
+	UFUNCTION()
+	UWidget* HandleNavigateLanguageUp(EUINavigation InNavigation);
+
+	void SetupBoundaryNavigation();
+	UButton* GetActiveTabButton() const;
+
+	// 언어 줄 강조 (패널 안 줄은 각 패널이 강조)
+	FLCOSettingsRowHighlight RowHighlight;
+
+	void SetupTabNavigation();
+	UButton* GetTabButton(int32 Index) const;
+	UWidgetSwitcher* GetTabSwitcher() const;
+
+	// 위젯 트리 순서(위 → 아래)로 처음 나오는 조작 가능한 위젯 (안쪽 UserWidget까지 찾음)
+	static UWidget* FindFirstFocusableWidget(UWidget* Root);
 };

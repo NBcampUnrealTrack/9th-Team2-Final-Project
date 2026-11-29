@@ -22,6 +22,10 @@ public:
 	UPROPERTY()
 	bool bInvertLookY = false;
 
+	// 카메라 흔들림 사용 (PlayerCameraManager의 카메라 흔들림 처리기를 켜고 끔. 예전 저장 파일에 없으면 기본값 true)
+	UPROPERTY()
+	bool bCameraShakeEnabled = true;
+
 	// 밝기 = 엔진 감마 값 (2.2 = 엔진 기본)
 	UPROPERTY()
 	float Brightness = 2.2f;

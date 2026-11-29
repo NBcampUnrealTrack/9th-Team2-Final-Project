@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Containers/Ticker.h"
 #include "Notebook/LCONotebookTypes.h"
 #include "Story/LCOStoryTypes.h"
 #include "LCONotebookWidget.generated.h"
@@ -110,8 +111,19 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+	// ---------- 키보드 ----------
+	// Tab / Shift+Tab 큰 탭 전환, 지도 탭 ←→(A/D) 층 전환, 검색창 Enter/Esc 나가기, 여닫는 연출 중 입력 무시
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	// 검색창에 포커스가 있을 때 검색창이 안 쓴 키(J, O, I 등)를 게임 입력으로 넘기지 않음
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	// 빈 곳을 클릭해도 키보드 포커스가 게임 화면으로 빠지지 않게
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	// 버튼 포커스 테두리 (Img_Focus_*) 갱신 (포커스가 바뀔 때만 불림, Tick 없음)
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 
 	// ---------- BP 연출용 이벤트 ----------
 
@@ -607,6 +619,45 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UEditableTextBox> Input_DeductionSearch;
 
+	// 키보드 포커스로 지나갈 때 이 시간(초) 이상 같은 항목에 머물면 읽음 처리 (Enter / 클릭은 바로)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Keyboard", meta = (ClampMin = "0.0"))
+	float FocusReadDelay = 1.0f;
+
+	// 버튼 키보드 포커스 테두리 (선택, 1px. Hidden으로 두면 코드가 켜고 끔. 마우스가 올라가 있으면 숨김)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DetailPrev;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DetailNext;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_ResultPrev;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_ResultNext;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DeductionSlot1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DeductionSlot2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DeductionCombine;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Img_Focus_DeductionClear;
+
+	// 키 안내 동작 이름 (선택. 키캡 [Tab] [Enter] [Esc]는 WBP에 고정, 이름만 현재 언어로)
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_KeyHint_Tab;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_KeyHint_Select;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
+
 private:
 	// 입력
 	UFUNCTION()
@@ -658,6 +709,27 @@ private:
 	
 	UFUNCTION()
 	void HandleMapFloorClicked(int32 ItemIndex);
+
+	// 방향키로 포커스가 옮겨 왔을 때 (상세가 포커스를 따라감. 조합 후보는 설명만, 칸에 넣기는 Enter)
+	UFUNCTION()
+	void HandleEntryFocused(int32 ItemIndex);
+
+	UFUNCTION()
+	void HandleMapAreaFocused(int32 ItemIndex);
+
+	UFUNCTION()
+	void HandleMapFloorFocused(int32 ItemIndex);
+
+	UFUNCTION()
+	void HandleDeductionCandidateFocused(int32 ItemIndex);
+
+	// 목록 / 조합 후보에서 포커스가 떠남 → 읽음 대기 취소
+	UFUNCTION()
+	void HandleReadDwellItemUnfocused(int32 ItemIndex);
+
+	// 테두리 버튼에 마우스가 올라가고 내려갈 때 (포커스 테두리 숨김/다시 표시)
+	UFUNCTION()
+	void HandleFocusFrameButtonHoverChanged();
 
 	// 추리 탭
 	UFUNCTION()
@@ -713,7 +785,9 @@ private:
 	bool IsEntryDone(const FLCONotebookEntry& Entry) const;
 
 	void RebuildEntryList();
-	void SelectEntry(int32 ItemIndex);
+	// bMarkRead = false: 상세만 보여 줌 (키보드 포커스로 지나갈 때. 읽음은 머문 시간 뒤에)
+	void SelectEntry(int32 ItemIndex, bool bMarkRead = true);
+	void MarkEntryReadAt(int32 ItemIndex);
 	void ClearDetail();
 
 	void RebuildMapAreaList();
@@ -764,6 +838,44 @@ private:
 
 	// 플레이어가 탭 버튼을 눌렀을 때. 다른 탭이면 소리 + SelectTab
 	void SelectTabByPlayer(ELCONotebookTab NewTab);
+
+	// ---------- 키보드 ----------
+	// 첫 포커스: 다음 프레임에 (입력 모드 변경이 포커스를 덮어쓰지 않게, 막 만든 항목이 준비된 뒤)
+	void FocusInitialNextTick();
+	// 현재 탭의 선택된 항목, 없으면 첫 항목. 목록이 비면 수첩 자체 (Tab 전환은 계속 되도록)
+	void FocusInitial();
+	FTSTicker::FDelegateHandle FocusTickerHandle;
+
+	// 보이는 큰 탭 사이를 순환 (Direction: +1 다음, -1 이전)
+	void CycleTab(int32 Direction);
+
+	// 지도 탭에서 층 탭이 2개 이상 보일 때만 true
+	bool CanStepMapFloor() const;
+	// 층 탭 한 칸 이동 (끝에서 멈춤). 층 항목에 포커스가 있었으면 포커스도 따라감
+	void StepMapFloor(int32 Direction);
+
+	// 검색창(목록 / 조합)에 키보드 포커스가 있는지
+	bool IsSearchInputFocused() const;
+
+	// 조합 후보 설명 보여주기 (클릭·포커스 공용, 칸 넣기/빼기는 클릭에서만). bMarkRead = false면 읽음 처리 안 함
+	void ShowDeductionCandidateDetail(int32 ItemIndex, bool bMarkRead);
+	void MarkDeductionCandidateReadAt(int32 ItemIndex);
+
+	// 키보드 포커스로 지나갈 때 읽음 처리: 같은 항목에 FocusReadDelay초 머물면 (포커스가 떠나면 취소)
+	void StartReadDwell(int32 ItemIndex, bool bDeduction);
+	void CancelReadDwell();
+	FTSTicker::FDelegateHandle ReadDwellTickerHandle;
+	int32 ReadDwellIndex = INDEX_NONE;
+	bool bReadDwellDeduction = false;
+
+	static bool HasFocusedItem(const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items);
+	static ULCONotebookListItemWidget* PickFocusItem(const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items, int32 PreferredIndex);
+
+	// 버튼 포커스 테두리: 순서 = 상세◀ / 상세▶ / 결과◀ / 결과▶ / 조합 칸1 / 조합 칸2 / 연결 / 비우기
+	static constexpr int32 NumFocusFrames = 8;
+	void GetFocusFrameWidgets(UButton* (&OutButtons)[NumFocusFrames], UImage* (&OutImages)[NumFocusFrames]) const;
+	void ApplyFocusFrames();
+	bool FocusFrameFocused[NumFocusFrames] = {};
 
 	// 마지막으로 여닫는 소리를 재생한 시각 (FPlatformTime 기준)
 	double LastNotebookSoundTime = -1.0e9;

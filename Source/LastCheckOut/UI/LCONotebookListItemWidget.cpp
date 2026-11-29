@@ -58,6 +58,63 @@ void ULCONotebookListItemWidget::NativeOnInitialized()
 		Panel_Tags->ClearChildren();
 		Panel_Tags->SetVisibility(ESlateVisibility::Collapsed);
 	}
+
+	ApplyFocusVisual();
+}
+
+void ULCONotebookListItemWidget::FocusItem()
+{
+	if (Btn_Item)
+	{
+		Btn_Item->SetKeyboardFocus();
+	}
+	else
+	{
+		SetKeyboardFocus();
+	}
+}
+
+void ULCONotebookListItemWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnAddedToFocusPath(InFocusEvent);
+	bFocused = true;
+	ApplyFocusVisual();
+
+	// 방향키로 옮겨 왔을 때만 알림 (수첩이 상세를 따라 바꿈)
+	if (InFocusEvent.GetCause() == EFocusCause::Navigation)
+	{
+		OnItemFocused.Broadcast(ItemIndex);
+	}
+}
+
+void ULCONotebookListItemWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
+{
+	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
+	bFocused = false;
+	ApplyFocusVisual();
+	OnItemUnfocused.Broadcast(ItemIndex);
+}
+
+void ULCONotebookListItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
+	bHovered = true;
+	ApplyFocusVisual();
+}
+
+void ULCONotebookListItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
+{
+	Super::NativeOnMouseLeave(InMouseEvent);
+	bHovered = false;
+	ApplyFocusVisual();
+}
+
+void ULCONotebookListItemWidget::ApplyFocusVisual()
+{
+	if (Img_Focus)
+	{
+		Img_Focus->SetVisibility((bFocused && !bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
 }
 
 void ULCONotebookListItemWidget::SetItemData(int32 InItemIndex, const FText& InTitle, bool bInIsNew)
@@ -316,7 +373,8 @@ void ULCONotebookListItemWidget::SetTags(const TArray<FName>& TagKeys, const TAr
 			continue;
 		}
 
-		UButton* TagButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+		// 태그 버튼은 포커스를 받지 않음 (방향키 이동이 태그에 걸리지 않게)
+		UButton* TagButton = WidgetTree->ConstructWidget<ULCONotebookTagButton>(ULCONotebookTagButton::StaticClass());
 		UTextBlock* TagText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 		if (!TagButton || !TagText)
 		{

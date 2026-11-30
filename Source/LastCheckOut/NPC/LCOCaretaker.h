@@ -109,9 +109,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick")
 	bool bKickOpensLockedDoor = true;
 
-	// 문 자동 감지는 ALCONPCBase의 NPC|Door 설정을 쓴다. 관리인은 이동 방향 앞의 잠긴 문을 차서 열고,
-	// 잠기지 않은 문은 짧게 멈췄다가 연다. 연 문은 닫지 않는다(bAutoCloseDoorsBehind를 끈다).
-	virtual void HandleDoorAhead(ALCOOpenableBase* Door) override;
+	// 문 자동 감지와 문의 사용법(NPCUsages)은 ALCONPCBase의 NPC|Door 설정을 쓴다.
+	// 관리인은 잠긴 문을 차서 열고(DefaultLockedDoorAction = Kick), 잠기지 않은 문은 공통 로직으로 열며, 연 문은 닫지 않는다(bAutoCloseDoorsBehind를 끈다).
+	virtual void OpenLockedDoorByForce(ALCOOpenableBase* Door) override;
 
 private:
 	// 문 차는 모션(KickAnim)의 스켈레톤과 맞는 메시 컴포넌트를 찾는다.

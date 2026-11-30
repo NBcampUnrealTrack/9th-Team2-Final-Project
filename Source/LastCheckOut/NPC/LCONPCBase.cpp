@@ -1,6 +1,8 @@
 #include "NPC/LCONPCBase.h"
 
 #include "AIController.h"
+#include "NavigationData.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "AI/Activity/LCOActivitySpot.h"
 #include "AI/Chasing/LCOChasingManager.h"
 #include "BehaviorTree/BehaviorTree.h"
@@ -125,17 +127,43 @@ void ALCONPCBase::TickDoorHandling()
 
 void ALCONPCBase::CheckDoorAhead()
 {
-	// 움직이려는 방향(가속)을 쓴다. 문에 막혀 속도가 0이 되어도 가려는 방향은 남아 있다.
 	const UCharacterMovementComponent* Movement = GetCharacterMovement();
 	if (!Movement)
 	{
 		return;
 	}
 
-	FVector Direction = Movement->GetCurrentAcceleration();
+	// 디버그 로그는 1초에 한 번만 남긴다.
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bLog = bDebugDoor && (Now - LastDoorDebugTime >= 1.f);
+
+	// 가려는 방향을 구한다. 경로를 따라 걷는 AI는 가속이 아니라 "요청 속도"로 움직여서 가속이 0이다.
+	// 그래서 이동 중이면 지금 걷는 경로 구간의 방향을 먼저 쓰고, 없으면 가속, 그것도 없으면 속도를 쓴다.
+	// 경로 구간 방향은 문에 막혀 속도가 0이 되어도 남아 있다.
+	FVector Direction = FVector::ZeroVector;
+	const AAIController* AI = Cast<AAIController>(GetController());
+	const UPathFollowingComponent* PathFollowing = AI ? AI->GetPathFollowingComponent() : nullptr;
+	if (PathFollowing && PathFollowing->GetStatus() == EPathFollowingStatus::Moving)
+	{
+		Direction = PathFollowing->GetCurrentDirection();
+	}
+	if (Direction.SizeSquared2D() < KINDA_SMALL_NUMBER)
+	{
+		Direction = Movement->GetCurrentAcceleration();
+	}
+	if (Direction.SizeSquared2D() < KINDA_SMALL_NUMBER)
+	{
+		Direction = GetVelocity();
+	}
 	Direction.Z = 0.f;
 	if (Direction.IsNearlyZero())
 	{
+		if (bLog)
+		{
+			LastDoorDebugTime = Now;
+			UE_LOG(LogTemp, Log, TEXT("[NPCDoor] %s: 가려는 방향이 없어 문 검사를 건너뜀 (속도 %.0f, 배율 %.2f, 문 여는 중 %d) | 경로: %s"),
+				*GetName(), GetVelocity().Size2D(), MoveSpeedScale, bOpeningDoor ? 1 : 0, *DescribePathState());
+		}
 		return;
 	}
 	Direction.Normalize();
@@ -147,7 +175,22 @@ void ALCONPCBase::CheckDoorAhead()
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(NPCDoorAhead), false, this);
 	TArray<FHitResult> Hits;
-	if (!GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Radius), Params))
+	const bool bAnyHit = GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Radius), Params);
+
+	if (bLog)
+	{
+		LastDoorDebugTime = Now;
+		FString HitText;
+		for (const FHitResult& Hit : Hits)
+		{
+			HitText += FString::Printf(TEXT(" [%s / %s 거리 %.0f%s]"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), Hit.Distance, Hit.bStartPenetrating ? TEXT(" 겹침") : TEXT(""));
+		}
+		UE_LOG(LogTemp, Log, TEXT("[NPCDoor] %s: 위치 %s 방향 (%.2f, %.2f) 속도 %.0f | 앞 %.0fcm 검사 결과:%s | 경로: %s"),
+			*GetName(), *Start.ToCompactString(), Direction.X, Direction.Y, GetVelocity().Size2D(), DoorDetectDistance,
+			bAnyHit ? *HitText : TEXT(" 없음"), *DescribePathState());
+	}
+
+	if (!bAnyHit)
 	{
 		return;
 	}
@@ -167,23 +210,92 @@ void ALCONPCBase::CheckDoorAhead()
 			continue;
 		}
 
+		if (bDebugDoor)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[NPCDoor] %s: 닫힌 문 %s 감지 (잠김 %d)"), *GetName(), *Door->GetName(), Door->IsLocked() ? 1 : 0);
+		}
+
 		HandleDoorAhead(Door);
 		return;
 	}
 }
 
+FString ALCONPCBase::DescribePathState() const
+{
+	const AAIController* AI = Cast<AAIController>(GetController());
+	const UPathFollowingComponent* PathFollowing = AI ? AI->GetPathFollowingComponent() : nullptr;
+	if (!PathFollowing)
+	{
+		return TEXT("AI 컨트롤러 없음");
+	}
+
+	const FNavPathSharedPtr Path = PathFollowing->GetPath();
+	if (!Path.IsValid())
+	{
+		return FString::Printf(TEXT("상태 %d, 경로 없음"), static_cast<int32>(PathFollowing->GetStatus()));
+	}
+
+	const TArray<FNavPathPoint>& Points = Path->GetPathPoints();
+	return FString::Printf(TEXT("상태 %d, 점 %d개, 부분 경로 %d, 끝 %s"), static_cast<int32>(PathFollowing->GetStatus()), Points.Num(),
+		Path->IsPartial() ? 1 : 0, Points.Num() > 0 ? *Points.Last().Location.ToCompactString() : TEXT("-"));
+}
+
 void ALCONPCBase::HandleDoorAhead(ALCOOpenableBase* Door)
 {
-	// 일반 NPC는 잠긴 문을 열지 않는다. 막히면 이동이 실패하고 루틴이 다음 지점으로 넘어간다.
-	if (!Door || Door->IsLocked())
+	if (!Door)
 	{
 		return;
 	}
 
-	BeginPlainDoorOpen(Door);
+	// 문에 이 NPC 종류의 사용법이 적혀 있으면 그것을, 없으면 NPC의 기본값을 쓴다.
+	const ALCODoor* DoorActor = Cast<ALCODoor>(Door);
+	const FLCODoorUsage* Usage = DoorActor ? DoorActor->FindNPCUsage(NPCId) : nullptr;
+
+	if (Door->IsLocked())
+	{
+		const ELCODoorLockedAction Action = (Usage && Usage->bOverrideLockedAction) ? Usage->LockedAction : DefaultLockedDoorAction;
+		if (Action == ELCODoorLockedAction::Kick)
+		{
+			OpenLockedDoorByForce(Door);
+		}
+		// Ignore면 열지 않는다. 막히면 이동이 실패하고 루틴이 다음 지점으로 넘어간다.
+		return;
+	}
+
+	if (Usage && !Usage->bCanOpen)
+	{
+		return;
+	}
+
+	BeginPlainDoorOpen(Door, Usage ? Usage->OpenPause : -1.f);
 }
 
-void ALCONPCBase::BeginPlainDoorOpen(ALCOOpenableBase* Door)
+void ALCONPCBase::OpenLockedDoorByForce(ALCOOpenableBase* Door)
+{
+	// 차는 연출이 있는 NPC(관리인)가 재정의한다. 기본은 아무것도 하지 않는다.
+}
+
+bool ALCONPCBase::ShouldCloseBehind(const ALCOOpenableBase* Door) const
+{
+	const ALCODoor* DoorActor = Cast<ALCODoor>(Door);
+	const FLCODoorUsage* Usage = DoorActor ? DoorActor->FindNPCUsage(NPCId) : nullptr;
+	if (Usage)
+	{
+		switch (Usage->CloseBehind)
+		{
+		case ELCODoorCloseBehind::Close:
+			return true;
+		case ELCODoorCloseBehind::LeaveOpen:
+			return false;
+		default:
+			break;
+		}
+	}
+
+	return bAutoCloseDoorsBehind;
+}
+
+void ALCONPCBase::BeginPlainDoorOpen(ALCOOpenableBase* Door, float Pause)
 {
 	if (!Door || bOpeningDoor)
 	{
@@ -198,7 +310,7 @@ void ALCONPCBase::BeginPlainDoorOpen(ALCOOpenableBase* Door)
 	SetMoveSpeedScale(0.f);
 	SetActorTickEnabled(true);
 
-	GetWorldTimerManager().SetTimer(PlainOpenTimer, this, &ALCONPCBase::FinishPlainDoorOpen, FMath::Max(PlainDoorOpenPause, 0.01f), false);
+	GetWorldTimerManager().SetTimer(PlainOpenTimer, this, &ALCONPCBase::FinishPlainDoorOpen, FMath::Max(Pause >= 0.f ? Pause : PlainDoorOpenPause, 0.01f), false);
 }
 
 void ALCONPCBase::FinishPlainDoorOpen()
@@ -210,7 +322,7 @@ void ALCONPCBase::FinishPlainDoorOpen()
 			Door->Open();
 
 			// 지나간 뒤 닫을 문으로 기록한다.
-			if (bAutoCloseDoorsBehind)
+			if (ShouldCloseBehind(Door))
 			{
 				DoorsOpenedByMe.AddUnique(Door);
 			}
@@ -248,9 +360,10 @@ void ALCONPCBase::CheckCloseDoorsBehind()
 			continue;
 		}
 
-		const FVector DoorLocation = Door->GetActorLocation();
-		const bool bFarFromMe = FVector::Dist2D(GetActorLocation(), DoorLocation) > DoorCloseDistance;
-		const bool bPlayerFar = !Player || FVector::Dist2D(Player->GetActorLocation(), DoorLocation) > DoorCloseSafeDistance;
+		// 문 액터의 원점은 경첩 쪽 끝이라 문 앞에 서 있어도 멀게 나온다. 그래서 문 전체(바운딩 박스)에서의 거리로 잰다.
+		const FBox DoorBox = Door->GetComponentsBoundingBox();
+		const bool bFarFromMe = FMath::Sqrt(DoorBox.ComputeSquaredDistanceToPoint(GetActorLocation())) > DoorCloseDistance;
+		const bool bPlayerFar = !Player || FMath::Sqrt(DoorBox.ComputeSquaredDistanceToPoint(Player->GetActorLocation())) > DoorCloseSafeDistance;
 
 		if (bFarFromMe && bPlayerFar)
 		{

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Interaction/LCOInteractionReceiver.h"
+#include "Interaction/LCODoor.h"
 #include "LCONPCBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNPCConversationStarted, AActor*, Partner);
@@ -346,20 +347,41 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (EditCondition = "bAutoCloseDoorsBehind", ClampMin = "50.0", Units = "cm"))
 	float DoorCloseSafeDistance = 250.f;
 
-	// 이동 방향 앞에 닫힌 문이 있을 때 부른다. 기본은 잠기지 않은 문만 짧게 멈춘 뒤 열고, 잠긴 문은 열지 않는다. (관리인은 잠긴 문을 차서 연다)
+	// 문에 사용법(NPCUsages)이 적혀 있지 않을 때 잠긴 문을 만나면 할 일. 일반 NPC는 열지 않고(Ignore), 관리인은 차서 연다(Kick).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door")
+	ELCODoorLockedAction DefaultLockedDoorAction = ELCODoorLockedAction::Ignore;
+
+	// 이동 방향 앞에 닫힌 문이 있을 때 부른다. 문의 사용법(NPCUsages에서 이 NPC의 NPCId에 맞는 항목)이 있으면 그것을, 없으면 이 NPC의 기본값을 쓴다.
+	// 잠기지 않은 문은 짧게 멈춘 뒤 열고, 잠긴 문은 사용법의 LockedAction(없으면 DefaultLockedDoorAction)대로 한다.
 	virtual void HandleDoorAhead(ALCOOpenableBase* Door);
 
-	// 잠기지 않은 문을 PlainDoorOpenPause 동안 멈췄다가 연다.
-	void BeginPlainDoorOpen(ALCOOpenableBase* Door);
+	// LockedAction이 Kick인 잠긴 문을 만났을 때 부른다. 차는 연출이 있는 NPC(관리인)가 재정의한다. 기본은 아무것도 하지 않는다.
+	virtual void OpenLockedDoorByForce(ALCOOpenableBase* Door);
+
+	// 잠기지 않은 문을 Pause초 동안 멈췄다가 연다. (Pause가 0보다 작으면 PlainDoorOpenPause)
+	void BeginPlainDoorOpen(ALCOOpenableBase* Door, float Pause = -1.f);
 
 	bool bOpeningDoor = false;
 
+	// 켜면 문 감지 상태를 1초마다 로그(LogTemp, [NPCDoor])에 남긴다. 이동 방향, 앞에 막고 있는 것, 이동 경로(부분 경로 여부)를 보여 준다. (문제 확인용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Door|Debug")
+	bool bDebugDoor = false;
+
 private:
+	// 디버그 로그를 마지막으로 남긴 시각
+	float LastDoorDebugTime = -100.f;
+
+	// 이동 경로 상태를 한 줄 글자로 만든다. (디버그 로그용)
+	FString DescribePathState() const;
+
 	// 주기적으로 앞의 문을 감지하고, 지나간 문을 닫는다.
 	void TickDoorHandling();
 	void CheckDoorAhead();
 	void CheckCloseDoorsBehind();
 	void FinishPlainDoorOpen();
+
+	// 이 문을 지나간 뒤 닫을지. 문의 사용법이 정하고, 없으면 bAutoCloseDoorsBehind를 따른다.
+	bool ShouldCloseBehind(const ALCOOpenableBase* Door) const;
 
 	TWeakObjectPtr<ALCOOpenableBase> ScriptedDoor;
 	TWeakObjectPtr<ALCOOpenableBase> PlainOpenDoor;

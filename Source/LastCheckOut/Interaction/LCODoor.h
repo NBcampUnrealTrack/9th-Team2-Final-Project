@@ -6,6 +6,54 @@
 
 class ALCOLevelTransitionTrigger;
 
+// NPC가 잠긴 문을 만났을 때 할 일
+UENUM(BlueprintType)
+enum class ELCODoorLockedAction : uint8
+{
+	Ignore,	// 열지 않는다. 막히면 이동이 실패하고 루틴이 다음 지점으로 넘어간다.
+	Kick,	// 발로 차서 연다. (차는 연출이 있는 NPC만 가능. 관리인)
+};
+
+// 지나간 뒤 문을 닫을지. UseNPCDefault면 NPC의 bAutoCloseDoorsBehind를 따른다.
+UENUM(BlueprintType)
+enum class ELCODoorCloseBehind : uint8
+{
+	UseNPCDefault,
+	Close,
+	LeaveOpen,
+};
+
+// 문이 NPC에게 알려 주는 사용법. 문 하나에 NPC 종류별로 여러 개 적을 수 있다.
+USTRUCT(BlueprintType)
+struct FLCODoorUsage
+{
+	GENERATED_BODY()
+
+	// 이 사용법을 쓰는 NPC의 NPCId(예: Caretaker, Cleaner). 비워 두면 따로 적지 않은 모든 NPC에게 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage")
+	FName NPCId;
+
+	// 끄면 이 NPC는 이 문을 자동으로 열지 않는다. (예: 창고 문은 청소부만 열기)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage")
+	bool bCanOpen = true;
+
+	// 켜면 아래 LockedAction을 쓴다. 끄면 NPC의 기본값(일반 NPC는 Ignore, 관리인은 Kick)을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage")
+	bool bOverrideLockedAction = false;
+
+	// 문이 잠겨 있을 때 할 일
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage", meta = (EditCondition = "bOverrideLockedAction"))
+	ELCODoorLockedAction LockedAction = ELCODoorLockedAction::Ignore;
+
+	// 문을 열기 전에 멈추는 시간(초). 0보다 작으면 NPC의 기본값(PlainDoorOpenPause)을 쓴다. (무거운 문은 길게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage", meta = (Units = "s"))
+	float OpenPause = -1.f;
+
+	// 지나간 뒤 이 문을 닫을지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Usage")
+	ELCODoorCloseBehind CloseBehind = ELCODoorCloseBehind::UseNPCDefault;
+};
+
 // 상호작용으로 열고 닫는 문
 // 열기 / 잠금 / 열쇠 로직은 ALCOOpenableBase에서 처리하고, 메시와 열림 연출은 BP 자식에서 구현한다
 // TransitionOnOpen에 맵 이동 트리거를 지정하면 문을 열 때 그 트리거로 맵 이동 (예: 야외맵 → 호텔 정문)
@@ -21,7 +69,14 @@ public:
 	// 맵 이동용 문은 열림 상태를 저장하지 않음 (돌아왔을 때 닫힌 문으로 시작)
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
 
+	// NPC가 이 문을 지나갈 때의 사용법. NPCId가 같은 항목을 먼저, 없으면 NPCId를 비워 둔 항목을, 그것도 없으면 nullptr(NPC의 기본값을 쓴다)을 돌려준다.
+	const FLCODoorUsage* FindNPCUsage(FName NPCId) const;
+
 protected:
+	// NPC가 이 문을 자동으로 지나갈 때의 사용법. NPC 종류(NPCId)별로 적고, 비워 두면 모든 NPC가 자기 기본값으로 지나간다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|NPC")
+	TArray<FLCODoorUsage> NPCUsages;
+
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// 맵 이동 트리거가 지정돼 있으면 열기 + 이동, 아니면 기본 열기 / 닫기

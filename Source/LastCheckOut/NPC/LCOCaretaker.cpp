@@ -21,6 +21,8 @@ ALCOCaretaker::ALCOCaretaker()
 	// 추격 중에는 연 문을 닫지 않는다. (나중에 바뀔 수 있음)
 	bAutoCloseDoorsBehind = false;
 
+	// 잠긴 문은 발로 차서 연다. (문의 사용법이 따로 정하면 그쪽을 따른다)
+	DefaultLockedDoorAction = ELCODoorLockedAction::Kick;
 }
 
 bool ALCOCaretaker::GetNextPatrolLocation(FVector& OutLocation)
@@ -52,12 +54,6 @@ void ALCOCaretaker::BeginPlay()
 	OnConversationEnded.AddDynamic(this, &ALCOCaretaker::HandleConversationEnded);
 }
 
-void ALCOCaretaker::HandleDoorAhead(ALCOOpenableBase* Door)
-{
-	// 잠긴 문은 차서 열고, 잠기지 않은 문은 짧게 멈췄다가 연다. (KickOpenDoor가 문 종류를 나눈다)
-	KickOpenDoor(Door);
-}
-
 void ALCOCaretaker::HandleConversationStarted(AActor* Partner)
 {
 	// 대화가 끝나고 숙임을 다시 펴는 동안에도 Tick이 필요하므로 켠다.
@@ -76,10 +72,15 @@ void ALCOCaretaker::KickOpenDoor(ALCOOpenableBase* Door)
 		return;
 	}
 
-	// 잠기지 않은 문은 차지 않고 짧게 멈춘 뒤 그냥 연다. 차는 연출은 잠긴 문 전용이다.
-	if (!Door->IsLocked())
+	// 문의 사용법과 잠금 여부에 따라 차거나 그냥 연다. (ALCONPCBase::HandleDoorAhead가 나눈다)
+	HandleDoorAhead(Door);
+}
+
+void ALCOCaretaker::OpenLockedDoorByForce(ALCOOpenableBase* Door)
+{
+	// 잠긴 문을 발로 차서 연다. 이미 차는 중이거나 열린 문이면 무시한다.
+	if (!Door || bKickingDoor || Door->IsOpen())
 	{
-		BeginPlainDoorOpen(Door);
 		return;
 	}
 

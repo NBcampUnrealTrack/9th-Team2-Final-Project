@@ -28,6 +28,8 @@ class LASTCHECKOUT_API ULCOInteractComponent : public UStaticMeshComponent
 public:
 	ULCOInteractComponent();
 
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 	// 플레이어에서 상호작용 키 입력 시 호출. 대상에 전달되면 true 반환
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	bool Interact(AActor* Interactor);
@@ -98,6 +100,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction")
 	ELCOHighlightTarget HighlightTarget = ELCOHighlightTarget::Self;
 
+	// 조준 중 대상의 월드 위치 / 회전이 변하면 외곽선을 잠시 숨긴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction|Highlight")
+	bool bHideOutlineWhileMoving = true;
+
+	// 움직임이 멈춘 뒤 외곽선을 다시 표시하기까지의 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction|Highlight", meta = (ClampMin = "0.0", Units = "s", EditCondition = "bHideOutlineWhileMoving"))
+	float HighlightRestoreDelay = 0.1f;
+
 	// 판정 전용 (상호작용 범위를 넓히는 보이지 않는 박스 등)
 	// - 게임 중에는 숨김 (콜리전은 그대로 → 라인트레이스에 감지됨)
 	// - 바라보면 자기 대신, 같은 액터에서 InputID가 같은 일반 LCOInteract에 외곽선 표시 (없으면 소유 액터 전체)
@@ -106,8 +116,24 @@ protected:
 	bool bHitboxOnly = false;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	// 약한 참조를 사용해 외부 액터 / 컴포넌트가 먼저 제거되어도 안전하게 추적한다.
+	struct FHighlightMotionState
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Primitive;
+		FTransform PreviousTransform = FTransform::Identity;
+		float StationaryTime = 0.f;
+		bool bHiddenForMovement = false;
+	};
+
+	void GatherHighlightPrimitives(TArray<UPrimitiveComponent*>& OutPrimitives);
+	void ClearHighlightTracking();
+
+	TArray<FHighlightMotionState> HighlightMotionStates;
+	bool bHighlightRequested = false;
+
 	bool bUseExternalHighlightActors = false;
 
 	UPROPERTY(Transient)

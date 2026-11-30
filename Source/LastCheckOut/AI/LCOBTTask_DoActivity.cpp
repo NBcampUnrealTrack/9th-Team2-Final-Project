@@ -2,7 +2,10 @@
 
 #include "AIController.h"
 #include "AI/Activity/LCOActivitySpot.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Interaction/LCOOpenableBase.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -72,6 +75,9 @@ EBTNodeResult::Type ULCOBTTask_DoActivity::ExecuteTask(UBehaviorTreeComponent& O
 	}
 
 	CachedSpot = Spot;
+
+	// 이 지점의 OpenDoor/CloseDoor 단계가 다루는 문은 NPC가 자동으로 열지 않는다. (문 여는 연출을 지키기 위해)
+	NPC->SetScriptedDoor(Spot->GetLinkedDoor());
 	NPC->SetWalkSpeed();
 	AI->ReceiveMoveCompleted.AddUniqueDynamic(this, &ULCOBTTask_DoActivity::OnMoveCompleted);
 
@@ -145,10 +151,26 @@ void ULCOBTTask_DoActivity::Cleanup()
 	}
 	CachedSpot.Reset();
 
+	// 반복 재생하던 몽타주가 걸어가는 중에도 이어지지 않도록 멈춘다. (CachedNPC가 남아 있는 지금 해야 한다)
+	StopLoopingMontage();
+
 	if (ALCONPCBase* NPC = CachedNPC.Get())
 	{
 		NPC->SetDebugStatus(TEXT("Idle"));
 		NPC->ClearHeadLookTarget();
+		NPC->SetScriptedDoor(nullptr);
+	}
+}
+
+void ULCOBTTask_DoActivity::StopLoopingMontage()
+{
+	UAnimMontage* Montage = LoopingMontage.Get();
+	LoopingMontage.Reset();
+
+	ALCONPCBase* NPC = CachedNPC.Get();
+	if (Montage && NPC)
+	{
+		NPC->StopAnimMontage(Montage);
 	}
 }
 
@@ -217,8 +239,9 @@ void ULCOBTTask_DoActivity::RunNextStep()
 	{
 	case ELCOActivityStepType::MoveToSlot:
 	{
-		// 걸어가기 시작하면 머리는 정면으로 돌아온다.
+		// 걸어가기 시작하면 머리는 정면으로 돌아오고, 반복하던 몽타주도 멈춘다.
 		NPC->ClearHeadLookTarget();
+		StopLoopingMontage();
 
 		const EPathFollowingRequestResult::Type Request = AI->MoveToLocation(Spot->GetSlotLocation(), Spot->GetAcceptRadius(), true, true, true, false);
 		if (Request == EPathFollowingRequestResult::AlreadyAtGoal)
@@ -246,8 +269,23 @@ void ULCOBTTask_DoActivity::RunNextStep()
 		if (Step.Montage)
 		{
 			Length = NPC->PlayAnimMontage(Step.Montage);
+
+			if (Step.bLoopMontage && Length > 0.f)
+			{
+				// 몽타주의 첫 섹션이 끝나면 다시 같은 섹션으로 돌아가게 해서 반복한다. (몽타주 에셋은 건드리지 않는다)
+				const FName FirstSection = Step.Montage->GetSectionName(0);
+				UAnimInstance* AnimInstance = NPC->GetMesh() ? NPC->GetMesh()->GetAnimInstance() : nullptr;
+				if (AnimInstance && FirstSection != NAME_None)
+				{
+					AnimInstance->Montage_SetNextSection(FirstSection, FirstSection, Step.Montage);
+					LoopingMontage = Step.Montage;
+				}
+			}
 		}
-		ScheduleNextStep(Step.bWaitForMontage ? FMath::Max(Length, 0.f) : 0.f);
+
+		// 반복 재생은 끝이 없으므로 기다리지 않고 바로 다음 동작으로 넘어간다.
+		const bool bWait = Step.bWaitForMontage && !Step.bLoopMontage;
+		ScheduleNextStep(bWait ? FMath::Max(Length, 0.f) : 0.f);
 		break;
 	}
 

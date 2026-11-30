@@ -17,6 +17,12 @@ ALCOCaretaker::ALCOCaretaker()
 	// 임시 값. 플레이어 달리기 속도 확정 후 조정
 	WalkSpeed = 150.f;
 	RunSpeed = 500.f;
+
+	// 추격 중에는 연 문을 닫지 않는다. (나중에 바뀔 수 있음)
+	bAutoCloseDoorsBehind = false;
+
+	// 잠긴 문은 발로 차서 연다. (문의 사용법이 따로 정하면 그쪽을 따른다)
+	DefaultLockedDoorAction = ELCODoorLockedAction::Kick;
 }
 
 bool ALCOCaretaker::GetNextPatrolLocation(FVector& OutLocation)
@@ -61,6 +67,18 @@ void ALCOCaretaker::HandleConversationEnded()
 
 void ALCOCaretaker::KickOpenDoor(ALCOOpenableBase* Door)
 {
+	if (!Door || bKickingDoor || bOpeningDoor || Door->IsOpen())
+	{
+		return;
+	}
+
+	// 문의 사용법과 잠금 여부에 따라 차거나 그냥 연다. (ALCONPCBase::HandleDoorAhead가 나눈다)
+	HandleDoorAhead(Door);
+}
+
+void ALCOCaretaker::OpenLockedDoorByForce(ALCOOpenableBase* Door)
+{
+	// 잠긴 문을 발로 차서 연다. 이미 차는 중이거나 열린 문이면 무시한다.
 	if (!Door || bKickingDoor || Door->IsOpen())
 	{
 		return;
@@ -214,7 +232,7 @@ void ALCOCaretaker::Tick(float DeltaSeconds)
 	const float Target = DoorBendZoneCount > 0 ? 1.f : 0.f;
 	DoorBendAlpha = FMath::FInterpConstantTo(DoorBendAlpha, Target, DeltaSeconds, DoorBendBlendSpeed);
 	// 문을 차는 동안은 이동을 멈추고, 모션의 전진(루트 모션)만 반영한다.
-	SetMoveSpeedScale(bKickingDoor ? 0.f : FMath::Lerp(1.f, DoorBendSpeedScale, DoorBendAlpha));
+	SetMoveSpeedScale((bKickingDoor || bOpeningDoor) ? 0.f : FMath::Lerp(1.f, DoorBendSpeedScale, DoorBendAlpha));
 	if (bKickingDoor)
 	{
 		ApplyKickRootMotion();
@@ -224,7 +242,7 @@ void ALCOCaretaker::Tick(float DeltaSeconds)
 	ConversationBendAlpha = FMath::FInterpConstantTo(ConversationBendAlpha, IsInConversation() ? 1.f : 0.f, DeltaSeconds, ConversationBendBlendSpeed);
 
 	// 베이스 Tick이 대화/디버그가 없으면 Tick을 꺼 버리므로, 숙이는 동안과 펴는 동안은 다시 켠다.
-	if (bKickingDoor || DoorBendZoneCount > 0 || DoorBendAlpha > 0.f || ConversationBendAlpha > 0.f)
+	if (bKickingDoor || bOpeningDoor || DoorBendZoneCount > 0 || DoorBendAlpha > 0.f || ConversationBendAlpha > 0.f)
 	{
 		SetActorTickEnabled(true);
 	}

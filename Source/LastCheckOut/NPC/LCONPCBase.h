@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Interaction/LCOInteractionReceiver.h"
+#include "Interaction/LCODoor.h"
 #include "LCONPCBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNPCConversationStarted, AActor*, Partner);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnNPCConversationEnded);
 
 class ALCOActivitySpot;
+class ALCOOpenableBase;
 class UBehaviorTree;
 
 // 이동 위에 상체만 덧씌우는 동작의 종류. 한 번에 하나만 적용된다.
@@ -28,6 +30,21 @@ enum class ENPCPosture : uint8
 {
 	Standing,  // 서 있기 (이동 모션)
 	Sitting    // 의자에 앉기 (앉은 자세 모션, 이동 불가)
+};
+
+// 이름이 붙은 활동 지점 목록. NPC가 상황에 따라 바꿔 쓰는 루틴 한 벌이다. (예: 지배인의 Office)
+USTRUCT(BlueprintType)
+struct FLCORoutineSet
+{
+	GENERATED_BODY()
+
+	// 루틴 세트 이름. SwitchRoutineSet에 이 이름을 넘긴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Routine")
+	FName SetName;
+
+	// 순서대로 도는 활동 지점
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Routine")
+	TArray<TObjectPtr<ALCOActivitySpot>> Spots;
 };
 
 // 호텔 NPC 공용 베이스 (관리인, 직원 등이 상속)
@@ -251,6 +268,10 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "NPC|Routine")
 	TArray<TObjectPtr<ALCOActivitySpot>> Routine;
 
+	// 나중에 바꿔 쓸 루틴 세트들. Routine은 시작할 때 쓰고, 여기 세트는 SwitchRoutineSet으로 이름을 불러 바꾼다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "NPC|Routine")
+	TArray<FLCORoutineSet> RoutineSets;
+
 	// 루틴을 실행할지 여부. 시작할 때 꺼 두었다가 조건이 되면 SetRoutineEnabled(true)로 켠다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Routine")
 	bool bRoutineEnabled = true;
@@ -267,6 +288,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "NPC|Routine")
 	bool IsNPCActive() const { return bNPCActive; }
 
+	// RoutineSets에서 이름이 맞는 세트로 루틴을 바꾸고 처음 지점부터 다시 시작한다.
+	// 지금 하던 지점은 끝까지 마친 뒤 새 세트로 넘어간다. 이미 그 세트를 쓰고 있으면 순서를 되감지 않고 true만 돌려준다.
+	// 이름이 없으면 아무것도 바꾸지 않고 false를 돌려준다.
+	// 트리거나 대화 종료 이벤트(블루프린트)에서 부른다.
+	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
+	bool SwitchRoutineSet(FName SetName);
+
 protected:
 	// 켜면 시작할 때 숨겨지고 루틴이 꺼진다. 트리거가 ActivateNPC를 부를 때 나타나 일을 시작한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Routine")
@@ -275,6 +303,92 @@ protected:
 private:
 	bool bNPCActive = true;
 	int32 RoutineIndex = 0;
+
+	// 지금 쓰는 루틴 세트 이름. 시작할 때 쓰는 Routine은 이름이 없다(NAME_None). 같은 세트로 또 바꾸라는 요청은 무시한다.
+	FName CurrentRoutineSetName;
+
+	// 이번 세트에서 이미 실행한 한 번짜리(bVisitOnce) 지점. 세트를 바꾸면 비운다.
+	TSet<TWeakObjectPtr<ALCOActivitySpot>> VisitedOnceSpots;
+#pragma endregion
+
+#pragma region 문 자동 처리
+public:
+	// 문 여는 연출을 지점의 OpenDoor/CloseDoor 단계가 맡는 동안, 이 문은 자동으로 열지 않는다. (루틴 태스크가 지점을 시작할 때 지정하고 끝나면 비운다)
+	void SetScriptedDoor(ALCOOpenableBase* Door);
+
+	// 잠기지 않은 문을 여는 중(짧게 멈춘 상태)인지
+	UFUNCTION(BlueprintPure, Category = "NPC|Door")
+	bool IsOpeningDoor() const { return bOpeningDoor; }
+
+protected:
+	// 켜면 이동하는 방향 앞에 닫힌 문이 있을 때 스스로 문을 연다. 지점마다 OpenDoor/CloseDoor를 넣지 않아도 길에 있는 문을 지나갈 수 있다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door")
+	bool bAutoOpenDoors = true;
+
+	// 이동 방향 앞 이 거리(cm) 안의 문을 감지한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (ClampMin = "30.0", Units = "cm"))
+	float DoorDetectDistance = 130.f;
+
+	// 문을 감지하는 주기(초). 작을수록 빨리 반응하지만 비용이 는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (ClampMin = "0.02", Units = "s"))
+	float DoorDetectInterval = 0.1f;
+
+	// 잠기지 않은 문을 열기 전에 멈추는 시간(초). 문을 여는 모션이 생기면 그 길이에 맞춘다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (ClampMin = "0.0", Units = "s"))
+	float PlainDoorOpenPause = 0.4f;
+
+	// 켜면 자신이 자동으로 연 문을 지나간 뒤 닫는다. NPC가 문에서 DoorCloseDistance 이상 멀어지고 플레이어가 DoorCloseSafeDistance 안에 없을 때 닫는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door")
+	bool bAutoCloseDoorsBehind = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (EditCondition = "bAutoCloseDoorsBehind", ClampMin = "50.0", Units = "cm"))
+	float DoorCloseDistance = 150.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door", meta = (EditCondition = "bAutoCloseDoorsBehind", ClampMin = "50.0", Units = "cm"))
+	float DoorCloseSafeDistance = 250.f;
+
+	// 문에 사용법(NPCUsages)이 적혀 있지 않을 때 잠긴 문을 만나면 할 일. 일반 NPC는 열지 않고(Ignore), 관리인은 차서 연다(Kick).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Door")
+	ELCODoorLockedAction DefaultLockedDoorAction = ELCODoorLockedAction::Ignore;
+
+	// 이동 방향 앞에 닫힌 문이 있을 때 부른다. 문의 사용법(NPCUsages에서 이 NPC의 NPCId에 맞는 항목)이 있으면 그것을, 없으면 이 NPC의 기본값을 쓴다.
+	// 잠기지 않은 문은 짧게 멈춘 뒤 열고, 잠긴 문은 사용법의 LockedAction(없으면 DefaultLockedDoorAction)대로 한다.
+	virtual void HandleDoorAhead(ALCOOpenableBase* Door);
+
+	// LockedAction이 Kick인 잠긴 문을 만났을 때 부른다. 차는 연출이 있는 NPC(관리인)가 재정의한다. 기본은 아무것도 하지 않는다.
+	virtual void OpenLockedDoorByForce(ALCOOpenableBase* Door);
+
+	// 잠기지 않은 문을 Pause초 동안 멈췄다가 연다. (Pause가 0보다 작으면 PlainDoorOpenPause)
+	void BeginPlainDoorOpen(ALCOOpenableBase* Door, float Pause = -1.f);
+
+	bool bOpeningDoor = false;
+
+	// 켜면 문 감지 상태를 1초마다 로그(LogTemp, [NPCDoor])에 남긴다. 이동 방향, 앞에 막고 있는 것, 이동 경로(부분 경로 여부)를 보여 준다. (문제 확인용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Door|Debug")
+	bool bDebugDoor = false;
+
+private:
+	// 디버그 로그를 마지막으로 남긴 시각
+	float LastDoorDebugTime = -100.f;
+
+	// 이동 경로 상태를 한 줄 글자로 만든다. (디버그 로그용)
+	FString DescribePathState() const;
+
+	// 주기적으로 앞의 문을 감지하고, 지나간 문을 닫는다.
+	void TickDoorHandling();
+	void CheckDoorAhead();
+	void CheckCloseDoorsBehind();
+	void FinishPlainDoorOpen();
+
+	// 이 문을 지나간 뒤 닫을지. 문의 사용법이 정하고, 없으면 bAutoCloseDoorsBehind를 따른다.
+	bool ShouldCloseBehind(const ALCOOpenableBase* Door) const;
+
+	TWeakObjectPtr<ALCOOpenableBase> ScriptedDoor;
+	TWeakObjectPtr<ALCOOpenableBase> PlainOpenDoor;
+	TArray<TWeakObjectPtr<ALCOOpenableBase>> DoorsOpenedByMe;
+	float PreDoorMoveSpeedScale = 1.f;
+	FTimerHandle DoorCheckTimer;
+	FTimerHandle PlainOpenTimer;
 #pragma endregion
 
 #pragma region 머리 위 동작 표시 (디버그)

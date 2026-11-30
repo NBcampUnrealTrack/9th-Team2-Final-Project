@@ -6,7 +6,10 @@
 
 ULCOInteractComponent::ULCOInteractComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// Timeline / 물리 / 액터 이동이 반영된 최종 월드 트랜스폼을 검사한다.
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 
 	// 플레이어 라인트레이스(Visibility 채널)에 감지되도록 충돌 설정
 	SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
@@ -92,19 +95,78 @@ void ULCOInteractComponent::BeginPlay()
 
 void ULCOInteractComponent::SetFocused(bool bFocused)
 {
+	TArray<UPrimitiveComponent*> Primitives;
+	GatherHighlightPrimitives(Primitives);
+
+	if (!bFocused)
+	{
+		ClearHighlightTracking();
+		// 포커스 중 대상 설정이 변경됐거나 처음부터 꺼진 경우에도 기존 끄기 동작을 유지한다.
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			Primitive->SetRenderCustomDepth(false);
+		}
+		return;
+	}
+
+	// 재호출되어도 기존 대상의 숨김 상태와 정지 시간을 유지한다.
+	TArray<FHighlightMotionState> PreviousStates = MoveTemp(HighlightMotionStates);
+	bHighlightRequested = true;
+	HighlightMotionStates.Reserve(Primitives.Num());
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		FHighlightMotionState& State = HighlightMotionStates.AddDefaulted_GetRef();
+		const FHighlightMotionState* PreviousState = PreviousStates.FindByPredicate(
+			[Primitive](const FHighlightMotionState& Entry) { return Entry.Primitive.Get() == Primitive; });
+		if (PreviousState)
+		{
+			State = *PreviousState;
+		}
+		else
+		{
+			State.Primitive = Primitive;
+			State.PreviousTransform = Primitive->GetComponentTransform();
+		}
+		if (!bHideOutlineWhileMoving)
+		{
+			State.bHiddenForMovement = false;
+			State.StationaryTime = 0.f;
+		}
+		Primitive->SetRenderCustomDepth(!State.bHiddenForMovement);
+	}
+	for (const FHighlightMotionState& State : PreviousStates)
+	{
+		if (UPrimitiveComponent* Primitive = State.Primitive.Get())
+		{
+			if (!Primitives.Contains(Primitive))
+			{
+				Primitive->SetRenderCustomDepth(false);
+			}
+		}
+	}
+	SetComponentTickEnabled(bHideOutlineWhileMoving && !HighlightMotionStates.IsEmpty());
+}
+
+void ULCOInteractComponent::GatherHighlightPrimitives(TArray<UPrimitiveComponent*>& OutPrimitives)
+{
+	const auto AddActorPrimitives = [&OutPrimitives](AActor* Actor)
+	{
+		if (!IsValid(Actor))
+		{
+			return;
+		}
+		TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(Actor);
+		for (UPrimitiveComponent* Primitive : PrimitiveComponents)
+		{
+			OutPrimitives.AddUnique(Primitive);
+		}
+	};
+
 	if (bUseExternalHighlightActors)
 	{
 		for (AActor* Actor : ExternalHighlightActors)
 		{
-			if (!IsValid(Actor))
-			{
-				continue;
-			}
-			TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(Actor);
-			for (UPrimitiveComponent* Primitive : PrimitiveComponents)
-			{
-				Primitive->SetRenderCustomDepth(bFocused);
-			}
+			AddActorPrimitives(Actor);
 		}
 		return;
 	}
@@ -119,7 +181,7 @@ void ULCOInteractComponent::SetFocused(bool bFocused)
 		{
 			if (Component != this && !Component->bHitboxOnly && Component->InputID == InputID)
 			{
-				Component->SetFocused(bFocused);
+				Component->GatherHighlightPrimitives(OutPrimitives);
 				bForwarded = true;
 			}
 		}
@@ -129,27 +191,97 @@ void ULCOInteractComponent::SetFocused(bool bFocused)
 			return;
 		}
 
-		TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(GetOwner());
-		for (UPrimitiveComponent* Primitive : PrimitiveComponents)
-		{
-			Primitive->SetRenderCustomDepth(bFocused);
-		}
+		AddActorPrimitives(GetOwner());
 		return;
 	}
 
 	// CustomDepth를 켜서 외곽선 포스트프로세스 머티리얼에서 사용
 	if (HighlightTarget == ELCOHighlightTarget::Self || !GetOwner())
 	{
-		SetRenderCustomDepth(bFocused);
+		OutPrimitives.AddUnique(this);
 		return;
 	}
 
 	// 소유 액터의 모든 메시 (숨겨진 컴포넌트나 충돌용 컴포넌트는 그려지지 않으므로 같이 켜도 영향 없음)
-	TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(GetOwner());
-	for (UPrimitiveComponent* Primitive : PrimitiveComponents)
+	AddActorPrimitives(GetOwner());
+}
+
+void ULCOInteractComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (!bHighlightRequested)
 	{
-		Primitive->SetRenderCustomDepth(bFocused);
+		ClearHighlightTracking();
+		return;
 	}
+
+	for (int32 Index = HighlightMotionStates.Num() - 1; Index >= 0; --Index)
+	{
+		FHighlightMotionState& State = HighlightMotionStates[Index];
+		UPrimitiveComponent* Primitive = State.Primitive.Get();
+		if (!Primitive)
+		{
+			HighlightMotionStates.RemoveAtSwap(Index);
+			continue;
+		}
+
+		const FTransform CurrentTransform = Primitive->GetComponentTransform();
+		const bool bMoved = FVector::DistSquared(CurrentTransform.GetLocation(), State.PreviousTransform.GetLocation()) >= FMath::Square(0.01)
+			|| CurrentTransform.GetRotation().AngularDistance(State.PreviousTransform.GetRotation()) >= FMath::DegreesToRadians(0.01);
+		State.PreviousTransform = CurrentTransform;
+
+		if (!bHideOutlineWhileMoving)
+		{
+			if (State.bHiddenForMovement)
+			{
+				Primitive->SetRenderCustomDepth(true);
+			}
+			State.bHiddenForMovement = false;
+			State.StationaryTime = 0.f;
+		}
+		else if (bMoved)
+		{
+			Primitive->SetRenderCustomDepth(false);
+			State.bHiddenForMovement = true;
+			State.StationaryTime = 0.f;
+		}
+		else if (State.bHiddenForMovement)
+		{
+			State.StationaryTime += DeltaTime;
+			if (State.StationaryTime >= FMath::Max(0.f, HighlightRestoreDelay))
+			{
+				Primitive->SetRenderCustomDepth(true);
+				State.bHiddenForMovement = false;
+				State.StationaryTime = 0.f;
+			}
+		}
+	}
+
+	if (!bHideOutlineWhileMoving || HighlightMotionStates.IsEmpty())
+	{
+		SetComponentTickEnabled(false);
+	}
+}
+
+void ULCOInteractComponent::ClearHighlightTracking()
+{
+	bHighlightRequested = false;
+	SetComponentTickEnabled(false);
+	for (const FHighlightMotionState& State : HighlightMotionStates)
+	{
+		if (UPrimitiveComponent* Primitive = State.Primitive.Get())
+		{
+			Primitive->SetRenderCustomDepth(false);
+		}
+	}
+	HighlightMotionStates.Reset();
+}
+
+void ULCOInteractComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearHighlightTracking();
+	Super::EndPlay(EndPlayReason);
 }
 
 void ULCOInteractComponent::SetInteractionEnabled(bool bEnabled)

@@ -30,6 +30,12 @@ void ALCOLevelTransitionTrigger::BeginPlay()
 
 	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
 
+	// 문으로만 이동하는 트리거는 겹침 감지가 필요 없음
+	if (!bTravelOnOverlap)
+	{
+		TriggerBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
 	// 목적지 미설정 경고 (배치 실수 확인용)
 	if (TargetLevel.IsNull())
 	{
@@ -55,26 +61,47 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 		return;
 	}
 
-	if (!bTriggerEnabled || bHasTriggered || TargetLevel.IsNull())
+	// 문으로 이동하는 트리거면 볼륨은 무시
+	if (!bTravelOnOverlap)
 	{
 		return;
 	}
 
-	// 지금은 갈 수 없는 곳 (예: 1막 별관) → 이동 대신 독백
-	if (bBlockTravel && BlockCondition.IsMet(this))
+	TryTravel(OtherActor);
+}
+
+bool ALCOLevelTransitionTrigger::IsTravelBlocked() const
+{
+	return bBlockTravel && BlockCondition.IsMet(this);
+}
+
+void ALCOLevelTransitionTrigger::ShowBlockedMonologue() const
+{
+	ULCOMonologueSubsystem::ShowMonologueByKey(this, BlockedMonologueKey);
+}
+
+bool ALCOLevelTransitionTrigger::TryTravel(AActor* Traveler)
+{
+	if (!bTriggerEnabled || bHasTriggered || TargetLevel.IsNull())
 	{
-		ULCOMonologueSubsystem::ShowMonologueByKey(this, BlockedMonologueKey);
+		return false;
+	}
+
+	// 지금은 갈 수 없는 곳 (예: 1막 별관) → 이동 대신 독백
+	if (IsTravelBlocked())
+	{
+		ShowBlockedMonologue();
 
 		// Log Test
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOLevelTransitionTrigger] %s: Travel blocked"), *GetName());
-		return;
+		return false;
 	}
 
 	ALCOGameMode* LCOGameMode = GetWorld()->GetAuthGameMode<ALCOGameMode>();
 	if (!LCOGameMode)
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOLevelTransitionTrigger] %s: LCOGameMode not found"), *GetName());
-		return;
+		return false;
 	}
 
 	bHasTriggered = true;
@@ -88,7 +115,7 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOLevelTransitionTrigger] %s: Chapter complete -> no travel"), *GetName());
 			StorySubsystem->TryCompleteChapter2();
-			return;
+			return true;
 		}
 	}
 
@@ -111,7 +138,7 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 	// 이정표 목표 달성 기록 (맵 이동 전에 기록해야 도착 자동 저장에 포함됨)
 	if (bCompletesWaypointObjective)
 	{
-		const APawn* PlayerPawn = Cast<APawn>(OtherActor);
+		const APawn* PlayerPawn = Cast<APawn>(Traveler);
 		const APlayerController* PlayerController = PlayerPawn ? Cast<APlayerController>(PlayerPawn->GetController()) : nullptr;
 		if (const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr)
 		{
@@ -124,6 +151,7 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 
 	// 인벤토리, 퀵슬롯, 시점 보관 + 맵 이동은 GameMode가 처리
 	LCOGameMode->TravelToLevel(TargetLevel, TargetPlayerStartTag);
+	return true;
 }
 
 FLCOActorSaveState ALCOLevelTransitionTrigger::SaveActorState_Implementation() const

@@ -40,6 +40,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Travel")
 	bool TryTravel(AActor* Traveler);
 
+	// 문 연결용 트리거인지 (bTravelOnOverlap 꺼짐)
+	bool IsDoorTravelTrigger() const { return !bTravelOnOverlap; }
+
+	// 위치가 트리거 박스 안에 있는지 (문 자동 연결용)
+	bool IsLocationInside(const FVector& WorldLocation) const;
+
 	// ILCOSaveableActor: 켜짐/꺼짐 상태 저장·복원 (맵 이동 / 세이브)
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
 	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;
@@ -75,7 +81,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bTriggerEnabled = true;
 
-	// 켜져 있으면 볼륨에 닿을 때 이동. 문을 열어서 이동하게 하려면 끄고, 문(ALCODoor)의 TransitionOnOpen에 이 트리거를 지정
+	// 켜져 있으면 볼륨에 닿을 때 이동. 문을 열어서 이동하게 하려면 끄기
+	// 끄면 박스 안에 피벗이 들어온 문(ALCODoor)이 자동으로 이 트리거에 연결됨 (레벨 인스턴스 안의 문도 가능)
+	// 같은 레벨의 문이면 문의 TransitionOnOpen에 직접 지정해도 됨
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bTravelOnOverlap = true;
 

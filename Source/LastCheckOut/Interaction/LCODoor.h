@@ -28,6 +28,8 @@ protected:
 	virtual void HandleUnlockedInteraction(AActor* Interactor) override;
 
 	// 문을 열면 이동할 맵 이동 트리거 (레벨에 배치된 ALCOLevelTransitionTrigger 지정)
+	// 비워 두면 bTravelOnOverlap이 꺼진 트리거 중 박스 안에 이 문의 피벗이 들어 있는 것을 자동으로 찾음
+	// (레벨 인스턴스 안의 문처럼 직접 지정할 수 없을 때 사용)
 	// 트리거의 bTravelOnOverlap을 끄면 볼륨으로는 이동하지 않고 이 문으로만 이동
 	// 트리거가 꺼져 있으면(bTriggerEnabled = false) 평범한 문처럼 열고 닫힘
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Openable|Travel")
@@ -48,6 +50,16 @@ protected:
 private:
 	// TravelDelay 후 실제 맵 이동
 	void StartTravel();
+
+	// 연결된 맵 이동 트리거 (직접 지정 > 자동 검색 결과)
+	ALCOLevelTransitionTrigger* GetTravelTrigger() const;
+
+	// 같은 트리거에 연결된 다른 문도 같이 열기 (양문)
+	void OpenLinkedDoors(ALCOLevelTransitionTrigger* Trigger);
+
+	// 자동 검색으로 찾은 트리거 (저장 안 함)
+	mutable TWeakObjectPtr<ALCOLevelTransitionTrigger> AutoTravelTrigger;
+	mutable bool bAutoTravelTriggerSearched = false;
 
 	// 페이드아웃 + 이동 입력 잠금 / 이동 실패 시 되돌리기
 	void BeginTravelFade(AActor* Traveler);

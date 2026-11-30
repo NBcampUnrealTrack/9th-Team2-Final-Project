@@ -70,6 +70,18 @@ void ALCOLevelTransitionTrigger::HandleBeginOverlap(UPrimitiveComponent* Overlap
 	TryTravel(OtherActor);
 }
 
+bool ALCOLevelTransitionTrigger::IsLocationInside(const FVector& WorldLocation) const
+{
+	if (!TriggerBox)
+	{
+		return false;
+	}
+
+	const FVector Local = TriggerBox->GetComponentTransform().InverseTransformPositionNoScale(WorldLocation);
+	const FVector Extent = TriggerBox->GetScaledBoxExtent();
+	return FMath::Abs(Local.X) <= Extent.X && FMath::Abs(Local.Y) <= Extent.Y && FMath::Abs(Local.Z) <= Extent.Z;
+}
+
 bool ALCOLevelTransitionTrigger::IsTravelBlocked() const
 {
 	return bBlockTravel && BlockCondition.IsMet(this);

@@ -9,6 +9,7 @@
 class UBoxComponent;
 
 // 맵 이동 트리거: 플레이어가 볼륨에 닿으면 LCOGameMode::TravelToLevel로 다음 맵으로 이동
+// - bTravelOnOverlap을 끄면 볼륨으로는 이동하지 않고, 문(ALCODoor의 TransitionOnOpen)을 열 때만 이동
 // - 맵에 배치 후 디테일 패널에서 TargetLevel(목적지 맵), TargetPlayerStartTag(도착 위치) 지정
 // - bTriggerEnabled를 끄면 닿아도 이동하지 않음 (스토리 진행 전 잠금 등)
 // - bBlockTravel을 켜면 BlockCondition을 만족하는 동안 이동 대신 독백 (예: 1막 동안 별관 입구)
@@ -26,6 +27,24 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Travel")
 	bool IsTriggerEnabled() const { return bTriggerEnabled; }
+
+	// 지금 이동이 막혀 있는지 (bBlockTravel + BlockCondition 만족)
+	UFUNCTION(BlueprintPure, Category = "LCO|Travel")
+	bool IsTravelBlocked() const;
+
+	// 막혔을 때 독백 표시 (문에서 열기 전에 막혔을 때 사용)
+	void ShowBlockedMonologue() const;
+
+	// 맵 이동 시도 (볼륨 겹침 / 문 열기 공용)
+	// Traveler: 이동하는 플레이어. 이동(또는 챕터 클리어)을 시작했으면 true, 꺼짐 / 막힘 / 목적지 없음이면 false
+	UFUNCTION(BlueprintCallable, Category = "LCO|Travel")
+	bool TryTravel(AActor* Traveler);
+
+	// 문 연결용 트리거인지 (bTravelOnOverlap 꺼짐)
+	bool IsDoorTravelTrigger() const { return !bTravelOnOverlap; }
+
+	// 위치가 트리거 박스 안에 있는지 (문 자동 연결용)
+	bool IsLocationInside(const FVector& WorldLocation) const;
 
 	// ILCOSaveableActor: 켜짐/꺼짐 상태 저장·복원 (맵 이동 / 세이브)
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
@@ -61,6 +80,12 @@ protected:
 	// 꺼져 있으면 닿아도 이동하지 않음
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Travel")
 	bool bTriggerEnabled = true;
+
+	// 켜져 있으면 볼륨에 닿을 때 이동. 문을 열어서 이동하게 하려면 끄기
+	// 끄면 박스 안에 피벗이 들어온 문(ALCODoor)이 자동으로 이 트리거에 연결됨 (레벨 인스턴스 안의 문도 가능)
+	// 같은 레벨의 문이면 문의 TransitionOnOpen에 직접 지정해도 됨
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel")
+	bool bTravelOnOverlap = true;
 
 	// 켜면 BlockCondition을 만족하는 동안 이동하지 않고 독백만 표시 (나갔다 다시 들어오면 다시 표시)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block")

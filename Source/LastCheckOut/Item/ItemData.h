@@ -5,6 +5,8 @@
 #include "Engine/DataTable.h"
 #include "ItemData.generated.h"
 
+class USoundBase;
+
 // 아이템의 종류
 UENUM(BlueprintType)
 enum class EItemType : uint8
@@ -144,4 +146,9 @@ struct FItemData : public FTableRowBase
     // 예: 홍삼 블랙커피 = 이동속도 증가 + 최대 스태미나 증가
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Buff")
     TArray<FItemBuffEffect> BuffEffects;
+
+    // 사용 소리 (소비 아이템을 퀵슬롯·인벤토리 [사용]으로 쓸 때, 2D)
+    // 비워 두면 공용 소리(LCOQuickSlotComponent ItemUseSound, Config)를 씀
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Sound")
+    TSoftObjectPtr<USoundBase> UseSound;
 };

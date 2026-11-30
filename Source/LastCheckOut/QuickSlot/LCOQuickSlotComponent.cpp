@@ -21,6 +21,10 @@ ULCOQuickSlotComponent::ULCOQuickSlotComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SlotItemIDs.Init(NAME_None, NumSlots);
+
+	// UV 라이트 소리 기본값 (캐릭터 BP를 고치지 않아도 적용됨)
+	UVLightSwitchSound = TSoftObjectPtr<USoundBase>(
+		FSoftObjectPath(TEXT("/Game/Audio/SFX/Item/SFX_Item_FlashlightSwitch.SFX_Item_FlashlightSwitch")));
 }
 
 float ULCOQuickSlotComponent::GetWheelEntryAngle(int32 WheelIndex)
@@ -80,6 +84,7 @@ void ULCOQuickSlotComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// UV 라이트 정리
 	if (UVLightActor)
 	{
+		TGuardValue<bool> SuppressUVSound(bSuppressUVLightSound, true);
 		SetUVLightEquipped(false);
 		UVLightActor->Destroy();
 		UVLightActor = nullptr;
@@ -482,13 +487,20 @@ void ULCOQuickSlotComponent::PlayItemUseSound(FName ItemID) const
 	// 소비 아이템만 (손전등 등 장비는 자체 소리가 있음)
 	const UInventoryComponent* Inventory = GetInventory();
 	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
-	if (ItemUseSound.IsNull() || !ItemData || ItemData->ItemType != EItemType::Consumable)
+	if (!ItemData || ItemData->ItemType != EItemType::Consumable)
 	{
 		return;
 	}
 
-	// 작은 SoundCue라 처음 한 번만 동기 로드 (이후에는 메모리에 있음)
-	if (USoundBase* Sound = ItemUseSound.LoadSynchronous())
+	// 아이템별 소리(DT_ItemData UseSound) → 없으면 공용 ItemUseSound
+	const TSoftObjectPtr<USoundBase>& SoundRef = ItemData->UseSound.IsNull() ? ItemUseSound : ItemData->UseSound;
+	if (SoundRef.IsNull())
+	{
+		return;
+	}
+
+	// 짧은 소리라 처음 한 번만 동기 로드 (이후에는 메모리에 있음)
+	if (USoundBase* Sound = SoundRef.LoadSynchronous())
 	{
 		UGameplayStatics::PlaySound2D(this, Sound);
 	}
@@ -830,7 +842,11 @@ void ULCOQuickSlotComponent::SwitchLightMode()
 			return;
 		}
 
-		SetUVLightEquipped(false);
+		{
+			// UV → 일반: 일반 손전등 켜는 소리(캐릭터)만
+			TGuardValue<bool> SuppressUVSound(bSuppressUVLightSound, true);
+			SetUVLightEquipped(false);
+		}
 		SetFlashlightOn(true);
 		bUVModeSelected = false;
 	}
@@ -906,12 +922,18 @@ void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
 		bUVLightOn = true;
 		bUVModeSelected = true;
 
-		// 일반 손전등은 끔 (손에는 하나만)
+		// 일반 손전등은 끔 (손에는 하나만). 켜져 있었으면 캐릭터가 끄는 소리를 내므로 UV 소리는 생략
+		const bool bFlashlightWasOn = IsFlashlightOn();
 		SetFlashlightOn(false);
 
 		// 모델 보이기 → 빛 켜기
 		UVLight->SetActorHiddenInGame(false);
 		CallUVLightSwitch(UVLight, true);
+
+		if (!bFlashlightWasOn)
+		{
+			PlayUVLightSound(true);
+		}
 	}
 	else
 	{
@@ -923,6 +945,8 @@ void ULCOQuickSlotComponent::SetUVLightEquipped(bool bOn)
 			CallUVLightSwitch(UVLightActor, false);
 			UVLightActor->SetActorHiddenInGame(true);
 		}
+
+		PlayUVLightSound(false);
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOQuickSlot] UV 라이트 %s"), bUVLightOn ? TEXT("켜짐") : TEXT("꺼짐"));
@@ -936,6 +960,8 @@ void ULCOQuickSlotComponent::HandleFlashlightToggled(bool bFlashlightOn)
 	{
 		if (bUVLightOn)
 		{
+			// 캐릭터가 이미 켜는 소리를 냄
+			TGuardValue<bool> SuppressUVSound(bSuppressUVLightSound, true);
 			SetUVLightEquipped(false);
 		}
 		bUVModeSelected = false;
@@ -989,6 +1015,20 @@ AActor* ULCOQuickSlotComponent::GetOrSpawnUVLight()
 	CallUVLightSwitch(UVLightActor, false);
 	UVLightActor->SetActorHiddenInGame(true);
 	return UVLightActor;
+}
+
+void ULCOQuickSlotComponent::PlayUVLightSound(bool bOn) const
+{
+	if (bSuppressUVLightSound || UVLightSwitchSound.IsNull())
+	{
+		return;
+	}
+
+	// 짧은 소리라 처음 한 번만 동기 로드
+	if (USoundBase* Sound = UVLightSwitchSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, 1.f, bOn ? UVLightOnPitch : UVLightOffPitch);
+	}
 }
 
 void ULCOQuickSlotComponent::CallUVLightSwitch(AActor* UVLight, bool bOn) const

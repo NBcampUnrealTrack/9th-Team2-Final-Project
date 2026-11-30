@@ -125,7 +125,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot")
 	bool UseItemFromInventory(FName ItemID);
 
-	// 소비 아이템 사용 소리 (퀵슬롯 / 인벤토리 공통). 비워두면 소리 없음
+	// 소비 아이템 공용 사용 소리 (퀵슬롯 / 인벤토리 공통). 비워두면 소리 없음
+	// 아이템별 소리(DT_ItemData의 UseSound)가 있으면 그쪽을 먼저 씀
 	// Config/DefaultGame.ini [/Script/LastCheckOut.LCOQuickSlotComponent] ItemUseSound=... 에서 지정
 	// (캐릭터 BP를 고치지 않으려고 Config로 둠. 에디터에서는 읽기만 가능)
 	UPROPERTY(Config, VisibleAnywhere, BlueprintReadOnly, Category = "LCO|QuickSlot")
@@ -236,6 +237,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight")
 	FName UVLightSwitchFunctionName = TEXT("SetUVLightOn");
 
+	// UV 라이트 켜기 / 끄기 소리 (2D). 기본: SFX_Item_FlashlightSwitch (일반 손전등과 같은 소리)
+	// 일반 ↔ UV 전환 때는 캐릭터 손전등 소리가 이미 울리므로 생략
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight")
+	TSoftObjectPtr<USoundBase> UVLightSwitchSound;
+
+	// 켤 때 피치
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float UVLightOnPitch = 1.f;
+
+	// 끌 때 피치 (살짝 낮게)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|UVLight", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float UVLightOffPitch = 0.85f;
+
 	// ---------- 카메라 ----------
 
 	// 카메라 아이콘 / 이름용 DT_ItemData 행 이름 (인벤토리에는 넣지 않음)
@@ -306,6 +320,9 @@ private:
 	// UV 라이트 액터의 SetUVLightOn(bool) 블루프린트 함수 호출
 	void CallUVLightSwitch(AActor* UVLight, bool bOn) const;
 
+	// UV 라이트 소리 (bSuppressUVLightSound면 생략)
+	void PlayUVLightSound(bool bOn) const;
+
 	// 일반 손전등 켜기 / 끄기 (캐릭터)
 	void SetFlashlightOn(bool bOn);
 	bool IsFlashlightOn() const;
@@ -339,7 +356,7 @@ private:
 
 	bool IsValidSlotIndex(int32 SlotIndex) const { return SlotIndex >= 0 && SlotIndex < NumSlots; }
 
-	// ItemUseSound 재생 (소비 아이템만)
+	// 사용 소리 재생 (소비 아이템만): 아이템별 UseSound → 없으면 ItemUseSound
 	void PlayItemUseSound(FName ItemID) const;
 	void NotifySlotsChanged();
 
@@ -355,6 +372,8 @@ private:
 	bool bWheelOpen = false;
 	bool bUVLightOn = false;
 	bool bUVModeSelected = false;
+	// true인 동안 UV 소리 생략 (일반 ↔ UV 전환, 정리 중)
+	bool bSuppressUVLightSound = false;
 	// 이번에 휠을 연 동안 마우스 휠로 불 모드를 바꿨는지 (바꿨으면 손전등 칸에서 떼도 불을 끄지 않음)
 	bool bLightModeChangedInWheel = false;
 	bool bCameraEquipped = false;

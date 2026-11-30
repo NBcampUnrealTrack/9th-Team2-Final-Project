@@ -58,6 +58,12 @@ private:
 
 	// 같은 동작을 다시 확인하는 중이면 true (대기 동작의 반복 확인에서 따라 보기 타이머를 끊지 않기 위함)
 	bool bRepeatingStep = false;
+
+	// PlayMontage(반복)로 재생 중인 몽타주. 활동이 끝나거나 걸어가기 시작할 때 멈춘다.
+	TWeakObjectPtr<UAnimMontage> LoopingMontage;
+
+	// 반복 재생 중인 몽타주를 멈춘다.
+	void StopLoopingMontage();
 #pragma endregion
 
 #pragma region 플레이어 바라보기와 회전

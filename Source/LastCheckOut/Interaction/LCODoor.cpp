@@ -7,6 +7,27 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
+const FLCODoorUsage* ALCODoor::FindNPCUsage(FName NPCId) const
+{
+	const FLCODoorUsage* Fallback = nullptr;
+
+	for (const FLCODoorUsage& Usage : NPCUsages)
+	{
+		if (NPCId != NAME_None && Usage.NPCId == NPCId)
+		{
+			return &Usage;
+		}
+
+		// NPCId를 비워 둔 항목은 따로 적지 않은 NPC 모두에게 쓰는 기본 사용법이다.
+		if (Usage.NPCId == NAME_None && !Fallback)
+		{
+			Fallback = &Usage;
+		}
+	}
+
+	return Fallback;
+}
+
 bool ALCODoor::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	if (bTravelPending)

@@ -22,8 +22,9 @@ public:
 	// 다음 순찰 지점의 위치를 OutLocation에 담고 인덱스를 넘긴다. 지점이 없으면 false
 	bool GetNextPatrolLocation(FVector& OutLocation);
 
-	// 문 앞에서 멈춰 발로 차서 문을 연다. (문 구간 LCODoorBendZone에 들어갈 때 호출한다)
-	// 이미 열려 있는 문이거나 이미 차는 중이면 무시한다. 차는 모션이 없으면 차지 않고 바로 연다.
+	// 문 앞에서 멈춰 문을 연다. (문 구간 LCODoorBendZone에 들어갈 때와 자동 문 감지가 호출한다)
+	// 잠긴 문은 발로 차서 열고, 잠기지 않은 문은 짧게 멈췄다가 그냥 연다.
+	// 이미 열려 있는 문이거나 이미 문을 여는 중이면 무시한다. 차는 모션이 없으면 차지 않고 바로 연다.
 	UFUNCTION(BlueprintCallable, Category = "Caretaker|Door")
 	void KickOpenDoor(ALCOOpenableBase* Door);
 
@@ -107,6 +108,10 @@ protected:
 	// 잠긴 문도 차서 연다. (끄면 잠긴 문은 열지 못한다)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caretaker|Door|Kick")
 	bool bKickOpensLockedDoor = true;
+
+	// 문 자동 감지와 문의 사용법(NPCUsages)은 ALCONPCBase의 NPC|Door 설정을 쓴다.
+	// 관리인은 잠긴 문을 차서 열고(DefaultLockedDoorAction = Kick), 잠기지 않은 문은 공통 로직으로 열며, 연 문은 닫지 않는다(bAutoCloseDoorsBehind를 끈다).
+	virtual void OpenLockedDoorByForce(ALCOOpenableBase* Door) override;
 
 private:
 	// 문 차는 모션(KickAnim)의 스켈레톤과 맞는 메시 컴포넌트를 찾는다.

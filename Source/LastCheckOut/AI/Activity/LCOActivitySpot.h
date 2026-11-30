@@ -82,6 +82,12 @@ struct FLCOActivityStep
 		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
 	bool bWaitForMontage = true;
 
+	// PlayMontage일 때 몽타주를 반복 재생할지. 켜면 기다리지 않고 바로 다음 동작으로 넘어가며(bWaitForMontage 무시),
+	// 활동이 끝나거나 다음 MoveToSlot으로 걸어가기 시작할 때 몽타주가 멈춘다. (닦기처럼 계속하는 동작을 거리 대기와 함께 쓸 때)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
+	bool bLoopMontage = false;
+
 	// GrabProp일 때 물건이 놓이는 위치. NPC 기준(앞 +X, 오른쪽 +Y)이고, Z는 발바닥 기준 높이(cm)이다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
 		meta = (EditCondition = "Type == ELCOActivityStepType::GrabProp"))
@@ -125,6 +131,9 @@ public:
 	// 슬롯 위치에 도착했다고 보는 거리(cm)
 	float GetAcceptRadius() const { return AcceptRadius; }
 
+	// 세트를 바꾼 뒤 한 번만 실행하는 지점인지
+	bool IsVisitOnce() const { return bVisitOnce; }
+
 	// OpenDoor / CloseDoor 동작이 여닫는 문
 	ALCOOpenableBase* GetLinkedDoor() const { return LinkedDoor; }
 
@@ -167,6 +176,11 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Activity")
 	float AcceptRadius = 40.f;
+
+	// 켜면 루틴 세트를 바꾼 뒤 이 지점을 한 번만 실행하고, 이후 바퀴에서는 건너뛴다. 세트를 다시 바꾸면 처음부터 다시 한 번 실행한다.
+	// 예: 지배인실로 들어가는 문 열기(OpenDoor) / 문 닫기(CloseDoor) 지점
+	UPROPERTY(EditAnywhere, Category = "Activity")
+	bool bVisitOnce = false;
 
 	// OpenDoor / CloseDoor 동작이 여닫는 문. 레벨에 놓은 지점에서 문을 지정한다.
 	UPROPERTY(EditInstanceOnly, Category = "Activity")

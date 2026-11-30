@@ -50,12 +50,13 @@ void ALCONPCGroupTrigger::HandleBeginOverlap(UPrimitiveComponent* OverlappedComp
 void ALCONPCGroupTrigger::Execute()
 {
 	const bool bStart = (Action == ELCONPCGroupAction::StartRoutine);
+	const bool bSwitch = (Action == ELCONPCGroupAction::SwitchRoutine);
 
 	if (bDebugLog && GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Green,
 			FString::Printf(TEXT("[NPCGroupTrigger %s] %s -> %d targets"), *GetName(),
-				bStart ? TEXT("Start") : TEXT("Despawn"), Targets.Num()));
+				bSwitch ? TEXT("SwitchRoutine") : (bStart ? TEXT("Start") : TEXT("Despawn")), Targets.Num()));
 	}
 
 	for (AActor* Target : Targets)
@@ -65,7 +66,15 @@ void ALCONPCGroupTrigger::Execute()
 			continue;
 		}
 
-		if (ALCONPCBase* NPC = Cast<ALCONPCBase>(Target))
+		if (bSwitch)
+		{
+			// 루틴 교체는 NPC에만 의미가 있다. 숨기거나 보이게 하지 않는다.
+			if (ALCONPCBase* NPC = Cast<ALCONPCBase>(Target))
+			{
+				NPC->SwitchRoutineSet(RoutineSetName);
+			}
+		}
+		else if (ALCONPCBase* NPC = Cast<ALCONPCBase>(Target))
 		{
 			if (bStart)
 			{

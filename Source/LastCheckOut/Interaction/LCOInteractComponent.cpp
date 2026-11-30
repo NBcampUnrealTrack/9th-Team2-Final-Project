@@ -92,6 +92,23 @@ void ULCOInteractComponent::BeginPlay()
 
 void ULCOInteractComponent::SetFocused(bool bFocused)
 {
+	if (bUseExternalHighlightActors)
+	{
+		for (AActor* Actor : ExternalHighlightActors)
+		{
+			if (!IsValid(Actor))
+			{
+				continue;
+			}
+			TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(Actor);
+			for (UPrimitiveComponent* Primitive : PrimitiveComponents)
+			{
+				Primitive->SetRenderCustomDepth(bFocused);
+			}
+		}
+		return;
+	}
+
 	// 판정 전용: 같은 InputID의 일반 컴포넌트에 외곽선을 넘김
 	if (bHitboxOnly && GetOwner())
 	{

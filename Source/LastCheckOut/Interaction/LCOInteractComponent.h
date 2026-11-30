@@ -56,6 +56,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	bool IsHitboxOnly() const { return bHitboxOnly; }
 
+	// 기본 서브오브젝트를 구성할 때 판정 전용 여부를 지정한다.
+	void SetHitboxOnly(bool bInHitboxOnly) { bHitboxOnly = bInHitboxOnly; }
+
+	// 외부 액터 강조를 사용한다. 빈 목록이면 Self / Owner Actor도 강조하지 않는다.
+	void SetHighlightActors(const TArray<TObjectPtr<AActor>>& Actors)
+	{
+		ExternalHighlightActors = Actors;
+		bUseExternalHighlightActors = true;
+	}
+
 	// UI에 표시할 상호작용 문구. 대상이 상태별 문구를 주면 그 문구를, 아니면 기본 문구(InteractPrompt)를 반환
 	// Interactor를 넘기면 보는 사람에 따른 문구(열쇠 보유 여부 등)까지 반영
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -96,4 +106,10 @@ protected:
 	bool bHitboxOnly = false;
 
 	virtual void BeginPlay() override;
+
+private:
+	bool bUseExternalHighlightActors = false;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> ExternalHighlightActors;
 };

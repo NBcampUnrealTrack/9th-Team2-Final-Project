@@ -53,6 +53,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Container|Drawer")
 	bool IsDrawerOpen() const { return bDrawerOpen; }
 
+	bool IsContentsComponent(const ULCOInteractComponent* Component) const;
+
 	// 플레이어가 서랍을 열 때마다 호출 (관리인 의심도, 소음, 퀘스트 갱신 등 외부 바인딩용)
 	UPROPERTY(BlueprintAssignable, Category = "Container|Drawer")
 	FOnDrawerOpenedSignature OnDrawerOpenedDelegate;
@@ -88,6 +90,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer")
 	FName ContentsInputID = TEXT("Contents");
 
+	// Timeline으로 움직이는 서랍 메시 컴포넌트 이름. 닫힌 위치의 월드 바운드(아래/옆 +2cm) 안 대상 액터를 붙인다
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer")
+	FName DrawerMeshComponentName = TEXT("Drawer1");
+
 	// 서랍이 닫혀 있을 때 문구 (비우면 컴포넌트 문구)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer")
 	FText DrawerOpenPrompt;
@@ -105,10 +111,11 @@ protected:
 	float SuspicionOnOpen = 10.f;
 
 private:
+	// 부모 BeginPlay / BP 초기화가 서랍을 움직이기 전에 실행
+	void AttachFieldItemsToDrawer();
+
 	// 플레이어가 서랍을 열었을 때 처리 (의심도 증가 + OnDrawerOpenedDelegate)
 	void HandleDrawerOpenedByInteractor(AActor* Interactor);
-
-	bool IsContentsComponent(const ULCOInteractComponent* Component) const;
 
 	// HandleInteraction 처리 중인 컴포넌트가 물건인지 (HandleUnlockedInteraction에는 컴포넌트가 넘어오지 않으므로 기록)
 	bool bHandlingContents = false;

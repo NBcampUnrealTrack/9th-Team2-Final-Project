@@ -90,7 +90,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Engine default font not found; keeping project fonts"));
 		return;
 	}
-	const FCompositeFont& EngineComposite = EngineFont->CompositeFont;
+	const FCompositeFont& EngineComposite = EngineFont->GetInternalCompositeFont();
 	const bool bUseProjectFonts = (CurrentLanguage == KoreanLanguage || CurrentLanguage == EnglishLanguage);
 
 	for (const FLCOProjectFontInfo& Info : LCOProjectFonts)
@@ -102,7 +102,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		}
 		if (!OriginalProjectFonts.Contains(Font))
 		{
-			OriginalProjectFonts.Add(Font, Font->CompositeFont);
+			OriginalProjectFonts.Add(Font, Font->GetInternalCompositeFont());
 		}
 		const FCompositeFont& Original = OriginalProjectFonts[Font];
 		const FTypeface EngineTypeface = MakeEngineTypeface(EngineComposite, Info.bBold);
@@ -137,7 +137,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 			Composite.SubTypefaces.Add(AllSubFont);
 			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
 		}
-		Font->CompositeFont = Composite;
+		Font->GetMutableInternalCompositeFont() = Composite;
 	}
 	FlushFontsAndRedraw();
 }
@@ -153,7 +153,7 @@ void ULCOLocalizationSubsystem::RestoreProjectFonts()
 	{
 		if (UFont* Font = Pair.Key.Get())
 		{
-			Font->CompositeFont = Pair.Value;
+			Font->GetMutableInternalCompositeFont() = Pair.Value;
 		}
 	}
 	OriginalProjectFonts.Empty();

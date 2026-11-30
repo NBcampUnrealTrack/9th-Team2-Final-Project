@@ -14,6 +14,7 @@
 #include "Components/SizeBox.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
@@ -1882,8 +1883,17 @@ bool ULCONotebookWidget::RefreshPlayerMapLocation()
 	float Yaw = 0.f;
 	if (MapData && GetPlayerMapView(Location, Yaw))
 	{
+		// 맵마다 좌표가 따로라(본관·별관·야외 모두 원점 기준) 구역에 지정된 맵에서만 판정
+		const UWorld* World = GetWorld();
+		const FString LevelPackageName = World ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : FString();
+
 		for (int32 AreaIndex = 0; AreaIndex < MapData->Areas.Num() && NewAreaIndex == INDEX_NONE; ++AreaIndex)
 		{
+			if (!MapData->Areas[AreaIndex].IsUsedInLevel(LevelPackageName))
+			{
+				continue;
+			}
+
 			const TArray<FLCONotebookMapFloor>& Floors = MapData->Areas[AreaIndex].Floors;
 			for (int32 FloorIndex = 0; FloorIndex < Floors.Num(); ++FloorIndex)
 			{

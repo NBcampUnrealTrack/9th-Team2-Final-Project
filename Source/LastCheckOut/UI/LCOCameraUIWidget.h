@@ -67,6 +67,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|CameraUI")
 	bool IsCameraMode() const { return bCameraMode; }
 
+	// 줌 소리 재생 (뷰파인더에 들어갈 때 카메라 UI 서브시스템이 호출)
+	void PlayZoomSound();
+
 	// 이미 찍은 곳을 조준 중인지 (촬영 모드가 아니면 false)
 	UFUNCTION(BlueprintPure, Category = "LCO|CameraUI")
 	bool IsAimingAtCapturedTarget() const { return bAimingAtCapturedTarget; }
@@ -229,6 +232,13 @@ protected:
 	// 필름 감기가 끝날 때 소리 페이드아웃 시간(초)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
 	float FilmWindFadeOutTime = 0.2f;
+
+	// 줌 소리 (뷰파인더에 들어갈 때, UI 소리). 기본: SFX_Camera_Zoom. 비워 두면 재생 안 함
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound")
+	TSoftObjectPtr<USoundBase> ZoomSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float ZoomVolume = 1.f;
 
 	// ---------- 설정값 (WBP 클래스 디폴트에서 조절) ----------
 

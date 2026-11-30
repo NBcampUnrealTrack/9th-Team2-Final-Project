@@ -256,6 +256,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Camera")
 	FName CameraItemID = TEXT("Camera");
 
+	// 뷰파인더에 들어간 뒤 이 시간(초)이 지나야 촬영 가능 (화면 밝아짐·UI 표시 전 셔터 방지)
+	// 뷰파인더에 들어가기 전(카메라 드는 중)에는 항상 촬영 불가. 막힌 입력은 버림
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|QuickSlot|Camera", meta = (ClampMin = "0.0"))
+	float CaptureReadyDelay = 0.5f;
+
 	// ---------- 위젯 ----------
 
 	// Q 꾹 눌렀을 때 원형 휠 (WBP_QuickSlotWheel)
@@ -313,6 +318,13 @@ private:
 	// 캐릭터 손전등이 켜지면 UV 라이트는 끔 (둘이 동시에 켜지지 않도록)
 	UFUNCTION()
 	void HandleFlashlightToggled(bool bFlashlightOn);
+
+	// 캐릭터 뷰파인더 들어감 / 나옴 → 들어간 시각 기록 (CaptureReadyDelay 기준)
+	UFUNCTION()
+	void HandleViewfinderChanged(bool bInViewfinder);
+
+	// 지금 촬영 입력을 받을 수 있는지 (뷰파인더 안 + CaptureReadyDelay 지남)
+	bool IsCaptureReady() const;
 
 	// UV 라이트 액터 (처음 켤 때 스폰해서 손전등 위치에 부착)
 	AActor* GetOrSpawnUVLight();
@@ -382,6 +394,9 @@ private:
 	bool bWheelBlockedByCutscene = false;
 
 	TSet<FName> CameraBlockReasons;
+
+	// 뷰파인더에 들어간 시각 (실제 시간, 초). 나오면 -1
+	double ViewfinderEnteredTime = -1.0;
 
 	// 휠이 열린 동안 누적한 마우스 이동량
 	FVector2D WheelCursor = FVector2D::ZeroVector;

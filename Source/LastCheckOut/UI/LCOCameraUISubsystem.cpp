@@ -269,6 +269,12 @@ void ULCOCameraUISubsystem::HandleViewfinderChanged(bool bInViewfinder)
 	if (CameraUIWidget)
 	{
 		CameraUIWidget->SetCameraMode(bInViewfinder);
+
+		// 뷰파인더에 들어갈 때만 줌 소리 (처음 붙을 때 상태 맞추기는 이 함수를 거치지 않아 소리 없음)
+		if (bInViewfinder)
+		{
+			CameraUIWidget->PlayZoomSound();
+		}
 	}
 }
 

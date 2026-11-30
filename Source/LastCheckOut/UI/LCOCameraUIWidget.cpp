@@ -31,6 +31,24 @@ ULCOCameraUIWidget::ULCOCameraUIWidget(const FObjectInitializer& ObjectInitializ
 	FailMessageKeys.Add(ELCOCameraCaptureResult::AlreadyCaptured, TEXT("CAMERA_FAIL_ALREADY_CAPTURED"));
 	FailMessageKeys.Add(ELCOCameraCaptureResult::InvalidData,     TEXT("CAMERA_FAIL_ERROR"));
 	FailMessageKeys.Add(ELCOCameraCaptureResult::SystemError,     TEXT("CAMERA_FAIL_ERROR"));
+
+	// 기본 줌 소리 (WBP 클래스 디폴트에서 변경 가능)
+	ZoomSound = TSoftObjectPtr<USoundBase>(
+		FSoftObjectPath(TEXT("/Game/Audio/SFX/Camera/SFX_Camera_Zoom.SFX_Camera_Zoom")));
+}
+
+void ULCOCameraUIWidget::PlayZoomSound()
+{
+	if (ZoomSound.IsNull())
+	{
+		return;
+	}
+
+	// 짧은 소리라 처음 한 번만 동기 로드 (UI 소리: 일시정지 중에도 들림)
+	if (USoundBase* Sound = ZoomSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, ZoomVolume, 1.f, 0.f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
 }
 
 void ULCOCameraUIWidget::NativeOnInitialized()

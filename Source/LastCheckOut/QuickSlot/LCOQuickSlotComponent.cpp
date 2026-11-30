@@ -16,11 +16,32 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 ULCOQuickSlotComponent::ULCOQuickSlotComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SlotItemIDs.Init(NAME_None, NumSlots);
+
+	// 휠 소리 기본값 (캐릭터 BP가 이 칸을 덮어쓰지 않아 그대로 적용됨, BP에서 바꾸면 그 값이 우선)
+	static ConstructorHelpers::FObjectFinder<USoundBase> WheelOpenFinder(
+		TEXT("/Game/Audio/SFX/QuickSlot/SFX_QuickSlot_WheelOpen.SFX_QuickSlot_WheelOpen"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> WheelHoverFinder(
+		TEXT("/Game/Audio/SFX/QuickSlot/SFX_QuickSlot_WheelHover.SFX_QuickSlot_WheelHover"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> WheelConfirmFinder(
+		TEXT("/Game/Audio/SFX/QuickSlot/SFX_QuickSlot_WheelConfirm.SFX_QuickSlot_WheelConfirm"));
+	if (WheelOpenFinder.Succeeded())
+	{
+		WheelOpenSound = WheelOpenFinder.Object;
+	}
+	if (WheelHoverFinder.Succeeded())
+	{
+		WheelHoverSound = WheelHoverFinder.Object;
+	}
+	if (WheelConfirmFinder.Succeeded())
+	{
+		WheelConfirmSound = WheelConfirmFinder.Object;
+	}
 
 	// UV 라이트 소리 기본값 (캐릭터 BP를 고치지 않아도 적용됨)
 	UVLightSwitchSound = TSoftObjectPtr<USoundBase>(
@@ -112,6 +133,9 @@ void ULCOQuickSlotComponent::BindOwnerEvents()
 	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
 	{
 		Character->OnFlashlightToggled.AddUniqueDynamic(this, &ThisClass::HandleFlashlightToggled);
+
+		// 뷰파인더에 들어간 시각 (촬영 대기용)
+		Character->OnViewfinderChanged.AddUniqueDynamic(this, &ThisClass::HandleViewfinderChanged);
 	}
 
 	// 인벤토리 변경
@@ -126,6 +150,7 @@ void ULCOQuickSlotComponent::UnbindOwnerEvents()
 	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
 	{
 		Character->OnFlashlightToggled.RemoveDynamic(this, &ThisClass::HandleFlashlightToggled);
+		Character->OnViewfinderChanged.RemoveDynamic(this, &ThisClass::HandleViewfinderChanged);
 	}
 
 	if (UInventoryComponent* Inventory = GetInventory())
@@ -765,6 +790,12 @@ void ULCOQuickSlotComponent::HandleCapturePressed()
 		return;
 	}
 
+	// 카메라를 드는 중 / 뷰파인더에 막 들어와 화면이 아직 밝아지는 중에는 무시 (입력은 버림)
+	if (!IsCaptureReady())
+	{
+		return;
+	}
+
 	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
 	{
 		if (LCOPC->IsInUIMode())
@@ -968,6 +999,38 @@ void ULCOQuickSlotComponent::HandleFlashlightToggled(bool bFlashlightOn)
 	}
 
 	RefreshWidgets();
+}
+
+void ULCOQuickSlotComponent::HandleViewfinderChanged(bool bInViewfinder)
+{
+	// 실제 시간 기준 (휠 슬로우 모션 등 시간 배율과 무관)
+	const UWorld* World = GetWorld();
+	ViewfinderEnteredTime = (bInViewfinder && World) ? World->GetRealTimeSeconds() : -1.0;
+}
+
+bool ULCOQuickSlotComponent::IsCaptureReady() const
+{
+	// 플레이어 캐릭터가 아니면 예전처럼 바로 촬영
+	const ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner());
+	if (!Character)
+	{
+		return true;
+	}
+
+	// 카메라를 드는 중 (아직 뷰파인더 밖)
+	if (!Character->IsInViewfinder())
+	{
+		return false;
+	}
+
+	// 이벤트를 받기 전부터 뷰파인더 안이었으면 막지 않음
+	const UWorld* World = GetWorld();
+	if (ViewfinderEnteredTime < 0.0 || !World)
+	{
+		return true;
+	}
+
+	return World->GetRealTimeSeconds() - ViewfinderEnteredTime >= CaptureReadyDelay;
 }
 
 AActor* ULCOQuickSlotComponent::GetOrSpawnUVLight()

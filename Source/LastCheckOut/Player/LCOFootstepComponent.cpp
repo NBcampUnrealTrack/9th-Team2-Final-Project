@@ -2,6 +2,7 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Perception/AISense_Hearing.h"
 #include "Sound/SoundBase.h"
@@ -35,11 +36,24 @@ void ULCOFootstepComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		return;
 	}
 
+	TimeSinceLastFootstep += DeltaTime;
+
 	const float Speed = Character->GetVelocity().Size2D();
 	if (Speed < MinStepSpeed)
 	{
 		// 멈추면 초기화 (다시 걷기 시작하면 한 걸음 거리 뒤에 첫 발소리)
 		DistanceSinceLastStep = 0.f;
+		for (FFootState& Foot : FootStates)
+		{
+			Foot.bLifted = false;
+			Foot.bDescending = false;
+		}
+		return;
+	}
+
+	// 애니메이션 맞춤: 발이 땅에 닿는 순간마다 (발 뼈를 못 찾으면 아래 거리 방식)
+	if (bSyncToFootBones && UpdateFootPlants(DeltaTime))
+	{
 		return;
 	}
 
@@ -54,7 +68,84 @@ void ULCOFootstepComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 }
 
+bool ULCOFootstepComponent::UpdateFootPlants(float DeltaTime)
+{
+	USkeletalMeshComponent* BodyMesh = Character->GetMesh();
+	if (!BodyMesh || !BodyMesh->DoesSocketExist(LeftFootBone) || !BodyMesh->DoesSocketExist(RightFootBone))
+	{
+		return false;
+	}
+
+	// 발 높이는 캡슐 바닥 기준 (웅크리기 / 계단에서도 같은 기준)
+	const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float GroundZ = Character->GetActorLocation().Z - HalfHeight;
+
+	const FName Bones[2] = { LeftFootBone, RightFootBone };
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FVector FootLocation = BodyMesh->GetSocketLocation(Bones[Index]);
+		const float Height = FootLocation.Z - GroundZ;
+		FFootState& Foot = FootStates[Index];
+
+		// 땅에 닿아 있을 때의 발 높이를 스스로 학습 (가장 낮았던 높이, 1초 정도에 걸쳐 따라 올라감 → 웅크리기 / 경사가 바뀌어도 맞춰짐)
+		if (!Foot.bInitialized)
+		{
+			Foot.LowestHeight = Height;
+			Foot.PrevHeight = Height;
+			Foot.bInitialized = true;
+		}
+		Foot.LowestHeight = (Height < Foot.LowestHeight) ? Height : FMath::FInterpTo(Foot.LowestHeight, Height, DeltaTime, 1.f);
+
+		const float Delta = Height - Foot.PrevHeight;
+		Foot.PrevHeight = Height;
+
+		// 발을 충분히 든 뒤
+		if (Height > Foot.LowestHeight + FootLiftHeight)
+		{
+			Foot.bLifted = true;
+		}
+
+		// 내려오는 중인지 (프레임마다 조금씩 흔들리는 건 무시)
+		if (Delta < -0.05f)
+		{
+			Foot.bDescending = true;
+		}
+
+		// 땅에 닿음 = 든 발이 내려오다가 멈춘 순간 (가장 낮은 지점) + 바닥 근처
+		// (정확한 높이가 아니라 "멈춤"으로 판단해서, 뒤꿈치 / 앞꿈치 / 경사 / 계단으로 닿는 높이가 몇 cm 달라도 놓치지 않음)
+		const bool bStoppedDescending = Foot.bDescending && Delta >= -0.05f;
+		const bool bNearGround = Height <= Foot.LowestHeight + FMath::Max(FootPlantHeight, FootLiftHeight * 0.75f);
+		if (Foot.bLifted && bStoppedDescending && bNearGround)
+		{
+			Foot.bLifted = false;
+			Foot.bDescending = false;
+			if (TimeSinceLastFootstep >= MinFootstepInterval)
+			{
+				TimeSinceLastFootstep = 0.f;
+				PlayFootstepAt(FVector(FootLocation.X, FootLocation.Y, GroundZ));
+			}
+		}
+		else if (Delta > 0.05f)
+		{
+			Foot.bDescending = false;
+		}
+	}
+	return true;
+}
+
 void ULCOFootstepComponent::PlayFootstep()
+{
+	if (!Character)
+	{
+		return;
+	}
+
+	// 발 위치 (캡슐 바닥)
+	const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	PlayFootstepAt(Character->GetActorLocation() - FVector(0.f, 0.f, HalfHeight));
+}
+
+void ULCOFootstepComponent::PlayFootstepAt(const FVector& FootLocation)
 {
 	if (!Character)
 	{
@@ -63,10 +154,6 @@ void ULCOFootstepComponent::PlayFootstep()
 
 	float StepDistance, Volume, Loudness, Range;
 	GetCurrentSettings(StepDistance, Volume, Loudness, Range);
-
-	// 발 위치 (캡슐 바닥)
-	const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector FootLocation = Character->GetActorLocation() - FVector(0.f, 0.f, HalfHeight);
 
 	// 발밑 바닥 종류에 맞는 소리 (카펫 / 타일 / 나무 등)
 	if (USoundBase* Sound = FindSurfaceSound(FootLocation))

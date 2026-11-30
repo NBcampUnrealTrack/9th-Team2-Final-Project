@@ -12,8 +12,9 @@ class ALCOFootstepSurfaceVolume;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOFootstep, FVector, Location, float, Loudness);
 
 // 플레이어 발소리
-// 이동한 거리를 누적해서 일정 거리마다 발소리 재생 + AI 청각 소음 발생 (걷기 / 달리기 / 웅크리기별 간격과 크기 다름)
-// 애니메이션과 무관하게 동작 (나중에 애님 노티파이로 바꿔도 PlayFootstep()만 호출하면 됨)
+// 기본: 애니메이션에서 발(foot_l / foot_r 뼈)이 땅에 닿는 순간마다 발소리 재생 + AI 청각 소음 발생
+// 발 뼈를 못 찾으면 이동 거리를 누적해서 일정 거리마다 재생 (걷기 / 달리기 / 웅크리기별 간격과 크기 다름)
+// 애님 노티파이에서 PlayFootstep()을 직접 불러도 됨
 UCLASS(ClassGroup = (Player), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOFootstepComponent : public UActorComponent
 {
@@ -27,6 +28,9 @@ public:
 	// 발소리 1회 재생 + AI 소음 발생 (애님 노티파이 등에서 직접 호출 가능)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Footstep")
 	void PlayFootstep();
+
+	// 지정한 위치(발 위치)에서 발소리 1회 재생 + AI 소음 발생
+	void PlayFootstepAt(const FVector& FootLocation);
 
 	// 발소리가 날 때마다 (발자국 이펙트, 사운드 추가 연출 등)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Footstep")
@@ -73,6 +77,31 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Step", meta = (ClampMin = "0"))
 	float MinStepSpeed = 10.f;
 
+	// ---------- 발이 땅에 닿을 때 (애니메이션 맞춤) ----------
+
+	// 켜면 발 뼈가 땅에 닿는 순간마다 발소리 (끄거나 뼈를 못 찾으면 위의 거리 간격 방식)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot")
+	bool bSyncToFootBones = true;
+
+	// 왼발 / 오른발 뼈 이름 (몸 메시 기준)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot")
+	FName LeftFootBone = TEXT("foot_l");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot")
+	FName RightFootBone = TEXT("foot_r");
+
+	// 발이 이 높이(cm, 지금까지 가장 낮았던 높이 기준)보다 더 올라갔다가
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0.5"))
+	float FootLiftHeight = 6.f;
+
+	// 이 높이(cm) 안으로 내려오면 땅에 닿은 걸로 봄
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0"))
+	float FootPlantHeight = 2.5f;
+
+	// 발소리 사이 최소 간격 (초). 한 발이 두 번 울리는 것 방지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0"))
+	float MinFootstepInterval = 0.15f;
+
 	// ---------- AI 소음 ----------
 
 	// 소음 크기 0 ~ 1
@@ -114,4 +143,19 @@ private:
 	TObjectPtr<ALCOPlayerCharacter> Character;
 
 	float DistanceSinceLastStep = 0.f;
+
+	// 발 하나의 상태 (땅에 닿음 감지용)
+	struct FFootState
+	{
+		float LowestHeight = TNumericLimits<float>::Max();
+		float PrevHeight = 0.f;
+		bool bLifted = false;
+		bool bDescending = false;
+		bool bInitialized = false;
+	};
+	FFootState FootStates[2];
+	float TimeSinceLastFootstep = 100.f;
+
+	// 발 뼈 높이로 땅에 닿는 순간을 찾아 발소리 재생. 발 뼈가 없으면 false (거리 방식으로 대체)
+	bool UpdateFootPlants(float DeltaTime);
 };

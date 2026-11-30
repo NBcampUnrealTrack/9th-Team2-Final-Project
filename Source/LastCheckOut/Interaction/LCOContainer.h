@@ -60,6 +60,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Container")
 	bool IsEmpty() const { return ContainedItems.IsEmpty(); }
 
+	// 보관 목록 교체 (여러 칸 가구가 레벨 인스턴스 설정값을 칸에 넣을 때 등)
+	// 맵 상태 복원은 모든 BeginPlay 이후라, BeginPlay에서 호출하면 저장된 남은 아이템이 우선함
+	UFUNCTION(BlueprintCallable, Category = "Container")
+	void SetContainedItems(const TArray<FLCOContainerItem>& NewItems) { ContainedItems = NewItems; }
+
 	// 에디터 드롭다운용. 아이템 DataTable의 Row 이름(아이템 ID) 목록 반환
 	UFUNCTION()
 	TArray<FName> GetItemIDOptions() const;

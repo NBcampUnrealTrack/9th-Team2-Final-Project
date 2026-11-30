@@ -6,6 +6,7 @@
 #include "LCONotebookTypes.generated.h"
 
 class UTexture2D;
+class UWorld;
 
 // 수첩 항목 분류 (지도는 항목이 아니라 별도 데이터라 여기 없음)
 UENUM(BlueprintType)
@@ -147,6 +148,28 @@ struct FLCONotebookMapArea
     // 층이 있는 구역은 위층부터 순서대로 입력 (예: 4F, 3F, 2F, 1F, B1)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook")
     TArray<FLCONotebookMapFloor> Floors;
+
+    // 이 구역으로 현재 위치를 판정할 맵 (예: 본관 = Test_Hotel, 별관 = Test_HotelAnnex)
+    // 다른 맵(야외 등)에서는 좌표가 겹쳐도 이 구역으로 판정하지 않음. 비워두면 모든 맵에서 좌표로만 판정 (이전 동작)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook|Location")
+    TArray<TSoftObjectPtr<UWorld>> Levels;
+
+    // LevelPackageName: 지금 맵 패키지 경로 (에디터 Play 접두어 제거, 예: /Game/Map/Test/Test_HotelAnnex)
+    bool IsUsedInLevel(const FString& LevelPackageName) const
+    {
+        if (Levels.Num() == 0)
+        {
+            return true;
+        }
+        for (const TSoftObjectPtr<UWorld>& Level : Levels)
+        {
+            if (Level.ToSoftObjectPath().GetLongPackageName() == LevelPackageName)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 /**

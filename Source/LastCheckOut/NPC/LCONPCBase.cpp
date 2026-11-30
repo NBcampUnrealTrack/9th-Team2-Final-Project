@@ -9,6 +9,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "Interaction/LCODoor.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -89,7 +93,173 @@ void ALCONPCBase::BeginPlay()
 	{
 		DeactivateNPC();
 	}
+
+	// 길에 있는 문을 자동으로 열고, 지나간 문을 닫는다.
+	if (bAutoOpenDoors)
+	{
+		GetWorldTimerManager().SetTimer(DoorCheckTimer, this, &ALCONPCBase::TickDoorHandling, DoorDetectInterval, true);
+	}
 }
+
+#pragma region 문 자동 처리
+void ALCONPCBase::SetScriptedDoor(ALCOOpenableBase* Door)
+{
+	ScriptedDoor = Door;
+}
+
+void ALCONPCBase::TickDoorHandling()
+{
+	// 숨겨 두었거나 대화 중이면 건드리지 않는다.
+	if (!bNPCActive)
+	{
+		return;
+	}
+
+	CheckCloseDoorsBehind();
+
+	if (!bOpeningDoor && !IsInConversation())
+	{
+		CheckDoorAhead();
+	}
+}
+
+void ALCONPCBase::CheckDoorAhead()
+{
+	// 움직이려는 방향(가속)을 쓴다. 문에 막혀 속도가 0이 되어도 가려는 방향은 남아 있다.
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Movement)
+	{
+		return;
+	}
+
+	FVector Direction = Movement->GetCurrentAcceleration();
+	Direction.Z = 0.f;
+	if (Direction.IsNearlyZero())
+	{
+		return;
+	}
+	Direction.Normalize();
+
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float Radius = Capsule ? Capsule->GetScaledCapsuleRadius() * 0.8f : 30.f;
+	const FVector Start = GetActorLocation();
+	const FVector End = Start + Direction * DoorDetectDistance;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(NPCDoorAhead), false, this);
+	TArray<FHitResult> Hits;
+	if (!GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Radius), Params))
+	{
+		return;
+	}
+
+	// 서랍 같은 다른 여닫이는 열지 않고, 문만 대상으로 한다.
+	for (const FHitResult& Hit : Hits)
+	{
+		ALCODoor* Door = Cast<ALCODoor>(Hit.GetActor());
+		if (!Door || Door->IsOpen())
+		{
+			continue;
+		}
+
+		// 지점의 OpenDoor 단계가 직접 여는 문은 연출을 위해 자동으로 열지 않는다.
+		if (Door == ScriptedDoor.Get())
+		{
+			continue;
+		}
+
+		HandleDoorAhead(Door);
+		return;
+	}
+}
+
+void ALCONPCBase::HandleDoorAhead(ALCOOpenableBase* Door)
+{
+	// 일반 NPC는 잠긴 문을 열지 않는다. 막히면 이동이 실패하고 루틴이 다음 지점으로 넘어간다.
+	if (!Door || Door->IsLocked())
+	{
+		return;
+	}
+
+	BeginPlainDoorOpen(Door);
+}
+
+void ALCONPCBase::BeginPlainDoorOpen(ALCOOpenableBase* Door)
+{
+	if (!Door || bOpeningDoor)
+	{
+		return;
+	}
+
+	PlainOpenDoor = Door;
+	bOpeningDoor = true;
+
+	// 문을 여는 동안은 제자리에 멈춘다. 끝나면 원래 배율로 돌린다.
+	PreDoorMoveSpeedScale = MoveSpeedScale;
+	SetMoveSpeedScale(0.f);
+	SetActorTickEnabled(true);
+
+	GetWorldTimerManager().SetTimer(PlainOpenTimer, this, &ALCONPCBase::FinishPlainDoorOpen, FMath::Max(PlainDoorOpenPause, 0.01f), false);
+}
+
+void ALCONPCBase::FinishPlainDoorOpen()
+{
+	if (ALCOOpenableBase* Door = PlainOpenDoor.Get())
+	{
+		if (!Door->IsOpen() && !Door->IsLocked())
+		{
+			Door->Open();
+
+			// 지나간 뒤 닫을 문으로 기록한다.
+			if (bAutoCloseDoorsBehind)
+			{
+				DoorsOpenedByMe.AddUnique(Door);
+			}
+		}
+	}
+
+	bOpeningDoor = false;
+	PlainOpenDoor.Reset();
+	SetMoveSpeedScale(PreDoorMoveSpeedScale);
+}
+
+void ALCONPCBase::CheckCloseDoorsBehind()
+{
+	if (DoorsOpenedByMe.IsEmpty() || bOpeningDoor)
+	{
+		return;
+	}
+
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+
+	for (int32 Index = DoorsOpenedByMe.Num() - 1; Index >= 0; --Index)
+	{
+		ALCOOpenableBase* Door = DoorsOpenedByMe[Index].Get();
+
+		// 이미 사라졌거나 닫혔으면(플레이어가 닫은 경우 포함) 기록만 지운다.
+		if (!Door || !Door->IsOpen())
+		{
+			DoorsOpenedByMe.RemoveAtSwap(Index);
+			continue;
+		}
+
+		// 지점의 연출이 다루는 문은 그쪽에 맡긴다.
+		if (Door == ScriptedDoor.Get())
+		{
+			continue;
+		}
+
+		const FVector DoorLocation = Door->GetActorLocation();
+		const bool bFarFromMe = FVector::Dist2D(GetActorLocation(), DoorLocation) > DoorCloseDistance;
+		const bool bPlayerFar = !Player || FVector::Dist2D(Player->GetActorLocation(), DoorLocation) > DoorCloseSafeDistance;
+
+		if (bFarFromMe && bPlayerFar)
+		{
+			Door->Close();
+			DoorsOpenedByMe.RemoveAtSwap(Index);
+		}
+	}
+}
+#pragma endregion
 
 void ALCONPCBase::PossessedBy(AController* NewController)
 {
@@ -423,6 +593,30 @@ void ALCONPCBase::DeactivateNPC()
 	SetActorEnableCollision(false);
 }
 
+bool ALCONPCBase::SwitchRoutineSet(FName SetName)
+{
+	// 이미 그 세트를 쓰는 중이면 여러 트리거를 지나가도 루틴이 처음부터 다시 시작되지 않게 한다.
+	if (SetName != NAME_None && SetName == CurrentRoutineSetName)
+	{
+		return true;
+	}
+
+	for (const FLCORoutineSet& Set : RoutineSets)
+	{
+		if (Set.SetName == SetName)
+		{
+			Routine = Set.Spots;
+			RoutineIndex = 0;
+			VisitedOnceSpots.Reset();
+			CurrentRoutineSetName = SetName;
+			return true;
+		}
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[LCONPCBase] %s has no routine set named %s."), *GetNameSafe(this), *SetName.ToString());
+	return false;
+}
+
 ALCOActivitySpot* ALCONPCBase::GetNextRoutineSpot()
 {
 	// 비어 있는 칸은 건너뛴다.
@@ -430,10 +624,21 @@ ALCOActivitySpot* ALCONPCBase::GetNextRoutineSpot()
 	{
 		ALCOActivitySpot* Spot = Routine[RoutineIndex % Routine.Num()];
 		RoutineIndex = (RoutineIndex + 1) % Routine.Num();
-		if (Spot)
+		if (!Spot)
 		{
-			return Spot;
+			continue;
 		}
+
+		// 한 번짜리 지점은 이미 실행했으면 건너뛰고, 처음이면 실행한 것으로 기록한다.
+		if (Spot->IsVisitOnce())
+		{
+			if (VisitedOnceSpots.Contains(Spot))
+			{
+				continue;
+			}
+			VisitedOnceSpots.Add(Spot);
+		}
+		return Spot;
 	}
 
 	return nullptr;

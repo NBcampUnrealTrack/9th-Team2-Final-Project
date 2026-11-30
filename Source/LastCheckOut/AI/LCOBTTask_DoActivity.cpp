@@ -75,6 +75,9 @@ EBTNodeResult::Type ULCOBTTask_DoActivity::ExecuteTask(UBehaviorTreeComponent& O
 	}
 
 	CachedSpot = Spot;
+
+	// 이 지점의 OpenDoor/CloseDoor 단계가 다루는 문은 NPC가 자동으로 열지 않는다. (문 여는 연출을 지키기 위해)
+	NPC->SetScriptedDoor(Spot->GetLinkedDoor());
 	NPC->SetWalkSpeed();
 	AI->ReceiveMoveCompleted.AddUniqueDynamic(this, &ULCOBTTask_DoActivity::OnMoveCompleted);
 
@@ -155,6 +158,7 @@ void ULCOBTTask_DoActivity::Cleanup()
 	{
 		NPC->SetDebugStatus(TEXT("Idle"));
 		NPC->ClearHeadLookTarget();
+		NPC->SetScriptedDoor(nullptr);
 	}
 }
 

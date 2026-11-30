@@ -11,6 +11,7 @@ enum class ELCONPCGroupAction : uint8
 {
 	StartRoutine,	// 대상 NPC를 보이게 하고 루틴을 시작한다. (NPC가 아닌 액터는 보이게만 한다)
 	Despawn,		// 대상 NPC를 숨기고 멈춘다. 들고 있는 카트도 같이 숨긴다. (NPC가 아닌 액터는 숨기고 충돌을 끈다)
+	SwitchRoutine,	// 대상 NPC의 루틴을 RoutineSetName 세트로 바꾼다. (NPC가 아닌 액터는 무시한다)
 };
 
 // 플레이어가 영역에 들어오면 지정한 NPC들을 시작시키거나 사라지게 하는 트리거.
@@ -36,6 +37,10 @@ protected:
 	// 대상 액터. NPC뿐 아니라 카트 같은 소품도 넣을 수 있다. 레벨에 배치한 인스턴스에서 지정한다.
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Trigger")
 	TArray<TObjectPtr<AActor>> Targets;
+
+	// Action이 SwitchRoutine일 때 대상 NPC가 바꿀 루틴 세트 이름. NPC 인스턴스의 RoutineSets에 같은 이름이 있어야 한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trigger")
+	FName RoutineSetName;
 
 	// 켜면 한 번만 동작한다. 끄면 들어올 때마다 동작한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trigger")

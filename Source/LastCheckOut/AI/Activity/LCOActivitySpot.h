@@ -131,6 +131,9 @@ public:
 	// 슬롯 위치에 도착했다고 보는 거리(cm)
 	float GetAcceptRadius() const { return AcceptRadius; }
 
+	// 세트를 바꾼 뒤 한 번만 실행하는 지점인지
+	bool IsVisitOnce() const { return bVisitOnce; }
+
 	// OpenDoor / CloseDoor 동작이 여닫는 문
 	ALCOOpenableBase* GetLinkedDoor() const { return LinkedDoor; }
 
@@ -173,6 +176,11 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Activity")
 	float AcceptRadius = 40.f;
+
+	// 켜면 루틴 세트를 바꾼 뒤 이 지점을 한 번만 실행하고, 이후 바퀴에서는 건너뛴다. 세트를 다시 바꾸면 처음부터 다시 한 번 실행한다.
+	// 예: 지배인실로 들어가는 문 열기(OpenDoor) / 문 닫기(CloseDoor) 지점
+	UPROPERTY(EditAnywhere, Category = "Activity")
+	bool bVisitOnce = false;
 
 	// OpenDoor / CloseDoor 동작이 여닫는 문. 레벨에 놓은 지점에서 문을 지정한다.
 	UPROPERTY(EditInstanceOnly, Category = "Activity")

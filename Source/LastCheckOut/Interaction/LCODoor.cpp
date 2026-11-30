@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Camera/PlayerCameraManager.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -21,7 +22,7 @@ FLCOActorSaveState ALCODoor::SaveActorState_Implementation() const
 	FLCOActorSaveState State = Super::SaveActorState_Implementation();
 
 	// 맵 이동용 문은 열어둔 채로 떠나도 돌아오면 닫혀 있게
-	if (TransitionOnOpen)
+	if (GetTravelTrigger())
 	{
 		State.bIsOpen = false;
 	}
@@ -39,10 +40,56 @@ void ALCODoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+ALCOLevelTransitionTrigger* ALCODoor::GetTravelTrigger() const
+{
+	if (TransitionOnOpen)
+	{
+		return TransitionOnOpen;
+	}
+
+	// 레벨 인스턴스는 늦게 로드될 수 있어 처음 필요할 때 한 번 검색
+	if (!bAutoTravelTriggerSearched && GetWorld() && HasActorBegunPlay())
+	{
+		bAutoTravelTriggerSearched = true;
+		for (TActorIterator<ALCOLevelTransitionTrigger> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDoorTravelTrigger() && It->IsLocationInside(GetActorLocation()))
+			{
+				AutoTravelTrigger = *It;
+
+				// Log Test
+				UE_LOG(LogTemp, Log, TEXT("[LCODoor] %s: Auto linked to %s"), *GetName(), *It->GetName());
+				break;
+			}
+		}
+	}
+
+	return AutoTravelTrigger.Get();
+}
+
+void ALCODoor::OpenLinkedDoors(ALCOLevelTransitionTrigger* Trigger)
+{
+	if (PairedDoor)
+	{
+		PairedDoor->Open();
+	}
+
+	// 같은 트리거에 연결된 문 (레벨 인스턴스 안의 양문 등)
+	for (TActorIterator<ALCODoor> It(GetWorld()); It; ++It)
+	{
+		if (*It != this && It->GetTravelTrigger() == Trigger)
+		{
+			It->Open();
+		}
+	}
+}
+
 void ALCODoor::HandleUnlockedInteraction(AActor* Interactor)
 {
+	ALCOLevelTransitionTrigger* Trigger = GetTravelTrigger();
+
 	// 맵 이동 트리거가 없거나 꺼져 있으면 평범한 문
-	if (!TransitionOnOpen || !TransitionOnOpen->IsTriggerEnabled())
+	if (!Trigger || !Trigger->IsTriggerEnabled())
 	{
 		Super::HandleUnlockedInteraction(Interactor);
 		return;
@@ -54,9 +101,9 @@ void ALCODoor::HandleUnlockedInteraction(AActor* Interactor)
 	}
 
 	// 지금은 갈 수 없으면 문을 열지 않고 독백만 (예: 1막 동안 별관)
-	if (TransitionOnOpen->IsTravelBlocked())
+	if (Trigger->IsTravelBlocked())
 	{
-		TransitionOnOpen->ShowBlockedMonologue();
+		Trigger->ShowBlockedMonologue();
 
 		// Log Test
 		UE_LOG(LogTemp, Log, TEXT("[LCODoor] %s: Travel blocked"), *GetName());
@@ -67,10 +114,7 @@ void ALCODoor::HandleUnlockedInteraction(AActor* Interactor)
 	PendingTraveler = Interactor;
 
 	Open();
-	if (PairedDoor)
-	{
-		PairedDoor->Open();
-	}
+	OpenLinkedDoors(Trigger);
 
 	BeginTravelFade(Interactor);
 
@@ -89,7 +133,8 @@ void ALCODoor::HandleUnlockedInteraction(AActor* Interactor)
 void ALCODoor::StartTravel()
 {
 	// 이동을 시작하지 못하면(트리거가 그 사이 꺼짐 등) 다시 상호작용할 수 있게
-	if (!TransitionOnOpen || !TransitionOnOpen->TryTravel(PendingTraveler.Get()))
+	ALCOLevelTransitionTrigger* Trigger = GetTravelTrigger();
+	if (!Trigger || !Trigger->TryTravel(PendingTraveler.Get()))
 	{
 		bTravelPending = false;
 		CancelTravelFade();

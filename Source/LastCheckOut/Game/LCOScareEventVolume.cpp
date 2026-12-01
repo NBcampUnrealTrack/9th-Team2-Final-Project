@@ -13,6 +13,7 @@
 #include "UI/LCODialogueSubsystem.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Components/TimelineComponent.h"
 
 ALCOScareEventVolume::ALCOScareEventVolume()
 {
@@ -195,8 +196,16 @@ void ALCOScareEventVolume::PlayScareOnDoors()
 
 	if (bFocusOnDoor)
 	{
-		// 대화가 있으면 대화가 끝날 때까지 유지
-		ViewFocus->StartFocus(GetFirstTargetDoor(), DialogueID.IsNone() ? DoorFocusDuration : 0.f);
+		// 문이 다 열린 뒤 돌아봄: 우선 이동 · 시점만 잠금 (회전 없음)
+		if (bFocusAfterDoorOpened && !OpeningTimelines.IsEmpty())
+		{
+			bWaitingDoorOpenForFocus = true;
+			ViewFocus->StartFocus(nullptr, 0.f);
+		}
+		else
+		{
+			ScheduleDoorFocus(DoorFocusDelay);
+		}
 	}
 
 	if (!DialogueID.IsNone())
@@ -288,6 +297,7 @@ void ALCOScareEventVolume::HandleScareDialogueFinished(FName FinishedDialogueID,
 		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleScareDialogueFinished);
 	}
 
+	bScareDialogueFinished = true;
 	ViewFocus->StopFocus();
 }
 
@@ -389,6 +399,21 @@ void ALCOScareEventVolume::OpenOpenableDoors()
 			continue;
 		}
 
+		// 이 연출에서만 문 여는 속도 · 열림 정도 조절 (문 BP의 Timeline)
+		const bool bAdjustOpen = !FMath::IsNearlyEqual(OpenableOpenSpeed, 1.f) || OpenableOpenRatio < 1.f;
+		TArray<UTimelineComponent*> Timelines;
+		if (bAdjustOpen)
+		{
+			Door->GetComponents(Timelines);
+			for (UTimelineComponent* Timeline : Timelines)
+			{
+				FOpeningDoorTimeline& Entry = OpeningTimelines.AddDefaulted_GetRef();
+				Entry.Timeline = Timeline;
+				Entry.OriginalPlayRate = Timeline->GetPlayRate();
+				Timeline->SetPlayRate(OpenableOpenSpeed);
+			}
+		}
+
 		Door->Open();
 
 		if (DoorOpenSound)
@@ -400,7 +425,86 @@ void ALCOScareEventVolume::OpenOpenableDoors()
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Open %s"), *GetName(), *Door->GetName());
 	}
 
+	if (!OpeningTimelines.IsEmpty())
+	{
+		GetWorldTimerManager().SetTimer(OpeningDoorsTimer, this, &ThisClass::TickOpeningDoors, 0.02f, true);
+	}
+
 	OnOpenableDoorsOpened();
+}
+
+void ALCOScareEventVolume::TickOpeningDoors()
+{
+	for (int32 Index = OpeningTimelines.Num() - 1; Index >= 0; --Index)
+	{
+		FOpeningDoorTimeline& Entry = OpeningTimelines[Index];
+		UTimelineComponent* Timeline = Entry.Timeline.Get();
+		if (!Timeline)
+		{
+			OpeningTimelines.RemoveAt(Index);
+			continue;
+		}
+
+		// 살짝만 열기: 정해진 위치에서 멈춤
+		const float StopPosition = Timeline->GetTimelineLength() * OpenableOpenRatio;
+		const bool bReachedRatio = OpenableOpenRatio < 1.f && Timeline->GetPlaybackPosition() >= StopPosition;
+		if (bReachedRatio)
+		{
+			Timeline->Stop();
+		}
+
+		if (bReachedRatio || !Timeline->IsPlaying())
+		{
+			Timeline->SetPlayRate(Entry.OriginalPlayRate);
+			OpeningTimelines.RemoveAt(Index);
+		}
+	}
+
+	if (OpeningTimelines.IsEmpty())
+	{
+		GetWorldTimerManager().ClearTimer(OpeningDoorsTimer);
+		HandleOpeningDoorsFinished();
+	}
+}
+
+void ALCOScareEventVolume::HandleOpeningDoorsFinished()
+{
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOScareEventVolume] %s: Openable doors opened (Speed = %.2f, Ratio = %.2f)"),
+		*GetName(), OpenableOpenSpeed, OpenableOpenRatio);
+
+	if (bWaitingDoorOpenForFocus)
+	{
+		bWaitingDoorOpenForFocus = false;
+		ScheduleDoorFocus(DoorFocusDelay);
+	}
+}
+
+void ALCOScareEventVolume::ScheduleDoorFocus(float Delay)
+{
+	if (Delay > 0.f)
+	{
+		// 기다리는 동안에도 이동 · 시점은 잠금
+		ViewFocus->StartFocus(nullptr, 0.f);
+		GetWorldTimerManager().SetTimer(DoorFocusTimer, this, &ThisClass::BeginDoorFocus, Delay, false);
+	}
+	else
+	{
+		BeginDoorFocus();
+	}
+}
+
+void ALCOScareEventVolume::BeginDoorFocus()
+{
+	// 대화가 이미 끝났으면 다시 잠그지 않음
+	if (!DialogueID.IsNone() && bScareDialogueFinished)
+	{
+		ViewFocus->StopFocus();
+		return;
+	}
+
+	// 대화가 있으면 대화가 끝날 때까지 유지
+	ViewFocus->StartFocus(GetFirstTargetDoor(), DialogueID.IsNone() ? DoorFocusDuration : 0.f);
 }
 
 void ALCOScareEventVolume::CloseOpenableDoors()

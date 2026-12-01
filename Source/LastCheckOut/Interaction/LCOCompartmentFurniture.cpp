@@ -33,6 +33,12 @@ void ALCOCompartmentFurniture::BeginPlay()
 		}
 
 		Container->SetContainedItems(Contents.Items);
+
+		if (Contents.bLocked)
+		{
+			Container->SetRequiredItem(Contents.RequiredItemID, Contents.bConsumeKeyItem);
+			Container->SetInitialState(Container->IsOpen(), true);
+		}
 	}
 }
 

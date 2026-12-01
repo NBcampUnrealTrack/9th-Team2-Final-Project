@@ -28,6 +28,7 @@
 #include "InputAction.h"
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Sound/SoundBase.h"
 #include "Styling/CoreStyle.h"
 
 namespace
@@ -75,6 +76,8 @@ ULCOObjectiveGuideWidget::ULCOObjectiveGuideWidget(const FObjectInitializer& Obj
 	MarkerArrowBrush.DrawAs = ESlateBrushDrawType::Image;
 	MarkerArrowBrush.ImageSize = FVector2D(34.f, 12.f);
 	MarkerArrowBrush.TintColor = FSlateColor(FLinearColor(0.95f, 0.8f, 0.45f, 1.f));
+
+	// 목표 갱신 소리: 기본값 없음 (팀 결정으로 끔). 다시 쓰려면 WBP_ObjectiveGuide의 ObjectiveAppearSound에 지정
 
 	// 이동 / 달리기 / 웅크리기 / 상호작용 / 수첩 (직감, 카메라는 전화 튜토리얼 카드에서 안내)
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_MOVE"), { TEXT("Move_Forward"), TEXT("Move_Left"), TEXT("Move_Backward"), TEXT("Move_Right") }, TEXT("IA_Move")));
@@ -327,7 +330,7 @@ void ULCOObjectiveGuideWidget::RebuildKeycaps(FHintRow& Row, const TArray<FStrin
 	}
 }
 
-void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker)
+void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFirstInMap)
 {
 	Marker = InMarker;
 	bStarted = true;
@@ -337,6 +340,9 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker)
 	bCompleting = false;
 	bFinished = false;
 	CompleteElapsed = 0.f;
+
+	bAppearSoundPending = !ObjectiveAppearSound.IsNull();
+	AppearSoundDelayRemaining = bFirstInMap ? FirstObjectiveSoundDelay : 0.f;
 
 	// 조작키 안내는 마커에서 켠 단계(도착 직후)에서만
 	const bool bMarkerWantsHints = !InMarker || InMarker->ShouldShowControlHints();
@@ -392,6 +398,43 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker)
 void ULCOObjectiveGuideWidget::SetSuppressed(bool bInSuppressed)
 {
 	bSuppressed = bInSuppressed;
+}
+
+void ULCOObjectiveGuideWidget::UpdateAppearSound(float InDeltaTime)
+{
+	if (!bAppearSoundPending)
+	{
+		return;
+	}
+
+	// 보이기 전에 달성되면 소리 없이 넘어감 (달성 연출만)
+	if (bCompletePending || bCompleting)
+	{
+		bAppearSoundPending = false;
+		return;
+	}
+
+	// 다른 UI에 가려져 있으면 다시 보일 때까지 기다림 (지연 시간도 보이는 동안만 셈)
+	if (bSuppressed)
+	{
+		return;
+	}
+
+	AppearSoundDelayRemaining -= InDeltaTime;
+	if (AppearSoundDelayRemaining > 0.f)
+	{
+		return;
+	}
+
+	bAppearSoundPending = false;
+	if (USoundBase* Sound = ObjectiveAppearSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, ObjectiveAppearVolume, 1.f, 0.f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOObjectiveGuide] Objective appear sound not found: %s"), *ObjectiveAppearSound.ToString());
+	}
 }
 
 void ULCOObjectiveGuideWidget::CompleteObjective()
@@ -576,6 +619,9 @@ void ULCOObjectiveGuideWidget::NativeTick(const FGeometry& MyGeometry, float InD
 		return;
 	}
 	SetRenderOpacity(SuppressAlpha * CompleteAlpha);
+
+	// 목표 갱신 소리 (가려져 있는 동안은 기다림)
+	UpdateAppearSound(InDeltaTime);
 
 	// 목표 문구 페이드 인 (가려져 있는 동안은 진행하지 않음)
 	if (!bSuppressed && ObjectiveAlpha < 1.f)

@@ -76,6 +76,7 @@ protected:
 private:
 	ULCODialogueSubsystem* GetDialogueSubsystem() const;
 	void ReleaseInspection();
+	void ApplyInspectedState();
 
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);

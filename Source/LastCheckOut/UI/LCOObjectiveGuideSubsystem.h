@@ -161,6 +161,9 @@ private:
 	// 표시 중인 목표를 달성해 연출 중 (끝나면 다음 마커)
 	bool bActiveCompleted = false;
 
+	// 이 맵에서 목표를 한 번이라도 띄웠는지 (첫 목표는 갱신 소리를 늦춤)
+	bool bShownGuideInActiveWorld = false;
+
 	// 판정 중 다시 들어오지 않게 (달성 기록 → 수첩 변경 → 다시 판정)
 	bool bRefreshing = false;
 

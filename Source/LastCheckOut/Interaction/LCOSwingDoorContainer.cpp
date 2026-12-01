@@ -18,6 +18,8 @@ ALCOSwingDoorContainer::ALCOSwingDoorContainer()
 
 	Door = CreateDefaultSubobject<ULCOInteractComponent>(TEXT("Door"));
 	Door->SetupAttachment(Hinge);
+	// 열리는 문이 플레이어를 밀거나 막지 않도록 Pawn만 통과 (상호작용 트레이스 / 카메라는 그대로 막음)
+	Door->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 
 	InteractionCooldown = 0.5f;
 

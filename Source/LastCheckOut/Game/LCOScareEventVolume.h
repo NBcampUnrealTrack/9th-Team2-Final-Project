@@ -106,6 +106,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
 	TObjectPtr<USoundBase> DoorCloseSound;
 
+	// 이 연출에서 일반 문이 열리는 속도 (1 = 문 BP 기본, 0.3 = 약 3배 느리게). 다 열리면 원래 속도로 돌아감
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Openable", meta = (ClampMin = "0.05", ClampMax = "5.0"))
+	float OpenableOpenSpeed = 1.f;
+
+	// 이 연출에서 일반 문이 열리는 정도 (1 = 끝까지, 0.3 = 30%만 살짝 열림)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Openable", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float OpenableOpenRatio = 1.f;
+
 	// 문이 닫힌 뒤 숨길 액터 (문 틈으로 엿보던 NPC 등)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
 	TArray<TObjectPtr<AActor>> ActorsToHideAfter;
@@ -121,6 +129,14 @@ protected:
 	// 잠금 유지 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Focus", meta = (ClampMin = "0.1", Units = "s", EditCondition = "bFocusOnDoor"))
 	float DoorFocusDuration = 1.5f;
+
+	// 켜면 일반 문이 다 열린 뒤에 시점이 문 쪽으로 돌아감 (그 전에는 이동 · 시점만 잠금)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Focus", meta = (EditCondition = "bFocusOnDoor"))
+	bool bFocusAfterDoorOpened = false;
+
+	// 시점이 돌아가기 전 추가 대기 (문이 다 열린 뒤 기준, Focus After Door Opened가 꺼져 있으면 연출 시작 기준)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Focus", meta = (ClampMin = "0.0", Units = "s", EditCondition = "bFocusOnDoor"))
+	float DoorFocusDelay = 0.f;
 
 	// 연출 후 띄울 대화창 대사 (DialogueFlow_<ID>.csv). 비우면 없음
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Dialogue")
@@ -174,6 +190,26 @@ private:
 
 	// 연출 대상 문 중 첫 번째 (시점 연출용)
 	AActor* GetFirstTargetDoor() const;
+
+	// 시점 연출 예약 / 시작
+	void ScheduleDoorFocus(float Delay);
+	void BeginDoorFocus();
+
+	// 일반 문 열림 속도 · 열림 정도 조절 (문 BP의 Timeline 재생 속도를 잠깐 바꿈)
+	void TickOpeningDoors();
+	void HandleOpeningDoorsFinished();
+
+	struct FOpeningDoorTimeline
+	{
+		TWeakObjectPtr<class UTimelineComponent> Timeline;
+		float OriginalPlayRate = 1.f;
+	};
+	TArray<FOpeningDoorTimeline> OpeningTimelines;
+
+	FTimerHandle OpeningDoorsTimer;
+	FTimerHandle DoorFocusTimer;
+	bool bWaitingDoorOpenForFocus = false;
+	bool bScareDialogueFinished = false;
 
 	void ShowMonologue();
 

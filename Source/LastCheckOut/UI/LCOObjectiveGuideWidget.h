@@ -15,6 +15,7 @@ class UGridPanel;
 class UHorizontalBox;
 class UImage;
 class UInputAction;
+class USoundBase;
 class UTextBlock;
 class UVerticalBox;
 class UWidget;
@@ -60,7 +61,8 @@ public:
 	ULCOObjectiveGuideWidget(const FObjectInitializer& ObjectInitializer);
 
 	// 표시 시작 (서브시스템이 호출). Marker가 없으면 목표 문구 기본값만 표시
-	void StartGuide(ALCOWaypointMarker* InMarker);
+	// bFirstInMap: 맵 도착(로딩) 후 처음 뜨는 목표 → 갱신 소리를 FirstObjectiveSoundDelay만큼 늦게
+	void StartGuide(ALCOWaypointMarker* InMarker, bool bFirstInMap = false);
 
 	// 다른 UI 때문에 숨겨야 하는지 (서브시스템이 매 프레임 알려 줌)
 	void SetSuppressed(bool bInSuppressed);
@@ -131,6 +133,19 @@ protected:
 	// 목표 패널 안쪽 여백 (왼, 위, 오른, 아래)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
 	FMargin ObjectivePanelPadding = FMargin(16.f, 10.f, 22.f, 12.f);
+
+	// ---------- 목표 갱신 소리 ----------
+
+	// 목표 문구가 실제로 보이기 시작할 때 한 번 (다른 UI에 가려져 있으면 다시 보일 때). 비우면 소리 없음
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Sound")
+	TSoftObjectPtr<USoundBase> ObjectiveAppearSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Sound", meta = (ClampMin = "0.0"))
+	float ObjectiveAppearVolume = 1.f;
+
+	// 맵 도착 후 첫 목표만 소리를 늦춤 (로딩 소리가 줄어드는 동안 겹치지 않게). 보이는 동안만 셈
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float FirstObjectiveSoundDelay = 0.8f;
 
 	// ---------- 패널 공통 스타일 (목표 / 조작키 안내) ----------
 
@@ -391,6 +406,11 @@ private:
 	bool bCompleting = false;
 	bool bFinished = false;
 	float CompleteElapsed = 0.f;
+
+	// 목표 갱신 소리 대기 (StartGuide에서 켜고, 보이는 동안 지연 시간을 센 뒤 한 번 재생)
+	void UpdateAppearSound(float InDeltaTime);
+	bool bAppearSoundPending = false;
+	float AppearSoundDelayRemaining = 0.f;
 
 	// 조작키 안내를 쓰지 않는 상태 (줄이 없거나 마커에서 끔)
 	bool bControlsDisabled = false;

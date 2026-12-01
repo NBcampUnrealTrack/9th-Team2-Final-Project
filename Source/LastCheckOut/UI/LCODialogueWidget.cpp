@@ -3,6 +3,7 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
@@ -289,7 +290,11 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	if (InputKey == EKeys::F && InKeyEvent.IsRepeat()) return FReply::Handled();
 	// Only dialogue/options keys and mouse input may reach focused children or game input.
 	const FKey Key = InKeyEvent.GetKey();
-	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::F || Key.IsMouseButton();
+	// 선택지가 떠 있으면 선택지 이동(↑↓ / W S)과 선택(Enter / Space)도 허용
+	const bool bChoiceInput = AreChoicesVisible()
+		&& (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::W || Key == EKeys::S
+			|| Key == EKeys::Enter || Key == EKeys::SpaceBar);
+	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::F || Key.IsMouseButton() || bChoiceInput;
 	if (IsInViewport() && IsDialogueActive() && !bAllowedInput)
 	{
 		return FReply::Handled();
@@ -1543,6 +1548,8 @@ void ULCODialogueWidget::RefreshChoices()
 		return;
 	}
 
+	// 지우기 전에 포커스를 대화 위젯으로 (지워진 버튼에 포커스가 남아 키 입력이 사라지지 않게)
+	ReclaimFocusFromChoices();
 	ChoicesPanel->ClearChildren();
 	VisibleChoiceTargets.Empty();
 
@@ -1599,6 +1606,7 @@ void ULCODialogueWidget::RefreshChoices()
 	}
 
 	SetChoicesVisible(true);
+	SetupChoiceNavigation();
 	if (UsesActOneNotebookConditions())
 	{
 		// Re-measure newly added rows after revealing the previously collapsed choices border.
@@ -1673,8 +1681,89 @@ void ULCODialogueWidget::RefreshSpeakerPresentation(FName SpeakerID)
 	}
 }
 
+bool ULCODialogueWidget::AreChoicesVisible() const
+{
+	return Border_Choices && ChoicesPanel
+		&& Border_Choices->GetVisibility() == ESlateVisibility::Visible
+		&& ChoicesPanel->GetChildrenCount() > 0;
+}
+
+void ULCODialogueWidget::ReclaimFocusFromChoices()
+{
+	// 대화가 끝나는 중이면 건드리지 않음 (끝날 때 게임 입력 모드가 포커스를 되돌림)
+	if (IsInViewport() && IsDialogueActive() && ChoicesPanel && ChoicesPanel->HasFocusedDescendants())
+	{
+		SetKeyboardFocus();
+	}
+}
+
+void ULCODialogueWidget::SetupChoiceNavigation()
+{
+	if (!ChoicesPanel)
+	{
+		return;
+	}
+
+	TArray<ULCODialogueChoiceWidget*> ChoiceWidgets;
+	for (int32 Index = 0; Index < ChoicesPanel->GetChildrenCount(); ++Index)
+	{
+		ULCODialogueChoiceWidget* ChoiceWidget = Cast<ULCODialogueChoiceWidget>(ChoicesPanel->GetChildAt(Index));
+		if (ChoiceWidget && ChoiceWidget->GetChoiceButton())
+		{
+			ChoiceWidgets.Add(ChoiceWidget);
+		}
+	}
+	if (ChoiceWidgets.IsEmpty())
+	{
+		return;
+	}
+
+	// 위아래 끝에서 반대쪽 끝으로 순환, 좌우는 이동 없음 (방향키 / W S는 FLCONavigationConfig가 위아래 이동으로 바꿔 줌)
+	const int32 Count = ChoiceWidgets.Num();
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		UButton* Button = ChoiceWidgets[Index]->GetChoiceButton();
+		if (Count > 1)
+		{
+			Button->SetNavigationRuleExplicit(EUINavigation::Up, ChoiceWidgets[(Index - 1 + Count) % Count]->GetChoiceButton());
+			Button->SetNavigationRuleExplicit(EUINavigation::Down, ChoiceWidgets[(Index + 1) % Count]->GetChoiceButton());
+		}
+		else
+		{
+			Button->SetNavigationRuleBase(EUINavigation::Up, EUINavigationRule::Stop);
+			Button->SetNavigationRuleBase(EUINavigation::Down, EUINavigationRule::Stop);
+		}
+		Button->SetNavigationRuleBase(EUINavigation::Left, EUINavigationRule::Stop);
+		Button->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Stop);
+	}
+
+	// 첫 선택지에 포커스 (처음 자동 포커스는 소리 없음)
+	ULCODialogueChoiceWidget* FirstChoice = ChoiceWidgets[0];
+	FirstChoice->FocusChoice(/*bPlaySound*/ false);
+
+	// 새로 만든 버튼은 이번 프레임에 Slate 위젯이 아직 없을 수 있어 다음 프레임에 한 번 더 (이미 선택지에 포커스가 있으면 건드리지 않음)
+	if (UWorld* World = GetWorld())
+	{
+		TWeakObjectPtr<ULCODialogueChoiceWidget> WeakFirstChoice = FirstChoice;
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakFirstChoice]()
+		{
+			ULCODialogueChoiceWidget* Choice = WeakFirstChoice.Get();
+			if (Choice && ChoicesPanel && Choice->GetParent() == ChoicesPanel && AreChoicesVisible()
+				&& !ChoicesPanel->HasFocusedDescendants())
+			{
+				Choice->FocusChoice(/*bPlaySound*/ false);
+			}
+		}));
+	}
+}
+
 void ULCODialogueWidget::SetChoicesVisible(bool bVisible)
 {
+	if (!bVisible)
+	{
+		ReclaimFocusFromChoices();
+	}
+
 	const ESlateVisibility NewVisibility = bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
 	if (Border_Choices)
 	{

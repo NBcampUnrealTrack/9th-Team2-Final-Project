@@ -722,15 +722,15 @@ protected:
 
 	// 카메라를 들 때 검은 화면에서 밝아지는 시간 (0이면 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float ViewfinderFadeTime = 0.2f;
+	float ViewfinderFadeTime = 0.45f;
 
 	// 뷰파인더에 들어가기 직전 화면이 어두워지는 시간 (다가가는 연출 끝부분과 겹침, 0이면 예전처럼 바로 검은 화면)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float ViewfinderDipTime = 0.1f;
+	float ViewfinderDipTime = 0.25f;
 
 	// 카메라를 내릴 때 검은 화면에서 밝아지는 시간 (뷰파인더 UI가 갑자기 사라지는 걸 가림, 0이면 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float ViewfinderExitFadeTime = 0.15f;
+	float ViewfinderExitFadeTime = 0.35f;
 
 	// 시야각 줌인을 다가가는 연출 진행도에 맞춰 같이 움직임 (끄면 예전처럼 ViewfinderZoomSpeed로 따로 줌)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")

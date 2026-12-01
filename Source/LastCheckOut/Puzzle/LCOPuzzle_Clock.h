@@ -17,7 +17,8 @@ class USoundBase;
 // - 그 밖에 InputID가 있는 부품(뚜껑 등)을 클릭하면 OnClockPartClicked로 BP에 전달
 //   (예: 뚜껑을 열어야 안쪽 진자(확정)가 보이고 클릭되는 구조. 닫힌 뚜껑이 앞을 막으므로 진자는 열렸을 때만 클릭됨)
 // - 바늘 회전 애니메이션은 C++에서 처리: 회전하는 동안 매 프레임 OnClockTimeChanged로 현재 각도를 보냄 → BP는 그 각도로 Pivot만 회전
-// - 나가기: ESC(옵션 키, LCOPlayerController의 퍼즐 보기 상태 사용) 또는 우클릭
+// - 나가기: ESC(옵션 키, LCOPlayerController의 퍼즐 보기 상태 사용) 또는 ExitKey(기본 F)
+// - 시계 보기 중에는 플레이어 메시를 숨김 (조명은 유지)
 //   퍼즐 보기 중에는 인벤토리 / 수첩 키가 무시되고, ESC를 눌러도 일시정지 메뉴가 열리지 않음
 UCLASS(Blueprintable)
 class LASTCHECKOUT_API ALCOPuzzle_Clock : public ALCOPuzzleBase
@@ -69,6 +70,11 @@ protected:
 	// 시계 보기 카메라. BP에서 시계가 잘 보이는 위치로 옮길 것
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock")
 	TObjectPtr<UCameraComponent> ViewCamera;
+
+	// 시계 보기에 들어가기 위한 상호작용 히트박스 (게임 중 보이지 않음, 외곽선은 시계 몸통에 표시)
+	// 시계 보기 중에는 콜리전을 꺼서 바늘 / 확정 버튼 클릭을 가리지 않음. BP에서 위치 / 크기(Scale) 조절
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock")
+	TObjectPtr<ULCOInteractComponent> EntryHitbox;
 
 	// ---------- BP 이벤트 ----------
 
@@ -135,6 +141,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock", meta = (ClampMin = "0.0", Units = "s"))
 	float ExitDelayAfterSolve = 1.5f;
 
+	// 시계 보기에서 빠져나오는 키 (ESC도 항상 가능)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock")
+	FKey ExitKey = EKeys::F;
+
+	// 빠져나온 직후 시계 보기에 다시 들어가지 않는 시간 (나가기 키와 상호작용 키가 같을 때 바로 다시 들어가는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock", meta = (ClampMin = "0.0", Units = "s"))
+	float ReenterBlockTime = 0.3f;
+
 	// ---------- 진자 (X축 = Roll 기준으로 흔들림) ----------
 
 	// 흔들 컴포넌트: "Pendulum" 태그가 붙은 컴포넌트, 없으면 InputID가 PendulumID인 LCOInteract
@@ -186,6 +200,15 @@ private:
 
 	void HandleLeftClick();
 	void HandleExitInput();
+
+	// 시계 보기 중 플레이어(와 붙은 액터)의 메시 숨김 / 복원. 복원할 때 Pawn은 쓰지 않음
+	void SetPlayerHidden(APawn* Pawn, bool bHide);
+
+	// 시계 보기 때문에 숨긴 플레이어 메시 (나올 때 다시 표시)
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> HiddenPlayerComponents;
+
+	// 마지막으로 시계 보기를 끝낸 시각 (같은 F키 입력으로 다시 들어가는 것 방지)
+	float LastExitTime = -1.f;
 
 	// ESC(옵션 키) → LCOPlayerController::OnPuzzleExitRequested
 	UFUNCTION()

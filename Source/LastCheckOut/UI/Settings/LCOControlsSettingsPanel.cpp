@@ -5,6 +5,8 @@
 #include "Components/TextBlock.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "InputMappingContext.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UI/Settings/LCOKeyBindingRowWidget.h"
 
 void ULCOControlsSettingsPanel::NativeConstruct()
@@ -54,6 +56,12 @@ void ULCOControlsSettingsPanel::HandleKeyBindingRowKeySelected(FName MappingName
 	UE_LOG(LogTemp, Warning, TEXT("[LCOControlsSettingsPanel] Key remap: %s -> %s (Result = %d, Swapped = %s)"),
 		*MappingName.ToString(), *NewKey.ToString(), static_cast<int32>(Result), *SwappedMappingName.ToString());
 
+	// 변경 성공(변경 / 교체)일 때만 확인 소리
+	if (Result == ELCOKeyRemapResult::Success || Result == ELCOKeyRemapResult::Swapped)
+	{
+		PlayKeyRemapConfirmSound();
+	}
+
 	switch (Result)
 	{
 	case ELCOKeyRemapResult::Swapped:
@@ -75,6 +83,19 @@ void ULCOControlsSettingsPanel::HandleKeyBindingRowKeySelected(FName MappingName
 	}
 	
 	RefreshKeyBindings();
+}
+
+void ULCOControlsSettingsPanel::PlayKeyRemapConfirmSound()
+{
+	if (KeyRemapConfirmSound.IsNull())
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = KeyRemapConfirmSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, KeyRemapConfirmVolume, 1.f, 0.f, nullptr, nullptr, /*bIsUISound*/ true);
+	}
 }
 
 void ULCOControlsSettingsPanel::HandleResetKeysClicked()

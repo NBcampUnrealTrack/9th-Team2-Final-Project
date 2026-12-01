@@ -312,6 +312,12 @@ private:
 	void RefreshVisibleText();
 	void RefreshSpeakerPresentation(FName SpeakerID);
 	void SetChoicesVisible(bool bVisible);
+	// 선택지가 떠 있고 고를 수 있는 상태인지 (키 입력 허용 판단)
+	bool AreChoicesVisible() const;
+	// 선택지 키보드 이동(위아래 끝에서 순환) + 첫 선택지 포커스 (다음 프레임에 한 번 더)
+	void SetupChoiceNavigation();
+	// 선택지에 있던 포커스를 대화 위젯으로 되돌림 (선택지가 사라져도 F로 대사 넘기기 유지)
+	void ReclaimFocusFromChoices();
 	bool IsEndNode(FName NodeID) const;
 	bool IsConditionMet(FName Condition) const;
 	bool IsSingleConditionMet(FName Condition) const;

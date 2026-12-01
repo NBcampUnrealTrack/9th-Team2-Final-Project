@@ -9,6 +9,7 @@
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "Engine/LocalPlayer.h"
+#include "Game/LCOViewFocusComponent.h"
 
 ALCOMonologueTriggerVolume::ALCOMonologueTriggerVolume()
 {
@@ -21,6 +22,8 @@ ALCOMonologueTriggerVolume::ALCOMonologueTriggerVolume()
 	TriggerBox->SetCollisionProfileName(TEXT("Trigger"));   // 막지 않고 겹침만 감지
 	TriggerBox->ShapeColor = FColor::Cyan;                   // 에디터에서 보이는 색
 	TriggerBox->SetHiddenInGame(true);                       // 게임 중에는 안 보임
+
+	ViewFocus = CreateDefaultSubobject<ULCOViewFocusComponent>(TEXT("ViewFocus"));
 }
 
 void ALCOMonologueTriggerVolume::BeginPlay()
@@ -39,6 +42,8 @@ void ALCOMonologueTriggerVolume::BeginPlay()
 void ALCOMonologueTriggerVolume::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(StartTimer);
+	GetWorldTimerManager().ClearTimer(FocusTimer);
+	ReleaseFocus();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -89,6 +94,37 @@ void ALCOMonologueTriggerVolume::PlayMonologue()
 
 	bHasPlayed = true;
 
+	if (!OnceStateFlag.IsNone())
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		if (ULCOStorySubsystem* StorySubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+		{
+			StorySubsystem->SetStateFlag(OnceStateFlag);
+		}
+	}
+
+	// 대상 쪽으로 시점을 돌린 뒤 독백 · 대사
+	if (IsValid(FocusTarget))
+	{
+		ViewFocus->StartFocus(FocusTarget, 0.f);
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOMonologueTrigger] %s: Focus to %s (%.2f s)"), *GetName(), *GetNameSafe(FocusTarget), FocusTurnTime);
+
+		if (FocusTurnTime > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(FocusTimer, this, &ThisClass::PlayContent, FocusTurnTime, false);
+			return;
+		}
+	}
+
+	PlayContent();
+}
+
+void ALCOMonologueTriggerVolume::PlayContent()
+{
+	bool bDialogueStarted = false;
+
 	// 여러 줄이면 독백 UI가 순서대로 이어서 표시
 	for (const FName& MonologueKey : MonologueKeys)
 	{
@@ -101,7 +137,14 @@ void ALCOMonologueTriggerVolume::PlayMonologue()
 		ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
 		if (ULCODialogueSubsystem* DialogueSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr)
 		{
+			if (ViewFocus->IsFocusing())
+			{
+				DialogueSubsystem->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
+				BoundDialogue = DialogueSubsystem;
+			}
+
 			const bool bStarted = DialogueSubsystem->StartDialogue(DialogueID, DialogueStartNode, UGameplayStatics::GetPlayerPawn(this, 0));
+			bDialogueStarted = bStarted;
 
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOMonologueTrigger] %s: StartDialogue %s / %s (Started = %s)"),
@@ -114,13 +157,10 @@ void ALCOMonologueTriggerVolume::PlayMonologue()
 		UGameplayStatics::PlaySound2D(this, MonologueSound);
 	}
 
-	if (!OnceStateFlag.IsNone())
+	// 대화창이 없으면 회전 직후 해제 (하단 독백은 걸으면서 봄)
+	if (!bDialogueStarted)
 	{
-		const UGameInstance* GameInstance = GetGameInstance();
-		if (ULCOStorySubsystem* StorySubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr)
-		{
-			StorySubsystem->SetStateFlag(OnceStateFlag);
-		}
+		ReleaseFocus();
 	}
 
 	OnMonologuePlayed();
@@ -128,6 +168,28 @@ void ALCOMonologueTriggerVolume::PlayMonologue()
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOMonologueTrigger] %s: Played (Keys = %d, StateFlag = %s)"),
 		*GetName(), MonologueKeys.Num(), *OnceStateFlag.ToString());
+}
+
+void ALCOMonologueTriggerVolume::HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally)
+{
+	if (FinishedDialogueID == DialogueID)
+	{
+		ReleaseFocus();
+	}
+}
+
+void ALCOMonologueTriggerVolume::ReleaseFocus()
+{
+	if (ULCODialogueSubsystem* DialogueSubsystem = BoundDialogue.Get())
+	{
+		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleDialogueFinished);
+	}
+	BoundDialogue.Reset();
+
+	if (ViewFocus && ViewFocus->IsFocusing())
+	{
+		ViewFocus->StopFocus();
+	}
 }
 
 bool ALCOMonologueTriggerVolume::IsOnceFlagSet() const

@@ -3,6 +3,8 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -26,6 +28,8 @@ void ALCOBlackoutScareVolume::BeginPlay()
 	Super::BeginPlay();
 
 	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
+
+	CacheLampMaterials();
 
 	// 암전 전 상태: 연출용 조명 끔, 인물 숨김
 	SetLightsEnabled(LightsToTurnOn, false);
@@ -99,6 +103,7 @@ void ALCOBlackoutScareVolume::FlickerStep()
 	const int32 FlickerIndex = FlickerStepIndex / 2;
 
 	SetLightsEnabled(LightsToTurnOff, bLightsOn);
+	SetLampsOff(!bLightsOn);
 	if (!bLightsOn)
 	{
 		ShowNextHandprint();
@@ -143,6 +148,7 @@ void ALCOBlackoutScareVolume::EnterDark()
 	}
 
 	SetLightsEnabled(LightsToTurnOff, false);
+	SetLampsOff(true);
 	SetLightsEnabled(LightsToTurnOn, true);
 	LCOScare::SetActorsVisible(ApparitionActors, true);
 
@@ -224,6 +230,7 @@ void ALCOBlackoutScareVolume::Restore()
 	GetWorldTimerManager().ClearTimer(FlickerTimer);
 
 	SetLightsEnabled(LightsToTurnOff, true);
+	SetLampsOff(false);
 	SetLightsEnabled(ApparitionLights, true);
 	SetLightsEnabled(LightsToTurnOn, false);
 	LCOScare::SetActorsVisible(ApparitionActors, false);
@@ -260,6 +267,63 @@ void ALCOBlackoutScareVolume::SetLightsEnabled(const TArray<TObjectPtr<AActor>>&
 			Light->SetVisibility(bEnabled);
 		}
 	}
+}
+
+void ALCOBlackoutScareVolume::CacheLampMaterials()
+{
+	LampMaterials.Reset();
+	for (AActor* Lamp : LampMeshes)
+	{
+		if (!IsValid(Lamp))
+		{
+			continue;
+		}
+
+		TArray<UMeshComponent*> Meshes;
+		Lamp->GetComponents<UMeshComponent>(Meshes);
+		for (UMeshComponent* Mesh : Meshes)
+		{
+			FLampMaterials& Entry = LampMaterials.AddDefaulted_GetRef();
+			Entry.Mesh = Mesh;
+			for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+			{
+				Entry.Materials.Add(Mesh->GetMaterial(Index));
+			}
+		}
+	}
+
+	if (!LampMeshes.IsEmpty() && !LampOffMaterial)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOBlackoutScare] %s: LampMeshes = %d, LampOffMaterial = None"),
+			*GetName(), LampMeshes.Num());
+	}
+}
+
+void ALCOBlackoutScareVolume::SetLampsOff(bool bOff)
+{
+	if (!LampOffMaterial || bLampsOff == bOff)
+	{
+		return;
+	}
+	bLampsOff = bOff;
+
+	for (const FLampMaterials& Entry : LampMaterials)
+	{
+		UMeshComponent* Mesh = Entry.Mesh.Get();
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		for (int32 Index = 0; Index < Entry.Materials.Num(); ++Index)
+		{
+			Mesh->SetMaterial(Index, bOff ? LampOffMaterial.Get() : Entry.Materials[Index].Get());
+		}
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOBlackoutScare] %s: Lamps %s (Meshes = %d)"),
+		*GetName(), bOff ? TEXT("off") : TEXT("on"), LampMaterials.Num());
 }
 
 FLCOActorSaveState ALCOBlackoutScareVolume::SaveActorState_Implementation() const

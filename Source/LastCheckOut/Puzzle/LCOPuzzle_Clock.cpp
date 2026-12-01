@@ -3,6 +3,8 @@
 #include "Player/LCOPlayerController.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -22,6 +24,23 @@ ALCOPuzzle_Clock::ALCOPuzzle_Clock()
 
 	ViewCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ViewCamera"));
 	ViewCamera->SetupAttachment(RootComponent);
+
+	// 처음 상호작용용 히트박스: InputID 없음 → 시계 보기 시작. 판정 전용이라 게임 중 숨김
+	EntryHitbox = CreateDefaultSubobject<ULCOInteractComponent>(TEXT("EntryHitbox"));
+	EntryHitbox->SetupAttachment(RootComponent);
+	EntryHitbox->SetHitboxOnly(true);
+	EntryHitbox->SetCollisionProfileName(UCollisionProfile::CustomCollisionProfileName);
+	EntryHitbox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	EntryHitbox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	EntryHitbox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	EntryHitbox->SetCanEverAffectNavigation(false);
+	EntryHitbox->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> HitboxMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (HitboxMesh.Succeeded())
+	{
+		EntryHitbox->SetStaticMesh(HitboxMesh.Object);
+	}
 
 	// 오답이어도 맞춰 둔 시각은 유지 (조금만 고쳐서 다시 확정할 수 있도록)
 	bResetOnFail = false;
@@ -114,6 +133,12 @@ void ALCOPuzzle_Clock::HandlePuzzleInput_Implementation(ULCOInteractComponent* S
 		return;
 	}
 
+	// F키로 막 빠져나온 같은 입력이 다시 시계 보기를 여는 것 방지
+	if (LastExitTime >= 0.f && GetWorld()->GetTimeSeconds() - LastExitTime < ReenterBlockTime)
+	{
+		return;
+	}
+
 	// 바늘 / 확정 외의 부품(뚜껑 등)은 F키로 시계 보기를 시작하지 않음
 	// (F키 동작은 BP의 OnPuzzleInteracted에서 처리. OnClockPartClicked는 시계 보기 중 클릭에만 호출)
 	const bool bIsClockControl = InputID.IsNone() || InputID == HourHandID || InputID == MinuteHandID || InputID == ConfirmID;
@@ -163,12 +188,18 @@ void ALCOPuzzle_Clock::EnterClockView(AActor* Interactor)
 
 	PC->SetViewTargetWithBlend(this, ViewBlendTime);
 
+	// 시계 카메라 앞을 가리지 않도록 플레이어 숨김
+	SetPlayerHidden(PC->GetPawn(), true);
+
+	// 보기 중에는 히트박스가 바늘 / 확정 버튼 클릭을 가리지 않도록
+	EntryHitbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	// 클릭 / 나가기 입력
 	EnableInput(PC);
 	if (InputComponent)
 	{
 		InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ALCOPuzzle_Clock::HandleLeftClick);
-		InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ALCOPuzzle_Clock::HandleExitInput);
+		InputComponent->BindKey(ExitKey, IE_Pressed, this, &ALCOPuzzle_Clock::HandleExitInput);
 	}
 
 	UpdateTickEnabled();
@@ -186,6 +217,10 @@ void ALCOPuzzle_Clock::ExitClockView()
 
 	APlayerController* PC = ViewingController;
 	ViewingController = nullptr;
+	LastExitTime = GetWorld()->GetTimeSeconds();
+
+	SetPlayerHidden(nullptr, false);
+	EntryHitbox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 
 	GetWorldTimerManager().ClearTimer(ExitTimerHandle);
 	SetHoveredComponent(nullptr);
@@ -259,6 +294,48 @@ void ALCOPuzzle_Clock::HandleLeftClick()
 void ALCOPuzzle_Clock::HandleExitInput()
 {
 	ExitClockView();
+}
+
+void ALCOPuzzle_Clock::SetPlayerHidden(APawn* Pawn, bool bHide)
+{
+	if (!bHide)
+	{
+		for (const TWeakObjectPtr<UPrimitiveComponent>& Component : HiddenPlayerComponents)
+		{
+			if (Component.IsValid())
+			{
+				Component->SetHiddenInGame(false);
+			}
+		}
+		HiddenPlayerComponents.Empty();
+		return;
+	}
+
+	if (!IsValid(Pawn))
+	{
+		return;
+	}
+
+	// 플레이어와 붙어 있는 액터(손에 든 물건 등)의 메시만 숨김. 조명(손전등 등)은 그대로 둬서 시계가 어두워지지 않게
+	TArray<AActor*> Actors;
+	Actors.Add(Pawn);
+	Pawn->GetAttachedActors(Actors, false, true);
+
+	for (const AActor* Actor : Actors)
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Components(Actor);
+		for (UPrimitiveComponent* Component : Components)
+		{
+			// 원래 숨겨져 있던 컴포넌트는 건드리지 않음 (나올 때 다시 보이면 안 되므로)
+			if (Component->bHiddenInGame || !Component->IsVisible())
+			{
+				continue;
+			}
+
+			Component->SetHiddenInGame(true);
+			HiddenPlayerComponents.Add(Component);
+		}
+	}
 }
 
 void ALCOPuzzle_Clock::HandlePuzzleExitRequested(AActor* PuzzleActor)

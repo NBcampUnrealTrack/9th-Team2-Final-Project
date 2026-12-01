@@ -2,6 +2,7 @@
 
 #include "UI/LCOLoadingOverlayWidget.h"
 #include "UI/SLCOLoadingScreen.h"
+#include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "CoreGlobals.h"
 #include "Engine/GameInstance.h"
@@ -15,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "MoviePlayer.h"
+#include "Sound/SoundBase.h"
 #include "UObject/UObjectGlobals.h"
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -59,6 +61,7 @@ private:
 void ULCOLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	LoadingBGM = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/BGM/BGM_Loading_Ambience_Loop.BGM_Loading_Ambience_Loop")));
 	// Context-aware variant fires before PreLoadMap, where MoviePlayer may begin playback.
 	FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this, &ThisClass::HandlePreLoadMap);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMapWithWorld);
@@ -74,6 +77,7 @@ void ULCOLoadingSubsystem::Deinitialize()
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	FinishLoading(false, TEXT("Subsystem shutdown"));
+	StopLoadingBGMImmediately();
 	Super::Deinitialize();
 }
 
@@ -131,6 +135,7 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 	}
 	BlockPlayerInput(GetWorld());
 	ShowLoadingScreen(ActiveTipText);
+	StartLoadingBGM();
 	UE_LOG(LogLCOLoading, Log, TEXT("Loading started: %s"), *MapName);
 }
 
@@ -504,10 +509,13 @@ void ULCOLoadingSubsystem::FinishLoading(bool bSuccess, const TCHAR* Reason)
 	if (bWasLoading && bSuccess)
 	{
 		BeginFadeOutScreens();
+		FadeOutLoadingBGM(LoadingBGMFadeOutSeconds);
 	}
 	else
 	{
 		RemoveScreens();
+		// 화면은 바로 지워도 소리는 툭 끊기지 않게 짧게 줄임
+		FadeOutLoadingBGM(LoadingBGMFailFadeOutSeconds);
 	}
 	ReleasePlayerInput();
 	ActiveWorld.Reset();
@@ -551,6 +559,91 @@ FText ULCOLoadingSubsystem::SelectLoadingTipText() const
 	return LocalizationSubsystem
 		? LocalizationSubsystem->GetUIText(SelectedTipKey)
 		: FText::FromName(SelectedTipKey);
+}
+
+void ULCOLoadingSubsystem::StartLoadingBGM()
+{
+	// 연속 이동: 아직 재생 중(줄어드는 중 아님)이면 새로 틀지 않고 그대로 이어 감 → 두 겹 / 처음부터 다시 시작 없음
+	if (LoadingBGMComponent && LoadingBGMComponent->IsPlaying() && !bLoadingBGMFadingOut)
+	{
+		return;
+	}
+
+	// 줄어드는 중에 다음 로딩이 시작됨: 이전 소리는 남은 페이드아웃대로 줄어들게 두고(교차) 새로 시작
+	if (LoadingBGMComponent)
+	{
+		if (bLoadingBGMFadingOut && LoadingBGMComponent->IsPlaying())
+		{
+			if (FadingLoadingBGMComponent && FadingLoadingBGMComponent != LoadingBGMComponent)
+			{
+				FadingLoadingBGMComponent->Stop();
+			}
+			FadingLoadingBGMComponent = LoadingBGMComponent;
+		}
+		else
+		{
+			LoadingBGMComponent->Stop();
+		}
+		LoadingBGMComponent = nullptr;
+	}
+	bLoadingBGMFadingOut = false;
+
+	if (LoadingBGM.IsNull())
+	{
+		return;
+	}
+
+	USoundBase* Sound = LoadingBGM.LoadSynchronous();
+	UWorld* World = GetWorld();
+	if (!Sound || !World)
+	{
+		if (!Sound && !bMissingLoadingBGMWarningLogged)
+		{
+			UE_LOG(LogLCOLoading, Warning, TEXT("Loading BGM not found: %s"), *LoadingBGM.ToString());
+			bMissingLoadingBGMWarningLogged = true;
+		}
+		return;
+	}
+
+	// Persist: 이전 맵이 정리될 때 같이 멈추지 않음. 자동 삭제는 끄고 이 서브시스템이 참조를 들고 있음
+	LoadingBGMComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, 0.f, nullptr,
+		/*bPersistAcrossLevelTransition*/ true, /*bAutoDestroy*/ false);
+	if (!LoadingBGMComponent)
+	{
+		return;
+	}
+	LoadingBGMComponent->bIsUISound = true;
+	LoadingBGMComponent->FadeIn(LoadingBGMFadeInSeconds, 1.f);
+}
+
+void ULCOLoadingSubsystem::FadeOutLoadingBGM(float FadeOutSeconds)
+{
+	if (!LoadingBGMComponent || bLoadingBGMFadingOut)
+	{
+		return;
+	}
+
+	bLoadingBGMFadingOut = true;
+	if (LoadingBGMComponent->IsPlaying())
+	{
+		// 지금 볼륨(페이드인 중이면 그 값)에서 0까지 줄인 뒤 멈춤
+		LoadingBGMComponent->FadeOut(FadeOutSeconds, 0.f);
+	}
+}
+
+void ULCOLoadingSubsystem::StopLoadingBGMImmediately()
+{
+	if (LoadingBGMComponent)
+	{
+		LoadingBGMComponent->Stop();
+		LoadingBGMComponent = nullptr;
+	}
+	if (FadingLoadingBGMComponent)
+	{
+		FadingLoadingBGMComponent->Stop();
+		FadingLoadingBGMComponent = nullptr;
+	}
+	bLoadingBGMFadingOut = false;
 }
 
 void ULCOLoadingSubsystem::ShowLoadingScreen(const FText& TipText)

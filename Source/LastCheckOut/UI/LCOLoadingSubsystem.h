@@ -7,6 +7,8 @@
 
 class IInputProcessor;
 class SWidget;
+class UAudioComponent;
+class USoundBase;
 class UGameViewportClient;
 class UInputComponent;
 class ULCOLoadingOverlayWidget;
@@ -57,6 +59,30 @@ private:
 
 	FText SelectLoadingTipText() const;
 	void ShowLoadingScreen(const FText& TipText);
+
+	// 로딩 배경음 (SC_BGM, 반복은 에셋에서 켬). 페이드는 전부 코드에서 처리
+	// - 로딩 시작 0.5초 페이드인, 정상 완료 1초 페이드아웃, 실패로 바로 닫힐 때 0.3초
+	// - 맵 이동 중에도 이어지도록 Persist로 재생, 연속 이동이면 새로 틀지 않고 그대로 이어 감
+	void StartLoadingBGM();
+	void FadeOutLoadingBGM(float FadeOutSeconds);
+	void StopLoadingBGMImmediately();
+
+	static constexpr float LoadingBGMFadeInSeconds = 0.5f;
+	static constexpr float LoadingBGMFadeOutSeconds = 1.0f;
+	static constexpr float LoadingBGMFailFadeOutSeconds = 0.3f;
+
+	TSoftObjectPtr<USoundBase> LoadingBGM;
+
+	// 지금 로딩에 쓰는 소리
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> LoadingBGMComponent;
+
+	// 줄어드는 중에 다음 로딩이 시작되면 옮겨 두는 이전 소리 (스스로 멈출 때까지 참조 유지)
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> FadingLoadingBGMComponent;
+
+	bool bLoadingBGMFadingOut = false;
+	bool bMissingLoadingBGMWarningLogged = false;
 
 	static constexpr double MinimumLoadingScreenTime = 3.0;
 	static constexpr double PostCompletionHoldSeconds = 0.5;

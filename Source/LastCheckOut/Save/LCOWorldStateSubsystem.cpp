@@ -2,7 +2,29 @@
 #include "LastCheckOut.h"
 #include "Save/LCOSaveableActor.h"
 #include "EngineUtils.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
+#include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
+
+static FName GetActorSaveKey(const AActor* Actor)
+{
+	const ULevel* Level = Actor->GetLevel();
+	const UWorld* World = Actor->GetWorld();
+	const ULevelInstanceSubsystem* LevelInstances = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+	if (LevelInstances)
+	{
+		if (const AActor* Owner = Cast<AActor>(LevelInstances->GetOwningLevelInstance(Level)))
+		{
+			// Runtime LevelInstance packages contain generated suffixes; use the stable owner chain, including nested instances.
+			return FName(*(GetActorSaveKey(Owner).ToString() + TEXT(".") + Actor->GetFName().ToString()));
+		}
+	}
+
+	// Qualify actor names by their level so identically named actors do not share saved state.
+	const FString LevelPackageName = UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName());
+	return FName(*(LevelPackageName + TEXT(".") + Actor->GetFName().ToString()));
+}
 
 void ULCOWorldStateSubsystem::CaptureWorldState(UWorld* World)
 {
@@ -24,7 +46,7 @@ void ULCOWorldStateSubsystem::CaptureWorldState(UWorld* World)
 			continue;
 		}
 
-		MapState.Actors.Add(Actor->GetFName(), ILCOSaveableActor::Execute_SaveActorState(Actor));
+		MapState.Actors.Add(GetActorSaveKey(Actor), ILCOSaveableActor::Execute_SaveActorState(Actor));
 		++CapturedCount;
 	}
 
@@ -49,6 +71,7 @@ void ULCOWorldStateSubsystem::ApplyWorldState(UWorld* World)
 	}
 
 	int32 AppliedCount = 0;
+	TSet<FName> SeenActorNames;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
@@ -58,7 +81,16 @@ void ULCOWorldStateSubsystem::ApplyWorldState(UWorld* World)
 		}
 
 		// 기록이 없는 액터는 에디터에 배치한 상태 그대로
-		if (const FLCOActorSaveState* State = MapState->Actors.Find(Actor->GetFName()))
+		const FName LegacyKey = Actor->GetFName();
+		const bool bFirstActorWithName = !SeenActorNames.Contains(LegacyKey);
+		SeenActorNames.Add(LegacyKey);
+		const FLCOActorSaveState* State = MapState->Actors.Find(GetActorSaveKey(Actor));
+		// Legacy saves lack level identity; only the first actor with this name may use that entry.
+		if (!State && bFirstActorWithName)
+		{
+			State = MapState->Actors.Find(LegacyKey);
+		}
+		if (State)
 		{
 			ILCOSaveableActor::Execute_LoadActorState(Actor, *State);
 			++AppliedCount;

@@ -43,6 +43,7 @@ void ALCOInspectSpot::BeginPlay()
 {
 	InspectBox->SetHighlightActors(HighlightActors);
 	Super::BeginPlay();
+	ApplyInspectedState();
 }
 
 void ALCOInspectSpot::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -108,6 +109,17 @@ void ALCOInspectSpot::HandleDialogueFinished(FName FinishedDialogueID, bool bCom
 	// 대화창이 닫히면 중단 여부와 관계없이 한 번 조사한 것으로 기록한다.
 	bHasInspected = true;
 	ReleaseInspection();
+	ApplyInspectedState();
+}
+
+void ALCOInspectSpot::ApplyInspectedState()
+{
+	if (bOnlyOnce && bHasInspected)
+	{
+		InspectBox->SetFocused(false);
+		InspectBox->SetInteractionEnabled(false);
+		InspectBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
 }
 
 void ALCOInspectSpot::ReleaseInspection()
@@ -132,6 +144,7 @@ FLCOActorSaveState ALCOInspectSpot::SaveActorState_Implementation() const
 void ALCOInspectSpot::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
 	bHasInspected = !State.bIsEnabled;
+	ApplyInspectedState();
 }
 
 TArray<FName> ALCOInspectSpot::GetDialogueIDOptions() const

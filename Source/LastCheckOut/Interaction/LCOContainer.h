@@ -110,7 +110,7 @@ protected:
 	bool bBlockInteractionWhileOpen = true;
 
 	// 수납장 창 제목 (UI.csv 키). BP 기본값 / 레벨 인스턴스마다 드롭다운으로 고름
-	// 수납장 / 서랍 / 책상 서랍 / 프런트 서랍 / 금고
+	// 수납장 / 서랍 / 책상 서랍 / 프런트 서랍 / 금고 / 쓰레기통
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container", meta = (GetOptions = "GetContainerTitleKeyOptions"))
 	FName ContainerTitleKey = TEXT("CONTAINER_STORAGE_CABINET");
 

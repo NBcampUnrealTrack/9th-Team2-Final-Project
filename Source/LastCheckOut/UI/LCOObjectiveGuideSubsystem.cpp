@@ -378,7 +378,8 @@ void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker)
 
 	GuideWidget->AddToViewport(ViewportZOrder);
 	GuideWidget->SetSuppressed(IsGuideSuppressed());
-	GuideWidget->StartGuide(Marker);
+	GuideWidget->StartGuide(Marker, /*bFirstInMap*/ !bShownGuideInActiveWorld);
+	bShownGuideInActiveWorld = true;
 
 	// 화면에 표시되는 목표를 수첩 목표 탭에도 추가
 	SyncNotebookObjectives(Marker);
@@ -405,6 +406,7 @@ void ULCOObjectiveGuideSubsystem::CleanupGuide()
 
 	ActiveWorld.Reset();
 	WorldMarkers.Reset();
+	bShownGuideInActiveWorld = false;
 	bWaitingForLoading = false;
 	bWaitingForPawn = false;
 	bCaptionVisible = false;

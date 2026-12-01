@@ -1,0 +1,4 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+OUTDOOR_GLOBE_01,Line,Narrator,OBJ_OUTDOOR_GLOBE_01,,,,,,true,,
+OUTDOOR_ROCK_01,Line,Narrator,OBJ_OUTDOOR_ROCK_01,OUTDOOR_ROCK_02,,,,,false,,
+OUTDOOR_ROCK_02,Line,Protagonist,OBJ_OUTDOOR_ROCK_02,,,,,,true,,

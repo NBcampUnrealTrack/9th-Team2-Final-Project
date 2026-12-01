@@ -1,0 +1,2 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+GARDEN_TREE_01,Line,Narrator,OBJ_GARDEN_TREE_01,,,,,,true,,

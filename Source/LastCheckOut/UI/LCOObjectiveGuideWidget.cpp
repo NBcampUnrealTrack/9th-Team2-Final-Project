@@ -77,8 +77,7 @@ ULCOObjectiveGuideWidget::ULCOObjectiveGuideWidget(const FObjectInitializer& Obj
 	MarkerArrowBrush.ImageSize = FVector2D(34.f, 12.f);
 	MarkerArrowBrush.TintColor = FSlateColor(FLinearColor(0.95f, 0.8f, 0.45f, 1.f));
 
-	// 목표 갱신 소리 기본값 (WBP에서 바꾸면 그 값이 우선)
-	ObjectiveAppearSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/SFX/Objective/SFX_Objective_Update.SFX_Objective_Update")));
+	// 목표 갱신 소리: 기본값 없음 (팀 결정으로 끔). 다시 쓰려면 WBP_ObjectiveGuide의 ObjectiveAppearSound에 지정
 
 	// 이동 / 달리기 / 웅크리기 / 상호작용 / 수첩 (직감, 카메라는 전화 튜토리얼 카드에서 안내)
 	ControlHints.Add(MakeHint(TEXT("KEYBIND_MOVE"), { TEXT("Move_Forward"), TEXT("Move_Left"), TEXT("Move_Backward"), TEXT("Move_Right") }, TEXT("IA_Move")));

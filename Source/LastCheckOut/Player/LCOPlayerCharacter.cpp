@@ -1753,7 +1753,8 @@ void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 
 	if (FlashlightToggleSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, FlashlightToggleSound, FlashlightComponent->GetComponentLocation());
+		// 끌 때는 피치를 살짝 낮춰서 켜는 소리와 구분
+		UGameplayStatics::PlaySoundAtLocation(this, FlashlightToggleSound, FlashlightComponent->GetComponentLocation(), 1.f, bOn ? 1.f : 0.85f);
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Flashlight %s"), bOn ? TEXT("On") : TEXT("Off"));
@@ -1989,6 +1990,17 @@ void ALCOPlayerCharacter::EnterViewfinder()
 	if (bZoomIntoHeldCamera && ViewMode == ELCOViewMode::FirstPerson)
 	{
 		bEnteringViewfinder = true;
+		return;
+	}
+
+	// 다가가는 연출이 없을 때: 먼저 서서히 어두워졌다가(ViewfinderDipTime) 뷰파인더 화면으로 바뀌면서 서서히 밝아짐
+	// (바로 검은 화면으로 뚝 바뀌지 않게)
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (ViewfinderDipTime > 0.f && PC && PC->PlayerCameraManager)
+	{
+		PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ViewfinderDipTime, FLinearColor::Black, false, true);
+		bViewfinderDipStarted = true;
+		GetWorldTimerManager().SetTimer(ViewfinderTimerHandle, this, &ALCOPlayerCharacter::FinishEnterViewfinder, ViewfinderDipTime, false);
 		return;
 	}
 

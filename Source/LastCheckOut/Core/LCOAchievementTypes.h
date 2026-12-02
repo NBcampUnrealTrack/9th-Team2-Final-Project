@@ -31,6 +31,10 @@ struct FLCOAchievementRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Achievement")
 	FName ActorTag;
 
+	// 이 클래스(자식 포함) 액터와 상호작용하면 진행 (예: LCOInspectSpot). 태그를 하나하나 달기 어려운 대상용
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Achievement")
+	TSubclassOf<AActor> ActorClass;
+
 	// Steamworks API Name. 비우면 Row Name 사용
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Achievement")
 	FName SteamAPIName;

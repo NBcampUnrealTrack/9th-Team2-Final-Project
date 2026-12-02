@@ -188,7 +188,7 @@ void ULCOAchievementSubsystem::AddUnique(FName AchievementID, FName Key)
 
 void ULCOAchievementSubsystem::HandleActorInteracted(const AActor* Actor)
 {
-	if (!IsValid(Actor) || !AchievementTable || Actor->Tags.IsEmpty())
+	if (!IsValid(Actor) || !AchievementTable)
 	{
 		return;
 	}
@@ -196,7 +196,14 @@ void ULCOAchievementSubsystem::HandleActorInteracted(const AActor* Actor)
 	for (const TPair<FName, uint8*>& Pair : AchievementTable->GetRowMap())
 	{
 		const FLCOAchievementRow* Row = reinterpret_cast<const FLCOAchievementRow*>(Pair.Value);
-		if (!Row || Row->ActorTag.IsNone() || !Actor->ActorHasTag(Row->ActorTag))
+		if (!Row)
+		{
+			continue;
+		}
+
+		const bool bTagMatch = !Row->ActorTag.IsNone() && Actor->ActorHasTag(Row->ActorTag);
+		const bool bClassMatch = Row->ActorClass && Actor->IsA(Row->ActorClass);
+		if (!bTagMatch && !bClassMatch)
 		{
 			continue;
 		}

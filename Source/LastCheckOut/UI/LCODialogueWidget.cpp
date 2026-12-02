@@ -411,7 +411,7 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 	}
 	FName Tutorial;
 	if (NodeID == FName(TEXT("FIRST_030")) || NodeID == FName(TEXT("SECOND_TUTORIAL_004"))) Tutorial = TEXT("Camera");
-	else if (NodeID == FName(TEXT("FIRST_045")) || NodeID == FName(TEXT("SECOND_TUTORIAL_005"))) Tutorial = TEXT("Sense");
+	else if (NodeID == FName(TEXT("FIRST_036")) || NodeID == FName(TEXT("SECOND_TUTORIAL_005"))) Tutorial = TEXT("Sense");
 	else if (NodeID == FName(TEXT("FIRST_053")) || NodeID == FName(TEXT("SECOND_TUTORIAL_006"))) Tutorial = TEXT("Notebook");
 	if (Tutorial.IsNone()) return;
 	StopFastForward();

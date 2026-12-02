@@ -89,6 +89,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Movement")
 	float RunSpeed = 450.f;
 
+	// 멈출 때의 감속. 낮을수록 미끄러지듯 천천히 서고, 높을수록 급정지한다. (엔진 기본값은 2048이라 거의 즉시 선다.)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Movement", meta = (ClampMin = "50.0"))
+	float StopBrakingDeceleration = 350.f;
+
+	// 출발할 때 속도가 붙는 빠르기. 낮을수록 천천히 걷기 시작한다. (엔진 기본값은 2048이라 거의 즉시 출발한다.)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Movement", meta = (ClampMin = "50.0"))
+	float NPCMaxAcceleration = 350.f;
+
 private:
 	// 배율을 곱하기 전의 속도와 현재 배율
 	float BaseMoveSpeed = 0.f;

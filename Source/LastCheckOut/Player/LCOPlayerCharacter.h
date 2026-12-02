@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "Player/LCOSenseComponent.h"
 #include "LCOPlayerCharacter.generated.h"
@@ -27,6 +28,8 @@ class ULCOFootstepComponent;
 class USpotLightComponent;
 class USoundBase;
 class UAnimationAsset;
+class UAnimSequence;
+class UAnimSequenceBase;
 struct FInputActionValue;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOMoveStateChanged);
@@ -179,6 +182,9 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "LCO|Movement")
 	bool IsCrouching() const { return bIsCrouched; }
+
+	// 제자리 회전 값은 아래 ULCOTurnInPlaceAnimLibrary로 ABP에서 읽음
+	friend class ULCOTurnInPlaceAnimLibrary;
 
 	// ACharacter: 실제로 웅크리기 / 일어서기가 끝났을 때 엔진이 호출
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
@@ -1006,6 +1012,56 @@ protected:
 
 	// 감각 설정(최대 횟수 / 홀드 시간 / 사운드 / 독백)은 SenseComponent의 Details에서
 
+	// ---------- 제자리 회전 ----------
+	// 가만히 서서 화면을 돌리면 상체만 따라 돌고 다리는 그대로 있다가, 일정 각도를 넘으면 발을 옮기며 몸 전체가 돌아감
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	bool bEnableTurnInPlace = true;
+
+	// 다리와 화면 방향이 이 각도 이상 벌어지면 회전 애니메이션 시작
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "10", ClampMax = "170"))
+	float TurnInPlaceThreshold = 70.f;
+
+	// 상체가 최대로 비틀어지는 각도 (넘으면 다리를 끌고 감)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "30", ClampMax = "180"))
+	float TurnInPlaceMaxTwist = 120.f;
+
+	// 회전 애니메이션 재생 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0.1"))
+	float TurnInPlacePlayRate = 1.3f;
+
+	// 움직이기 시작하면 다리를 몸 방향으로 맞추는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0.1"))
+	float TurnInPlaceAlignSpeed = 10.f;
+
+	// 이 속도 이하일 때만 제자리 회전
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0"))
+	float TurnInPlaceMaxSpeed = 10.f;
+
+	// 상체 비틀기 비율 (1이면 상체가 화면 방향을 그대로 봄)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0", ClampMax = "1"))
+	float TurnInPlaceSpineTwistRatio = 1.f;
+
+	// 회전 방향 부호 (메시 축이 반대면 -1)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	float TurnInPlaceRootYawSign = 1.f;
+
+	// 회전 애니메이션 (45 / 90 / 135 / 180 순서). 애니메이션의 Force Root Lock은 켜 둬야 함 (몸 회전은 코드가 담당)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	TArray<TObjectPtr<UAnimSequence>> StandTurnLeftAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	TArray<TObjectPtr<UAnimSequence>> StandTurnRightAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	TArray<TObjectPtr<UAnimSequence>> CrouchTurnLeftAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace")
+	TArray<TObjectPtr<UAnimSequence>> CrouchTurnRightAnims;
+
+	void UpdateTurnInPlace(float DeltaSeconds);
+	void StartTurnInPlace(float TurnAngle);
+
 private:
 	ELCOViewMode ViewMode = ELCOViewMode::FirstPerson;
 
@@ -1087,6 +1143,20 @@ private:
 	// 현재 카메라 높이 (부드럽게 바뀌는 중간값)
 	float CurrentCameraHeight = 0.f;
 
+	// 제자리 회전 상태: 다리가 바라보는 월드 Yaw / 캐릭터 대비 차이
+	float TurnBodyYaw = 0.f;
+	bool bTurnBodyYawInitialized = false;
+	float TurnYawOffset = 0.f;
+	bool bTurningInPlace = false;
+	float TurnTime = 0.f;
+	float TurnStartBodyYaw = 0.f;
+	float TurnAngle = 0.f;
+	// 회전 애니메이션 root 회전 진행 곡선 (0 ~ 1, 균등 간격 샘플)
+	TArray<float> TurnProgressCurve;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> CurrentTurnAnim;
+
 	// 이동속도 버프 증가량 (버프 없으면 0)
 	float MoveSpeedBonus = 0.f;
 
@@ -1109,4 +1179,39 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MaxStaminaBuffPostProcessMID;
+};
+
+// 제자리 회전 값을 ABP_LCOPlayer AnimGraph에서 노드 하나로 바로 읽는 함수 (입력 핀 없음)
+// 애님 그래프는 함수 라이브러리 함수만 멀티스레드 업데이트에서 안전한 호출로 인정해서 따로 둠
+UCLASS()
+class LASTCHECKOUT_API ULCOTurnInPlaceAnimLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	// 다리(몸 아래쪽)가 캐릭터 방향에서 얼마나 돌아가 있는지 (도). 카메라만 돌리고 다리는 그대로일 때 생김
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static float GetAnimTurnYawOffset(const UObject* AnimContext);
+
+	// 몸 전체를 다리 방향으로 돌리는 값 (root 본 Modify Bone, 컴포넌트 공간 더하기)
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static FRotator GetAnimTurnRootRotation(const UObject* AnimContext);
+
+	// 상체를 다시 카메라 쪽으로 비트는 값 (spine_01 / 02 / 03 Modify Bone에 똑같이 연결, 셋이 나눠서 비틂)
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static FRotator GetAnimTurnSpineRotation(const UObject* AnimContext);
+
+	// 제자리 회전 애니메이션 재생 중인지 (Blend Poses by Bool)
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static bool GetAnimIsTurningInPlace(const UObject* AnimContext);
+
+	// 재생할 회전 애니메이션 / 재생 위치 (Sequence Evaluator의 Sequence / Explicit Time)
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static UAnimSequenceBase* GetAnimTurnSequence(const UObject* AnimContext);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Anim|TurnInPlace", meta = (BlueprintThreadSafe, DefaultToSelf = "AnimContext", HidePin = "AnimContext"))
+	static float GetAnimTurnTime(const UObject* AnimContext);
+
+private:
+	static const ALCOPlayerCharacter* GetOwnerCharacter(const UObject* AnimContext);
 };

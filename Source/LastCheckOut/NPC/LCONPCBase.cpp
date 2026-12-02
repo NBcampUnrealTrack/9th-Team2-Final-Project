@@ -84,6 +84,15 @@ void ALCONPCBase::BeginPlay()
 
 	SetWalkSpeed();
 
+	// 멈출 때 갑자기 서지 않도록 감속을 낮춘다. 마찰 감속이 섞이면 다시 급정지처럼 보여서 분리한다.
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->MaxAcceleration = NPCMaxAcceleration;
+		Movement->BrakingDecelerationWalking = StopBrakingDeceleration;
+		Movement->bUseSeparateBrakingFriction = true;
+		Movement->BrakingFriction = 0.1f;
+	}
+
 	// 디버그 문구를 표시하려면 대화 중이 아니어도 Tick이 필요하다.
 	if (bDrawDebugStatus)
 	{

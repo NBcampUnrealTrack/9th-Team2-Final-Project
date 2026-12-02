@@ -67,9 +67,10 @@ private:
 	void FadeOutLoadingBGM(float FadeOutSeconds);
 	void StopLoadingBGMImmediately();
 
-	static constexpr float LoadingBGMFadeInSeconds = 0.5f;
+	static constexpr float LoadingBGMFadeInSeconds = 1.5f;   // 페이드 인 시간(초)
 	static constexpr float LoadingBGMFadeOutSeconds = 1.0f;
 	static constexpr float LoadingBGMFailFadeOutSeconds = 0.3f;
+	static constexpr float LoadingBGMVolume = 0.2f;          // 최종 볼륨
 
 	TSoftObjectPtr<USoundBase> LoadingBGM;
 

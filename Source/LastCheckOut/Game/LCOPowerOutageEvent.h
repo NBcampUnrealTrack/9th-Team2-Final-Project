@@ -140,7 +140,7 @@ protected:
 	FName DialogueID = TEXT("Basement");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PowerOutage|Dialogue")
-	FName DialogueStartNode = TEXT("POWER_OUT_01");
+	FName DialogueStartNode = TEXT("OUTAGE_POWER_OUT_01");
 
 	// 아이템을 주웠을 때 대사 (퓨즈 등). 대사 파일은 DialogueID
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage|Dialogue")
@@ -152,7 +152,7 @@ protected:
 
 	// 전기 복구 직후 대사 노드 (DialogueID 파일). 비우면 없음
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PowerOutage|Dialogue")
-	FName RestoredDialogueStartNode = TEXT("POWER_RESTORED_01");
+	FName RestoredDialogueStartNode = TEXT("OUTAGE_RESTORED_01");
 
 	// 복구 후 대사까지 대기 (불이 켜지는 걸 먼저 보게)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PowerOutage|Dialogue", meta = (ClampMin = "0.0", Units = "s"))

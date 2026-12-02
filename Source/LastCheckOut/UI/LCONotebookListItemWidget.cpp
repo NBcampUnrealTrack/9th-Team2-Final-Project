@@ -304,7 +304,8 @@ bool ULCONotebookListItemWidget::EnsureStrikeLine()
 
 	// Txt_Title 자리(슬롯 설정 유지)에 겹침 패널을 넣고, 그 안에 [제목 글자 + 취소선]
 	UOverlay* TitleOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
-	Parent->ReplaceChildAt(ChildIndex, TitleOverlay);
+	Parent->RemoveChildAt(ChildIndex);
+	Parent->InsertChildAt(ChildIndex, TitleOverlay);
 	Txt_Title->Slot = nullptr;
 
 	if (UOverlaySlot* TextSlot = TitleOverlay->AddChildToOverlay(Txt_Title))

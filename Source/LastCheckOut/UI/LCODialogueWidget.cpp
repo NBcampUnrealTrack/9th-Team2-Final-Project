@@ -1481,7 +1481,12 @@ void ULCODialogueWidget::SetupSubtitleText()
 	RichText->SetVisibility(Text_Dialogue->GetVisibility());
 
 	// 같은 슬롯(패딩/정렬 유지)에 RichText를 끼워 넣는다. Text_Dialogue는 트리에서 빠진다.
-	Parent->ReplaceChildAt(ChildIndex, RichText);
+	// ReplaceChildAt은 WITH_EDITOR 전용이다. 초기화 단계에서 런타임 API로 같은 위치에 교체한다.
+	if (!Parent->RemoveChildAt(ChildIndex) || !Parent->InsertChildAt(ChildIndex, RichText))
+	{
+		Text_Dialogue->SetJustification(ETextJustify::Center);
+		return;
+	}
 	LCOCenterDialogueWidgetSlot(RichText);
 
 	// 화자 이름도 같은 기준으로 가운데에 맞춘다.

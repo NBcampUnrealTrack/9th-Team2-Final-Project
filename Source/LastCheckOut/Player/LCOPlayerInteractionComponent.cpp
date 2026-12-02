@@ -1,5 +1,6 @@
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Interaction/LCOInteractComponent.h"
+#include "Core/LCOAchievementSubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -79,14 +80,34 @@ bool ULCOPlayerInteractionComponent::TryInteract()
 		return false;
 	}
 
-	const bool bSuccess = FocusedComponent->Interact(GetOwner());
+	ULCOInteractComponent* Interacted = FocusedComponent;
+	const bool bSuccess = Interacted->Interact(GetOwner());
 	
 	if (bSuccess)
 	{
+		NotifyAchievement(Interacted);
 		RefreshFocus();
 	}
 
 	return bSuccess;
+}
+
+void ULCOPlayerInteractionComponent::NotifyAchievement(const ULCOInteractComponent* Interacted) const
+{
+	ULCOAchievementSubsystem* Achievements = ULCOAchievementSubsystem::Get(this);
+	if (!Achievements || !IsValid(Interacted))
+	{
+		return;
+	}
+
+	// 칸 컴포넌트 주인과 실제 전달 대상이 다르면 둘 다 확인 (태그를 어느 쪽에 달아도 되게)
+	AActor* Owner = Interacted->GetOwner();
+	AActor* Target = Interacted->GetInteractionTarget();
+	Achievements->HandleActorInteracted(Owner);
+	if (Target != Owner)
+	{
+		Achievements->HandleActorInteracted(Target);
+	}
 }
 
 void ULCOPlayerInteractionComponent::RefreshFocus()

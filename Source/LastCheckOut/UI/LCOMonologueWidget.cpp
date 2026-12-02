@@ -6,10 +6,50 @@
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCONotebookWidget.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/BorderSlot.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBoxSlot.h"
+#include "Components/VerticalBoxSlot.h"
+
+// 혼잣말은 타이핑 없이 표시되므로 줄마다 가운데 정렬(자막식)로 둔다.
+static void LCOCenterMonologueText(UTextBlock* TextBlock)
+{
+	if (!TextBlock)
+	{
+		return;
+	}
+
+	TextBlock->SetJustification(ETextJustify::Center);
+
+	UPanelSlot* Slot = TextBlock->Slot;
+	if (UBorderSlot* BorderSlot = Cast<UBorderSlot>(Slot))
+	{
+		BorderSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+	else if (UVerticalBoxSlot* VBoxSlot = Cast<UVerticalBoxSlot>(Slot))
+	{
+		VBoxSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+	else if (UHorizontalBoxSlot* HBoxSlot = Cast<UHorizontalBoxSlot>(Slot))
+	{
+		HBoxSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+	else if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Slot))
+	{
+		OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+	}
+	else if (USizeBoxSlot* SizeBoxSlot = Cast<USizeBoxSlot>(Slot))
+	{
+		SizeBoxSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+}
 
 void ULCOMonologueWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+
+	LCOCenterMonologueText(Txt_Monologue);
 
 	// 화면을 덮어도 클릭 / 입력을 막지 않음
 	SetVisibility(ESlateVisibility::HitTestInvisible);

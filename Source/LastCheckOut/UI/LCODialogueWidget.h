@@ -9,6 +9,7 @@ class APlayerController;
 class UBorder;
 class UImage;
 class UPanelWidget;
+class URichTextBlock;
 class USoundBase;
 class UTextBlock;
 class UTexture2D;
@@ -170,6 +171,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Dialogue|Typewriter", meta = (ClampMin = "0.0"))
 	float TypewriterInterval = 0.035f;
 
+	// 대사 한 줄의 최대 폭 (px). 이보다 긴 문장은 이 폭에서 줄바꿈된다. (자막식 가운데 정렬)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Dialogue|Typewriter", meta = (ClampMin = "100.0"))
+	float MaxDialogueLineWidth = 900.f;
+
 	// ---------- 대사 넘기기 안내 (Text_ContinueHint, "[F] 다음 ▶") ----------
 	// 대사가 다 출력된 뒤에만 표시. 타이핑 중 / 선택지 / 자동 진행 / 전화 연출 중에는 숨김 (표시만 담당, 진행 로직과 무관)
 
@@ -297,6 +302,15 @@ private:
 	void ClearAutoAdvanceTimer();
 	void CompleteActiveConversation();
 	void EndActiveConversation();
+	// 자막식 대사: Text_Dialogue를 런타임에 RichTextBlock으로 교체한다.
+	// 문장 전체를 먼저 깔아 두고(아직 안 나온 글자는 투명) 한 글자씩 보이게 해서
+	// 줄마다 가운데 정렬을 유지하면서도 왼쪽부터 타이핑된다.
+	void SetupSubtitleText();
+	void SetDialogueDisplayString(const FString& FullString, int32 VisibleLength);
+
+	UPROPERTY(Transient)
+	TObjectPtr<URichTextBlock> RichText_Dialogue;
+
 	void StartTypewriter(const FText& FullText);
 	void RevealNextTypewriterCharacter();
 	void FinishTypewriter();

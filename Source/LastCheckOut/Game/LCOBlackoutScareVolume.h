@@ -7,6 +7,8 @@
 #include "LCOBlackoutScareVolume.generated.h"
 
 class UBoxComponent;
+class UMaterialInterface;
+class UMeshComponent;
 
 // 공포 연출: 암전 + 조명 아래 서 있는 인물 (벨보이 등)
 // 1) 플레이어가 볼륨에 들어오면 LightsToTurnOff가 FlickerCount번 깜빡이다 꺼짐 (깜빡일 때마다 HandprintActors가 하나씩 나타남)
@@ -79,6 +81,14 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
 	TArray<TObjectPtr<AActor>> HandprintActors;
 
+	// 조명이 꺼질 때 머티리얼을 바꿀 형광등 메시 액터 (깜빡임 / 암전 중 LampOffMaterial, 켜지면 원래 머티리얼)
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
+	TArray<TObjectPtr<AActor>> LampMeshes;
+
+	// 꺼진 형광등 머티리얼 (비우면 바꾸지 않음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare")
+	TObjectPtr<UMaterialInterface> LampOffMaterial;
+
 	// 인물을 비추는 조명 (원래 켜져 있던 앞쪽 조명). 암전 중에도 켜져 있다가 다가가면 꺼짐
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare")
 	TArray<TObjectPtr<AActor>> ApparitionLights;
@@ -127,6 +137,19 @@ private:
 
 	// 조명 액터 안의 모든 조명 컴포넌트 켜기 / 끄기
 	static void SetLightsEnabled(const TArray<TObjectPtr<AActor>>& LightActors, bool bEnabled);
+
+	// LampMeshes 머티리얼을 꺼짐 / 원래대로
+	void CacheLampMaterials();
+	void SetLampsOff(bool bOff);
+
+	struct FLampMaterials
+	{
+		TWeakObjectPtr<UMeshComponent> Mesh;
+		TArray<TObjectPtr<UMaterialInterface>> Materials;
+	};
+
+	TArray<FLampMaterials> LampMaterials;
+	bool bLampsOff = false;
 
 	enum class EBlackoutPhase : uint8
 	{

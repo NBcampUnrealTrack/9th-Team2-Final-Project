@@ -21,8 +21,48 @@ Key_ManagementOffice,관리실 열쇠,Management Office Key,管理室の鍵,管�
 Key_Annex205,본관 205호 카드키,Main Building Room 205 Key Card,本館205号室のカードキー,主楼205号房房卡,本館205號房房卡,Tarjeta llave de la habitación 205 del edificio principal,Carte-clé de la chambre 205 du bâtiment principal,Schlüsselkarte für Zimmer 205 im Hauptgebäude,Cartão-chave do quarto 205 do prédio principal,Päärakennuksen huoneen 205 avainkortti
 Key_RecordsRoom,기록실 열쇠,Records Room Key,記録室の鍵,档案室钥匙,檔案室鑰匙,Llave de la sala de archivos,Clé de la salle des archives,Schlüssel zum Archivraum,Chave da sala de arquivos,Arkistohuoneen avain
 Key_CleaningStorage,청소창고 열쇠,Cleaning Storage Key,清掃用具倉庫の鍵,清洁仓库钥匙,清潔倉庫鑰匙,Llave del almacén de limpieza,Clé du local de ménage,Schlüssel zum Reinigungslager,Chave do depósito de limpeza,Siivousvaraston avain
-Flashlight_DESC,어두운 장소를 밝힐 수 있는 휴대용 손전등,A portable flashlight that can light up dark places,暗い場所を照らせる携帯用の懐中電灯,可以照亮黑暗场所的便携式手电筒,可以照亮黑暗場所的攜帶式手電筒,Linterna portátil que permite iluminar lugares oscuros,Lampe torche portable permettant d'éclairer les endroits sombres,"Tragbare Taschenlampe, mit der sich dunkle Orte ausleuchten lassen",Lanterna portátil capaz de iluminar lugares escuros,"Kannettava taskulamppu, jolla voi valaista pimeitä paikkoja"
-UVLight_DESC,맨눈으로는 보이지 않는 흔적을 비춰 드러내는 자외선 손전등.,A UV flashlight that reveals traces invisible to the naked eye.,肉眼では見えない痕跡を照らし出す紫外線ライト。,能照出肉眼看不见的痕迹的紫外线手电筒。,能照出肉眼看不見的痕跡的紫外線手電筒。,Linterna ultravioleta que revela rastros invisibles a simple vista.,Lampe à ultraviolets qui révèle les traces invisibles à l'œil nu.,"UV-Taschenlampe, die mit bloßem Auge unsichtbare Spuren sichtbar macht.",Lanterna ultravioleta que revela vestígios invisíveis a olho nu.,"UV-taskulamppu, joka paljastaa paljaalla silmällä näkymättömät jäljet."
+Flashlight_DESC,"어두운 장소를 밝힐 수 있는 휴대용 손전등.
+
+퀵슬롯에서 꺼내 사용할 수 있다.","A portable flashlight that can light up dark places.
+
+Can be equipped from the quick slot.","暗い場所を照らせる携帯用の懐中電灯。
+
+クイックスロットから取り出して使える。","可以照亮黑暗场所的便携式手电筒。
+
+可从快捷栏取出使用。","可以照亮黑暗場所的攜帶式手電筒。
+
+可從快捷欄取出使用。","Linterna portátil que permite iluminar lugares oscuros.
+
+Se puede usar desde la ranura rápida.","Lampe torche portable permettant d'éclairer les endroits sombres.
+
+Utilisable depuis l'emplacement rapide.","Tragbare Taschenlampe, mit der sich dunkle Orte ausleuchten lassen.
+
+Über den Schnellzugriff nutzbar.","Lanterna portátil capaz de iluminar lugares escuros.
+
+Pode ser usada pelo atalho rápido.","Kannettava taskulamppu, jolla voi valaista pimeitä paikkoja.
+
+Käytettävissä pikapaikasta."
+UVLight_DESC,"맨눈으로는 보이지 않는 흔적을 비춰 드러내는 자외선 손전등.
+
+손전등을 켠 상태에서 마우스 휠로 전환할 수 있다.","A UV flashlight that reveals traces invisible to the naked eye.
+
+Switch to it with the mouse wheel while the flashlight is on.","肉眼では見えない痕跡を照らし出す紫外線ライト。
+
+懐中電灯を点けた状態でマウスホイールで切り替えられる。","能照出肉眼看不见的痕迹的紫外线手电筒。
+
+打开手电筒时可用鼠标滚轮切换。","能照出肉眼看不見的痕跡的紫外線手電筒。
+
+打開手電筒時可用滑鼠滾輪切換。","Linterna ultravioleta que revela rastros invisibles a simple vista.
+
+Con la linterna encendida, cámbiala con la rueda del ratón.","Lampe à ultraviolets qui révèle les traces invisibles à l'œil nu.
+
+Lampe torche allumée, basculez avec la molette de la souris.","UV-Taschenlampe, die mit bloßem Auge unsichtbare Spuren sichtbar macht.
+
+Bei eingeschalteter Taschenlampe mit dem Mausrad umschalten.","Lanterna ultravioleta que revela vestígios invisíveis a olho nu.
+
+Com a lanterna ligada, alterne com a roda do mouse.","UV-taskulamppu, joka paljastaa paljaalla silmällä näkymättömät jäljet.
+
+Vaihda hiiren rullalla, kun taskulamppu on päällä."
 WornWorkBoots_DESC,이동속도가 영구적으로 증가한다,Permanently increases movement speed,移動速度が永続的に増加する,永久提高移动速度,永久提高移動速度,Aumenta la velocidad de movimiento de forma permanente,Augmente la vitesse de déplacement de façon permanente,Erhöht die Bewegungsgeschwindigkeit dauerhaft,Aumenta a velocidade de movimento permanentemente,Lisää liikkumisnopeutta pysyvästi
 StaminaCharm_DESC,스태미나의 자연 회복량이 영구적으로 증가한다,Permanently increases natural stamina regeneration,スタミナの自然回復量が永続的に増加する,永久提高耐力自然恢复量,永久提高耐力自然恢復量,Aumenta de forma permanente la regeneración natural de resistencia,Augmente de façon permanente la régénération naturelle d'endurance,Erhöht die natürliche Ausdauerregeneration dauerhaft,Aumenta permanentemente a regeneração natural de stamina,Lisää kestävyyden luonnollista palautumista pysyvästi
 InstinctShard_DESC,머리가 맑아지며 직감 횟수를 1회 회복한다,Clears your head and restores 1 Instinct charge,頭がすっきりして直感の回数を1回回復する,头脑变得清醒，恢复1次直觉次数,頭腦變得清醒，恢復1次直覺次數,Despeja la mente y recupera 1 carga de instinto,Éclaircit l'esprit et rend 1 charge d'instinct,Macht den Kopf frei und stellt 1 Instinkt-Ladung wieder her,Clareia a mente e recupera 1 carga de instinto,Selkeyttää ajatukset ja palauttaa 1 vaistolatauksen

@@ -83,6 +83,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|Title")
 	TObjectPtr<USoundBase> TitleConfirmSound;
 
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|Title|Sound", meta = (ClampMin = "0.0"))
+	float TitleConfirmVolume = 0.5f;
+
+	// 새 게임 / 이어하기 전환음. 비워 두면 TitleConfirmSound를 사용한다.
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|Start|Sound")
+	TObjectPtr<USoundBase> StartGameConfirmSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|Start|Sound", meta = (ClampMin = "0.0"))
+	float StartGameConfirmVolume = 0.5f;
+
+	// 클릭음을 들을 최소 시간. UI 전환은 즉시 시작하고 맵 열기만 이 시간만큼 늦춘다.
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|Start|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float StartGameTravelDelay = 0.15f;
+
 	// ---------- 타이틀 연출 값 (같은 이름의 UMG 애니메이션이 없을 때 C++이 이 값으로 처리) ----------
 	// 타이틀과 메뉴는 같은 배경 (덮개·블러 변화 없음)
 
@@ -228,6 +242,7 @@ private:
 
 	// 시작 모드 저장 후 게임 레벨로 이동
 	void StartGameWithMode(ELCOGameStartMode InStartMode);
+	void PlayPersistentStartGameSound();
 
 	// ---------- 타이틀 → 메뉴 ----------
 
@@ -269,4 +284,5 @@ private:
 
 	// 레벨 이동 중 중복 클릭 방지
 	bool bIsTransitioning = false;
+	FTimerHandle StartGameTravelTimer;
 };

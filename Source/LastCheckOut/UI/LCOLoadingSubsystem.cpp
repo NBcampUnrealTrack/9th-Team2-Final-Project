@@ -1,6 +1,7 @@
 #include "UI/LCOLoadingSubsystem.h"
 
 #include "UI/LCOLoadingOverlayWidget.h"
+#include "UI/LCOLoadingSettings.h"
 #include "UI/SLCOLoadingScreen.h"
 #include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
@@ -606,14 +607,16 @@ void ULCOLoadingSubsystem::StartLoadingBGM()
 	}
 
 	// Persist: 이전 맵이 정리될 때 같이 멈추지 않음. 자동 삭제는 끄고 이 서브시스템이 참조를 들고 있음
-	LoadingBGMComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, 0.f, nullptr,
+	// CreateSound2D가 즉시 재생될 수 있으므로 0에서 시작하고 FadeIn으로 올린다.
+	LoadingBGMComponent = UGameplayStatics::CreateSound2D(World, Sound, 0.f, 1.f, 0.f, nullptr,
 		/*bPersistAcrossLevelTransition*/ true, /*bAutoDestroy*/ false);
 	if (!LoadingBGMComponent)
 	{
 		return;
 	}
 	LoadingBGMComponent->bIsUISound = true;
-	LoadingBGMComponent->FadeIn(LoadingBGMFadeInSeconds, 1.f);
+	const ULCOLoadingSettings* Settings = ULCOLoadingSettings::Get();
+	LoadingBGMComponent->FadeIn(Settings->LoadingBGMFadeInSeconds, Settings->LoadingBGMVolume);
 }
 
 void ULCOLoadingSubsystem::FadeOutLoadingBGM(float FadeOutSeconds)

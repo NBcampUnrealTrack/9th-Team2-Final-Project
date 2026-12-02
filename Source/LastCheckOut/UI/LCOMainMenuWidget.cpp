@@ -9,6 +9,7 @@
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "TimerManager.h"
 #include "LastCheckOut/Core/LCOGameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Save/LCOSaveManager.h"
@@ -291,7 +292,7 @@ void ULCOMainMenuWidget::BeginTitleToMenu()
 
 	if (TitleConfirmSound)
 	{
-		UGameplayStatics::PlaySound2D(this, TitleConfirmSound);
+		UGameplayStatics::PlaySound2D(this, TitleConfirmSound, TitleConfirmVolume);
 	}
 
 	bCodePulse = false;
@@ -527,13 +528,19 @@ void ULCOMainMenuWidget::HandleContinueClicked()
 
 	bIsTransitioning = true;
 	BP_OnStartTransition();
+	PlayPersistentStartGameSound();
 
 	// 저장된 맵 선택과 이어하기 모드 설정은 SaveManager에서 처리한다.
-	if (!SaveManager->StartContinue())
+	const TWeakObjectPtr<ULCOSaveManager> WeakSaveManager = SaveManager;
+	GetWorld()->GetTimerManager().SetTimer(StartGameTravelTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakSaveManager]()
 	{
-		bIsTransitioning = false;
-		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartContinue failed"));
-	}
+		ULCOSaveManager* DelayedSaveManager = WeakSaveManager.Get();
+		if (!DelayedSaveManager || !DelayedSaveManager->StartContinue())
+		{
+			bIsTransitioning = false;
+			UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartContinue failed"));
+		}
+	}), StartGameTravelDelay, false);
 }
 
 void ULCOMainMenuWidget::HandleSettingsClicked()
@@ -634,7 +641,24 @@ void ULCOMainMenuWidget::StartGameWithMode(ELCOGameStartMode InStartMode)
 	LCOGameInstance->SetStartMode(InStartMode);
 
 	BP_OnStartTransition();
+	PlayPersistentStartGameSound();
 
-	UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartGame: Open %s"), *TargetLevel.ToString());
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TargetLevel);
+	GetWorld()->GetTimerManager().SetTimer(StartGameTravelTimer, FTimerDelegate::CreateWeakLambda(this, [this, TargetLevel]()
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartGame: Open %s"), *TargetLevel.ToString());
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TargetLevel);
+	}), StartGameTravelDelay, false);
+}
+
+void ULCOMainMenuWidget::PlayPersistentStartGameSound()
+{
+	USoundBase* Sound = StartGameConfirmSound ? StartGameConfirmSound : TitleConfirmSound;
+	if (!Sound)
+	{
+		return;
+	}
+
+	// 레벨 전환으로 현재 위젯/월드가 정리되어도 짧은 선택음은 끝까지 재생한다.
+	UGameplayStatics::SpawnSound2D(this, Sound, StartGameConfirmVolume, 1.f, 0.f, nullptr,
+		/*bPersistAcrossLevelTransition*/ true, /*bAutoDestroy*/ true);
 }

@@ -7,6 +7,14 @@
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Components/BorderSlot.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBoxSlot.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
 #include "Engine/Texture2D.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
@@ -132,11 +140,66 @@ ULCODialogueWidget::ULCODialogueWidget(const FObjectInitializer& ObjectInitializ
 	WorkSeniorVoiceSettingsBySpeakerID.Add(ProtagonistSpeakerID, FLCODialogueVoiceSettings());
 }
 
+// 슬롯의 좌우 여백을 같게 맞추고 가로 가운데 정렬로 둔다.
+// (WBP에서 한쪽에만 Padding이 들어가 있으면 가운데가 그만큼 밀려 보이기 때문)
+template <typename TSlotType>
+static void LCOCenterSlotSymmetric(TSlotType* InSlot)
+{
+	FMargin Padding = InSlot->GetPadding();
+	const float Horizontal = (Padding.Left + Padding.Right) * 0.5f;
+	Padding.Left = Horizontal;
+	Padding.Right = Horizontal;
+	InSlot->SetPadding(Padding);
+	InSlot->SetHorizontalAlignment(HAlign_Center);
+}
+
+// 대사 텍스트 / 화자 이름 위젯을 부모 안에서 정확히 가로 가운데에 둔다.
+static void LCOCenterDialogueWidgetSlot(UWidget* Widget)
+{
+	if (!Widget)
+	{
+		return;
+	}
+
+	UPanelSlot* Slot = Widget->Slot;
+	if (UBorderSlot* BorderSlot = Cast<UBorderSlot>(Slot))
+	{
+		LCOCenterSlotSymmetric(BorderSlot);
+	}
+	else if (UVerticalBoxSlot* VBoxSlot = Cast<UVerticalBoxSlot>(Slot))
+	{
+		LCOCenterSlotSymmetric(VBoxSlot);
+	}
+	else if (UHorizontalBoxSlot* HBoxSlot = Cast<UHorizontalBoxSlot>(Slot))
+	{
+		LCOCenterSlotSymmetric(HBoxSlot);
+	}
+	else if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Slot))
+	{
+		LCOCenterSlotSymmetric(OverlaySlot);
+	}
+	else if (USizeBoxSlot* SizeBoxSlot = Cast<USizeBoxSlot>(Slot))
+	{
+		LCOCenterSlotSymmetric(SizeBoxSlot);
+	}
+}
+
+// RichText 마크업 예약 문자 이스케이프 (대사에 < > & 가 들어가도 태그로 해석되지 않게)
+static FString LCOEscapeRichText(const FString& In)
+{
+	FString Out = In;
+	Out.ReplaceInline(TEXT("&"), TEXT("&amp;"));
+	Out.ReplaceInline(TEXT("<"), TEXT("&lt;"));
+	Out.ReplaceInline(TEXT(">"), TEXT("&gt;"));
+	return Out;
+}
+
 void ULCODialogueWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
 	SetIsFocusable(true);
+	SetupSubtitleText();
 	SetChoicesVisible(false);
 	OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandlePhoneNodeEntered);
 	OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandlePhoneNodeConfirmed);
@@ -1174,7 +1237,8 @@ void ULCODialogueWidget::ShowCurrentLine()
 	{
 		// 연결 문구는 타이핑 없이 즉시 표시한다. 언어 변경으로 진행 타이머를 다시 시작하지 않는다.
 		bIsTypewriting = false;
-		if (Text_Dialogue) Text_Dialogue->SetText(DisplayText);
+		const FString DisplayString = DisplayText.ToString();
+		SetDialogueDisplayString(DisplayString, DisplayString.Len());
 	}
 	else
 	{
@@ -1377,6 +1441,95 @@ void ULCODialogueWidget::EndActiveConversation()
 	CloseDialogue(true);
 }
 
+void ULCODialogueWidget::SetupSubtitleText()
+{
+	if (!Text_Dialogue || RichText_Dialogue || !WidgetTree)
+	{
+		return;
+	}
+
+	UPanelWidget* Parent = Text_Dialogue->GetParent();
+	const int32 ChildIndex = Parent ? Parent->GetChildIndex(Text_Dialogue) : INDEX_NONE;
+	if (ChildIndex == INDEX_NONE)
+	{
+		// 교체할 수 없는 구조면 기존 TextBlock을 가운데 정렬로만 사용
+		Text_Dialogue->SetJustification(ETextJustify::Center);
+		return;
+	}
+
+	// WBP에서 잡아 둔 Text_Dialogue 스타일을 그대로 복사해 Default / Hidden(투명) 스타일을 만든다.
+	FRichTextStyleRow DefaultRow;
+	DefaultRow.TextStyle.SetFont(Text_Dialogue->GetFont());
+	DefaultRow.TextStyle.SetColorAndOpacity(Text_Dialogue->GetColorAndOpacity());
+	DefaultRow.TextStyle.SetShadowOffset(Text_Dialogue->GetShadowOffset());
+	DefaultRow.TextStyle.SetShadowColorAndOpacity(Text_Dialogue->GetShadowColorAndOpacity());
+
+	FRichTextStyleRow HiddenRow = DefaultRow;
+	HiddenRow.TextStyle.SetColorAndOpacity(FSlateColor(FLinearColor::Transparent));
+	HiddenRow.TextStyle.SetShadowColorAndOpacity(FLinearColor::Transparent);
+
+	UDataTable* StyleSet = NewObject<UDataTable>(this, TEXT("DialogueSubtitleStyleSet"), RF_Transient);
+	StyleSet->RowStruct = FRichTextStyleRow::StaticStruct();
+	StyleSet->AddRow(TEXT("Default"), DefaultRow);
+	StyleSet->AddRow(TEXT("Hidden"), HiddenRow);
+
+	URichTextBlock* RichText = WidgetTree->ConstructWidget<URichTextBlock>(URichTextBlock::StaticClass(), TEXT("RichText_DialogueSubtitle"));
+	RichText->SetTextStyleSet(StyleSet);
+	RichText->SetJustification(ETextJustify::Center);
+	RichText->SetAutoWrapText(false);
+	RichText->SetWrapTextAt(MaxDialogueLineWidth);
+	RichText->SetVisibility(Text_Dialogue->GetVisibility());
+
+	// 같은 슬롯(패딩/정렬 유지)에 RichText를 끼워 넣는다. Text_Dialogue는 트리에서 빠진다.
+	Parent->ReplaceChildAt(ChildIndex, RichText);
+	LCOCenterDialogueWidgetSlot(RichText);
+
+	// 화자 이름도 같은 기준으로 가운데에 맞춘다.
+	if (Text_SpeakerName)
+	{
+		Text_SpeakerName->SetJustification(ETextJustify::Center);
+		LCOCenterDialogueWidgetSlot(Text_SpeakerName);
+	}
+
+	RichText_Dialogue = RichText;
+}
+
+void ULCODialogueWidget::SetDialogueDisplayString(const FString& FullString, int32 VisibleLength)
+{
+	VisibleLength = FMath::Clamp(VisibleLength, 0, FullString.Len());
+
+	if (!RichText_Dialogue)
+	{
+		if (Text_Dialogue)
+		{
+			Text_Dialogue->SetText(FText::FromString(FullString.Left(VisibleLength)));
+		}
+		return;
+	}
+
+	// 보이는 부분은 Default, 남은 부분은 <Hidden>(투명)으로 미리 깔아 둔다.
+	// 마크업 태그는 줄을 넘어갈 수 없으므로 줄 단위로 감싼다.
+	FString Markup = LCOEscapeRichText(FullString.Left(VisibleLength));
+
+	TArray<FString> HiddenLines;
+	FullString.Mid(VisibleLength).ParseIntoArray(HiddenLines, TEXT("\n"), false);
+	for (int32 LineIndex = 0; LineIndex < HiddenLines.Num(); ++LineIndex)
+	{
+		FString Line = HiddenLines[LineIndex];
+		Line.ReplaceInline(TEXT("\r"), TEXT(""));
+		if (!Line.IsEmpty())
+		{
+			Markup += TEXT("<Hidden>") + LCOEscapeRichText(Line) + TEXT("</>");
+		}
+		if (LineIndex < HiddenLines.Num() - 1)
+		{
+			Markup += TEXT("\n");
+		}
+	}
+
+	RichText_Dialogue->SetText(FText::FromString(Markup));
+}
+
 void ULCODialogueWidget::StartTypewriter(const FText& FullText)
 {
 	ClearTypewriterTimer();
@@ -1385,10 +1538,7 @@ void ULCODialogueWidget::StartTypewriter(const FText& FullText)
 	TypewriterVisibleLength = 0;
 	bIsTypewriting = !FullTypewriterString.IsEmpty() && TypewriterInterval > 0.f;
 
-	if (Text_Dialogue)
-	{
-		Text_Dialogue->SetText(FText::GetEmpty());
-	}
+	SetDialogueDisplayString(FullTypewriterString, 0);
 
 	if (!bIsTypewriting)
 	{
@@ -1416,10 +1566,7 @@ void ULCODialogueWidget::RevealNextTypewriterCharacter()
 	const int32 PreviousVisibleLength = TypewriterVisibleLength;
 	TypewriterVisibleLength = GetNextTypewriterIndex();
 
-	if (Text_Dialogue)
-	{
-		Text_Dialogue->SetText(FText::FromString(FullTypewriterString.Left(TypewriterVisibleLength)));
-	}
+	SetDialogueDisplayString(FullTypewriterString, TypewriterVisibleLength);
 
 	const FString RevealedCharacter = FullTypewriterString.Mid(PreviousVisibleLength, TypewriterVisibleLength - PreviousVisibleLength);
 	PlayDialogueCharacterSound(RevealedCharacter);
@@ -1440,10 +1587,7 @@ void ULCODialogueWidget::FinishTypewriter()
 	bIsTypewriting = false;
 	TypewriterVisibleLength = FullTypewriterString.Len();
 
-	if (Text_Dialogue)
-	{
-		Text_Dialogue->SetText(FText::FromString(FullTypewriterString));
-	}
+	SetDialogueDisplayString(FullTypewriterString, FullTypewriterString.Len());
 
 	if (bShouldHandleCompletion)
 	{

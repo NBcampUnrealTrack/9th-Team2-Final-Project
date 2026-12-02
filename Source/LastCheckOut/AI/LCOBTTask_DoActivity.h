@@ -38,6 +38,10 @@ private:
 	void FinishActivity();
 	void Cleanup();
 
+	// 경유 지점(동작이 MoveToSlot뿐인 지점)에 도착했을 때, 태스크를 끝내지 않고 같은 태스크 안에서 다음 지점으로 이어 걷는다.
+	// 태스크가 끝났다 다시 시작하는 몇 프레임 동안 NPC가 감속하며 멈칫하는 것을 막는다.
+	void ContinueToNextSpot();
+
 	TWeakObjectPtr<UBehaviorTreeComponent> CachedOwnerComp;
 	TWeakObjectPtr<AAIController> CachedAI;
 	TWeakObjectPtr<ALCONPCBase> CachedNPC;

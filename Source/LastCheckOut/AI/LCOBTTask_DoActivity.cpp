@@ -129,6 +129,37 @@ void ULCOBTTask_DoActivity::FinishActivity()
 	}
 }
 
+void ULCOBTTask_DoActivity::ContinueToNextSpot()
+{
+	ALCONPCBase* NPC = CachedNPC.Get();
+	ALCOActivitySpot* PrevSpot = CachedSpot.Get();
+	if (!NPC || !PrevSpot)
+	{
+		FinishActivity();
+		return;
+	}
+
+	// 같은 지점을 다시 고를 수도 있으니 먼저 놓는다.
+	PrevSpot->Release(NPC);
+	CachedSpot.Reset();
+
+	ALCOActivitySpot* NextSpot = NPC->GetNextRoutineSpot();
+	if (!NextSpot || !NextSpot->TryReserve(NPC))
+	{
+		// 다음 지점이 없거나 사용 중이면 처음 진입할 때와 같이 잠시 뒤 다시 시도한다.
+		FinishAfter(RetryDelay);
+		return;
+	}
+
+	CachedSpot = NextSpot;
+	StepIndex = -1;
+	NPC->SetScriptedDoor(NextSpot->GetLinkedDoor());
+	NPC->SetWalkSpeed();
+
+	// 타이머를 거치지 않고 바로 이동을 요청해서 가속이 끊기는 프레임을 없앤다.
+	RunNextStep();
+}
+
 void ULCOBTTask_DoActivity::Cleanup()
 {
 	if (const ALCONPCBase* NPC = CachedNPC.Get())
@@ -226,6 +257,13 @@ void ULCOBTTask_DoActivity::RunNextStep()
 	const TArray<FLCOActivityStep>& Steps = Spot->GetSteps();
 	if (!Steps.IsValidIndex(StepIndex))
 	{
+		// 경유 지점이면 멈추지 않고 다음 지점으로 이어 간다.
+		if (Spot->IsPassThrough())
+		{
+			ContinueToNextSpot();
+			return;
+		}
+
 		FinishActivity();
 		return;
 	}

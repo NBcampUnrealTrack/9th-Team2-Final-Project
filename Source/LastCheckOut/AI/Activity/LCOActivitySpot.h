@@ -131,6 +131,24 @@ public:
 	// 슬롯 위치에 도착했다고 보는 거리(cm)
 	float GetAcceptRadius() const { return AcceptRadius; }
 
+	// 동작이 MoveToSlot뿐인 경유 지점인지. 경유 지점은 도착해도 멈추지 않고 바로 다음 지점으로 이어 걷는다.
+	// (예: 카트를 놓은 뒤 카트 오른쪽으로 돌아 나가는 길목)
+	bool IsPassThrough() const
+	{
+		if (Steps.IsEmpty())
+		{
+			return false;
+		}
+		for (const FLCOActivityStep& Step : Steps)
+		{
+			if (Step.Type != ELCOActivityStepType::MoveToSlot)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	// 세트를 바꾼 뒤 한 번만 실행하는 지점인지
 	bool IsVisitOnce() const { return bVisitOnce; }
 

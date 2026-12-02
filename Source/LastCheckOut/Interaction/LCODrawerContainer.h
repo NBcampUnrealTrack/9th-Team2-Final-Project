@@ -62,6 +62,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 서랍 판정 박스 생성 (에디터 배치 / 스폰 / Child Actor 생성 때마다 다시 만듦)
+	virtual void OnConstruction(const FTransform& Transform) override;
+
 	// 물건이면 창고 UI 열기(부모), 그 외에는 서랍 열기 / 닫기
 	virtual void HandleUnlockedInteraction(AActor* Interactor) override;
 
@@ -110,9 +113,33 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Suspicion", meta = (ClampMin = "0.0"))
 	float SuspicionOnOpen = 10.f;
 
+	// ---------- 속 빈 충돌 ----------
+
+	// 서랍 메시의 충돌(서랍 전체를 감싼 꽉 찬 덩어리) 대신, 메시 크기에 맞춘 바닥 + 벽 4개 판정 박스를 만든다
+	// - 서랍 안에 둔 아이템 / 서류철을 조준할 수 있음 (플레이어 상호작용 라인트레이스가 서랍 윗면에서 막히지 않음)
+	// - 에디터에서 End(바닥에 붙이기)로 서랍 바닥에 놓을 수 있음
+	// - 판정 박스는 LCOInteract(판정 전용, InputID 비움)라 조준하면 서랍 열기 / 닫기로 동작
+	// 끄면 서랍 메시 충돌을 그대로 사용
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Collision")
+	bool bUseHollowCollision = true;
+
+	// 옆 / 앞 / 뒤 벽 두께 (서랍 메시 로컬 기준)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Collision", meta = (EditCondition = "bUseHollowCollision", ClampMin = "0.1", Units = "cm"))
+	float HollowWallThickness = 1.5f;
+
+	// 바닥 두께 (서랍 메시 로컬 기준). 메시 바닥보다 위에 바닥판이 있으면 키워서 맞춤
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Collision", meta = (EditCondition = "bUseHollowCollision", ClampMin = "0.1", Units = "cm"))
+	float HollowFloorThickness = 1.5f;
+
 private:
 	// 부모 BeginPlay / BP 초기화가 서랍을 움직이기 전에 실행
 	void AttachFieldItemsToDrawer();
+
+	// DrawerMeshComponentName 컴포넌트 찾기 (없으면 nullptr)
+	UPrimitiveComponent* FindDrawerMesh() const;
+
+	// 서랍 메시 크기에 맞춰 바닥 + 벽 판정 박스 생성, 서랍 메시 충돌 끄기 (bUseHollowCollision)
+	void BuildHollowCollision();
 
 	// 플레이어가 서랍을 열었을 때 처리 (의심도 증가 + OnDrawerOpenedDelegate)
 	void HandleDrawerOpenedByInteractor(AActor* Interactor);

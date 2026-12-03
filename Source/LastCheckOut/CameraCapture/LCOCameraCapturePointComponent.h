@@ -4,6 +4,10 @@
 #include "Components/ActorComponent.h"
 #include "LCOCameraCapturePointComponent.generated.h"
 
+class USphereComponent;
+class UPrimitiveComponent;
+struct FHitResult;
+
 /**
  * 촬영 지점 (단서가 되는 장소 / 물건에 붙임)
  * - 촬영 시 화면 팝업과 수첩에 들어가는 사진 / 제목 / 설명은 수첩 DataTable(DT_NotebookData)의 CaptureID 행에서 가져옴
@@ -43,6 +47,31 @@ public:
 	// 촬영 완료 처리
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	void MarkCaptured();
+
+	// ---------- 카메라 튜토리얼 ----------
+	// 플레이어가 이 반경 안에 처음 들어오면 카메라 튜토리얼 표시 (게임 전체에서 한 번만, 어느 촬영 지점이든)
+	// 촬영 지점마다 BeginPlay에서 구 모양 감지 볼륨을 자동으로 만듦 (레벨에 따로 볼륨 배치 불필요)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera|Tutorial")
+	bool bTriggerCameraTutorial = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera|Tutorial", meta=(ClampMin="50.0", Units="cm", EditCondition="bTriggerCameraTutorial"))
+	float TutorialTriggerRadius = 350.f;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	UFUNCTION()
+	void HandleTutorialTriggerOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	void DestroyTutorialTrigger();
+
+	UPROPERTY(Transient)
+	TObjectPtr<USphereComponent> TutorialTrigger;
+
+public:
 
 	// ---------- 에디터 전용 배치 확인 (Map Check) ----------
 #if WITH_EDITOR

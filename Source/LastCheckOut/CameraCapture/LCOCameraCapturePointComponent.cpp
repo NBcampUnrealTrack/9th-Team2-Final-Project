@@ -1,4 +1,8 @@
 #include "LCOCameraCapturePointComponent.h"
+#include "Components/SphereComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "UI/LCOTutorialSubsystem.h"
 
 ULCOCameraCapturePointComponent::ULCOCameraCapturePointComponent()
 {
@@ -18,6 +22,71 @@ void ULCOCameraCapturePointComponent::MarkCaptured()
 {
 	// 이후 같은 대상을 다시 촬영해 사진을 중복 획득하는 것을 방지한다.
 	bHasBeenCaptured = true;
+}
+
+// ---------- 카메라 튜토리얼 감지 볼륨 ----------
+void ULCOCameraCapturePointComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	AActor* Owner = GetOwner();
+	if (!bTriggerCameraTutorial || !Owner || !Owner->GetRootComponent()) return;
+
+	// 이미 본 튜토리얼이면 볼륨을 만들지 않음
+	const UGameInstance* GameInstance = Owner->GetGameInstance();
+	const ULCOTutorialSubsystem* Tutorial = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	if (!Tutorial || Tutorial->HasShownTutorial(ULCOTutorialSubsystem::CameraTutorialId)) return;
+
+	TutorialTrigger = NewObject<USphereComponent>(Owner, NAME_None, RF_Transient);
+	TutorialTrigger->SetupAttachment(Owner->GetRootComponent());
+	TutorialTrigger->SetUsingAbsoluteScale(true);	// 액터 스케일과 상관없이 반경 그대로
+	TutorialTrigger->SetSphereRadius(TutorialTriggerRadius, false);
+	TutorialTrigger->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	TutorialTrigger->SetCollisionResponseToAllChannels(ECR_Ignore);
+	TutorialTrigger->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	TutorialTrigger->SetGenerateOverlapEvents(true);
+	TutorialTrigger->SetHiddenInGame(true);
+	TutorialTrigger->CanCharacterStepUpOn = ECB_No;
+	TutorialTrigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleTutorialTriggerOverlap);
+	TutorialTrigger->RegisterComponent();
+	TutorialTrigger->UpdateOverlaps();
+}
+
+void ULCOCameraCapturePointComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	DestroyTutorialTrigger();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ULCOCameraCapturePointComponent::HandleTutorialTriggerOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	// 플레이어가 조종하는 폰만, 아직 찍지 않은 지점만
+	const APawn* Pawn = Cast<APawn>(OtherActor);
+	if (!Pawn || !Pawn->IsPlayerControlled() || !CanCapture()) return;
+
+	const UGameInstance* GameInstance = GetOwner() ? GetOwner()->GetGameInstance() : nullptr;
+	if (ULCOTutorialSubsystem* Tutorial = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr)
+	{
+		Tutorial->RequestTutorial(ULCOTutorialSubsystem::CameraTutorialId);
+	}
+
+	// 겹침 이벤트 처리 중에는 컴포넌트를 지우지 않고 끄기만 함 (EndPlay에서 정리)
+	if (TutorialTrigger)
+	{
+		TutorialTrigger->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		TutorialTrigger->SetGenerateOverlapEvents(false);
+	}
+}
+
+void ULCOCameraCapturePointComponent::DestroyTutorialTrigger()
+{
+	if (TutorialTrigger)
+	{
+		TutorialTrigger->OnComponentBeginOverlap.RemoveAll(this);
+		TutorialTrigger->DestroyComponent();
+		TutorialTrigger = nullptr;
+	}
 }
 
 // ---------- 에디터 전용 배치 확인 (Map Check) ----------

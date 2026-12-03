@@ -709,7 +709,7 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 	return Step;
 }
 
-void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
+void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall)
 {
 	TakeWidget();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -795,7 +795,8 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
 			Text(TEXT("PHONE_TUT_CAMERA_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Cap", "촬영하면 수첩 사진에 기록")),
 			Text(TEXT("PHONE_TUT_CAMERA_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Sub", "찍은 뒤엔 잠시 필름 감는 중")) });
 	}
-	constexpr int32 PageCount = 3;
+	// 통화 카드는 감각 1장, 카메라·수첩은 단독 팝업이라 페이지 표시 없음
+	constexpr int32 PageCount = 1;
 
 	// ---- 카드 ----
 	USizeBox* Card = WidgetTree->ConstructWidget<USizeBox>();
@@ -826,6 +827,8 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
 			S->SetHorizontalAlignment(HAlign_Left);
 			S->SetVerticalAlignment(VAlign_Center);
 		}
+		// 단독 팝업(카메라·수첩)은 통화 중이 아니므로 "선배와 통화 중" 숨김
+		if (!bPhoneCall) Calling->SetVisibility(ESlateVisibility::Collapsed);
 
 		if (UOverlaySlot* S = Header->AddChildToOverlay(MakeText(Title, FontTitle, 28.f, 1.f)))
 		{
@@ -833,11 +836,14 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
 			S->SetVerticalAlignment(VAlign_Center);
 		}
 
-		UTextBlock* Page = MakeText(FText::FromString(FString::Printf(TEXT("%d  /  %d"), PageIndex + 1, PageCount)), FontBody, 10.f, 0.55f);
-		if (UOverlaySlot* S = Header->AddChildToOverlay(Page))
+		if (PageCount > 1)
 		{
-			S->SetHorizontalAlignment(HAlign_Right);
-			S->SetVerticalAlignment(VAlign_Center);
+			UTextBlock* Page = MakeText(FText::FromString(FString::Printf(TEXT("%d  /  %d"), PageIndex + 1, PageCount)), FontBody, 10.f, 0.55f);
+			if (UOverlaySlot* S = Header->AddChildToOverlay(Page))
+			{
+				S->SetHorizontalAlignment(HAlign_Right);
+				S->SetVerticalAlignment(VAlign_Center);
+			}
 		}
 	}
 	if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(Header)) S->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
@@ -879,6 +885,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
 		Dots->SetPicto(ELCOTutorialPicto::PageDots);
 		Dots->SetPageInfo(PageIndex, PageCount);
 		DotsSize->SetContent(Dots);
+		if (PageCount <= 1) DotsSize->SetVisibility(ESlateVisibility::Hidden);
 		if (UHorizontalBoxSlot* S = Footer->AddChildToHorizontalBox(DotsSize)) S->SetVerticalAlignment(VAlign_Center);
 
 		USpacer* Spacer = WidgetTree->ConstructWidget<USpacer>();
@@ -912,6 +919,70 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId)
 void ULCOPhoneOverlayWidget::SetHoldProgress(float Progress)
 {
 	if (HoldRing) HoldRing->SetProgress(Progress);
+}
+
+// =====================================================================
+// 단독 팝업 (카메라·수첩 튜토리얼): 카드가 직접 F 홀드를 받아 닫힘
+// =====================================================================
+void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete)
+{
+	bStandalone = true;
+	bStandaloneWaitRelease = bWaitRelease;
+	bStandaloneHolding = false;
+	bStandaloneDone = false;
+	StandaloneHoldSeconds = FMath::Max(0.01f, InHoldSeconds);
+	StandaloneHeldSeconds = 0.f;
+	OnStandaloneHoldComplete = MoveTemp(InOnHoldComplete);
+	SetIsFocusable(true);
+	SetVisibility(ESlateVisibility::Visible);	// 키보드 포커스를 받으려면 Visible
+	SetHoldProgress(0.f);
+}
+
+void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (!bStandalone || bStandaloneDone || !bStandaloneHolding) return;
+
+	// 일시정지 중에도 실제 시간 기준으로 진행 (위젯 틱은 일시정지와 무관)
+	StandaloneHeldSeconds += InDeltaTime;
+	SetHoldProgress(StandaloneHeldSeconds / StandaloneHoldSeconds);
+	if (StandaloneHeldSeconds >= StandaloneHoldSeconds)
+	{
+		bStandaloneDone = true;
+		bStandaloneHolding = false;
+		OnStandaloneHoldComplete.ExecuteIfBound();
+	}
+}
+
+FReply ULCOPhoneOverlayWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (!bStandalone) return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (InKeyEvent.GetKey() == EKeys::F && !bStandaloneWaitRelease && !bStandaloneDone && !InKeyEvent.IsRepeat())
+	{
+		bStandaloneHolding = true;
+		StandaloneHeldSeconds = 0.f;
+	}
+	return FReply::Handled();	// 카드가 떠 있는 동안 다른 키 입력은 막음
+}
+
+FReply ULCOPhoneOverlayWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (!bStandalone) return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
+	if (InKeyEvent.GetKey() == EKeys::F)
+	{
+		bStandaloneWaitRelease = false;
+		bStandaloneHolding = false;
+		StandaloneHeldSeconds = 0.f;
+		if (!bStandaloneDone) SetHoldProgress(0.f);
+	}
+	return FReply::Handled();
+}
+
+FReply ULCOPhoneOverlayWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bStandalone) return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	// 클릭으로 포커스가 빠지지 않도록 다시 잡음
+	return FReply::Handled().SetUserFocus(TakeWidget(), EFocusCause::Mouse);
 }
 
 void ULCOPhoneOverlayWidget::SetFadeOpacity(float Opacity)

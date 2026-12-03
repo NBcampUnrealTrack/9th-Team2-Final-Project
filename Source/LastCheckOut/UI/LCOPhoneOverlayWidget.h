@@ -66,7 +66,12 @@ public:
 	void ConfigureFade();
 
 	// 튜토리얼 카드: Camera / Sense / Notebook
-	void ConfigureTutorial(FName TutorialId);
+	// bPhoneCall: 선배 통화 중 카드면 헤더에 "선배와 통화 중" 표시 (단독 팝업이면 false)
+	void ConfigureTutorial(FName TutorialId, bool bPhoneCall = true);
+
+	// 단독 팝업용: 카드가 직접 F 홀드 입력을 받아 닫힘 (게임 일시정지 + UI 입력 모드는 LCOTutorialSubsystem이 처리)
+	// bWaitRelease: 열릴 때 F를 누르고 있었으면 한 번 뗀 뒤부터 홀드 인정
+	void BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete);
 
 	// F 홀드 진행도 (0~1)
 	void SetHoldProgress(float Progress);
@@ -74,6 +79,10 @@ public:
 	void SetFadeOpacity(float Opacity);
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 private:
 	FText ResolveUIText(const TCHAR* Key, const FText& Fallback) const;
 	FText ResolveKeyText(FName MappingName, const FKey& DefaultKey) const;
@@ -97,4 +106,13 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> FontPen;
+
+	// 단독 팝업 F 홀드 상태
+	bool bStandalone = false;
+	bool bStandaloneWaitRelease = false;
+	bool bStandaloneHolding = false;
+	bool bStandaloneDone = false;
+	float StandaloneHoldSeconds = 0.7f;
+	float StandaloneHeldSeconds = 0.f;
+	FSimpleDelegate OnStandaloneHoldComplete;
 };

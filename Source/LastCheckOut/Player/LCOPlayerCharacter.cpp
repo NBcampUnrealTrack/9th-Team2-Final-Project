@@ -41,7 +41,8 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 	// 달리기 상태, 시야각 갱신용
 	PrimaryActorTick.bCanEverTick = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
+	// 충돌 캡슐 반지름: 엔진 기본 42는 몸보다 넓어서 방 안 물건 사이를 못 지나감 → 어깨 폭에 맞춰 줄임
+	GetCapsuleComponent()->InitCapsuleSize(32.f, 96.f);
 	// 스프링암: 3인칭일 때 거리 확보, 1인칭일 때는 길이 0
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 	SpringArm->SetupAttachment(RootComponent);
@@ -424,6 +425,11 @@ void ALCOPlayerCharacter::UpdateTurnInPlace(float DeltaSeconds)
 		bTurningInPlace = false;
 		TurnBodyYaw = FMath::RInterpTo(FRotator(0.f, TurnBodyYaw, 0.f), FRotator(0.f, ActorYaw, 0.f), DeltaSeconds, TurnInPlaceAlignSpeed).Yaw;
 	}
+	else if (bTurningInPlace && CurrentTurnAnim && bTurnAnimCrouched != bIsCrouched)
+	{
+		// 회전 도중 일어서거나 앉으면 회전 애니메이션을 끊고 바로 자세를 바꿈 (남은 각도는 다음 회전이 이어서 처리)
+		bTurningInPlace = false;
+	}
 	else if (bTurningInPlace && CurrentTurnAnim)
 	{
 		// 애니메이션 root 회전 진행도에 맞춰 다리 방향을 돌림 (발 디딤과 몸 회전이 맞게)
@@ -500,6 +506,7 @@ void ALCOPlayerCharacter::StartTurnInPlace(float InTurnAngle)
 	TurnStartBodyYaw = TurnBodyYaw;
 	TurnAngle = InTurnAngle;
 	bTurningInPlace = true;
+	bTurnAnimCrouched = bIsCrouched;
 
 	// root 회전 진행 곡선 (0 ~ 1). 180도 넘게 도는 애니메이션도 이어지도록 조금씩 누적
 	constexpr int32 NumSamples = 31;

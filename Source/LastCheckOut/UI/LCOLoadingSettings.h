@@ -19,5 +19,5 @@ public:
 	float LoadingBGMFadeInSeconds = 1.5f;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float LoadingBGMVolume = 0.4f;
+	float LoadingBGMVolume = 0.25f;
 };

@@ -102,6 +102,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0"))
 	float MinFootstepInterval = 0.20f;
 
+	// 같은 발이 이 시간(초) 안에 또 착지로 잡히면 무시 (달리다 걷기로 바뀔 때 애니메이션이 섞이면서 방금 디딘 발이 살짝 떴다 내려와 두 번 울리는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0"))
+	float SameFootMinInterval = 0.45f;
+
 	// ---------- AI 소음 ----------
 
 	// 소음 크기 0 ~ 1
@@ -155,6 +159,8 @@ private:
 	};
 	FFootState FootStates[2];
 	float TimeSinceLastFootstep = 100.f;
+	// 마지막으로 발소리를 낸 발 (0 왼발, 1 오른발, INDEX_NONE 없음)
+	int32 LastPlantedFootIndex = INDEX_NONE;
 
 	// 발 뼈 높이로 땅에 닿는 순간을 찾아 발소리 재생. 발 뼈가 없으면 false (거리 방식으로 대체)
 	bool UpdateFootPlants(float DeltaTime);

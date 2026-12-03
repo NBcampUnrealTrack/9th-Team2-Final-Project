@@ -1050,6 +1050,7 @@ void ULCONotebookWidget::SetDetailText(const FText& InText)
 {
 	DetailSource = InText;
 	DetailPages = PaginateText(InText, Txt_DetailDescription, Scroll_Detail, FMath::Max3(DetailLineHeight, DetailMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DetailDescription)), bDetailNeedsRepaginate);
+	DetailPaginatedAreaHeight = Scroll_Detail ? Scroll_Detail->GetCachedGeometry().GetLocalSize().Y : 0.f;
 	CurrentDetailPage = 0;
 	ShowDetailPage(0);
 }
@@ -1079,18 +1080,23 @@ bool ULCONotebookWidget::FixPageOverflow(UTextBlock* TextWidget, UScrollBox* Are
 		return false;
 	}
 
-	// 이 페이지 줄 수 (자동 줄바꿈으로 더 늘어난 경우도 높이에 포함되므로 실제보다 크게 잡힘 → 안전)
-	const FString PageText = Pages[PageIndex].ToString();
-	int32 LineCount = 1;
-	for (const TCHAR Ch : PageText)
+	// 이 페이지가 지금 글자 칸 폭에서 실제로 몇 줄로 그려지는지 (자동 줄바꿈 포함)
+	// - 줄바꿈 문자 수로 세면, 레이아웃이 잡히는 중(수첩 펼침 애니메이션 등) 폭이 좁을 때
+	//   늘어난 높이를 줄 높이로 착각해 줄 높이가 계속 커지고 페이지가 잘게 쪼개짐 (1/12 등)
+	const float WrapWidth = TextWidget->GetCachedGeometry().GetLocalSize().X;
+	if (WrapWidth < 10.f)
 	{
-		if (Ch == TEXT('\n'))
-		{
-			++LineCount;
-		}
+		return false;
 	}
+	const int32 LineCount = FMath::Max(1, WrapTextLines(Pages[PageIndex].ToString(), WrapWidth, TextWidget->GetFont()).Num());
 
-	const float NewLineHeight = TextHeight / LineCount;
+	float NewLineHeight = TextHeight / LineCount;
+	// 글꼴 기준 줄 간격의 1.5배를 넘는 값은 일시적인 레이아웃 오차로 보고 제한
+	const float FontLineSpacing = LCONotebookWidgetPrivate::GetTextLineSpacing(TextWidget);
+	if (FontLineSpacing > 1.f)
+	{
+		NewLineHeight = FMath::Min(NewLineHeight, FontLineSpacing * 1.5f);
+	}
 	if (NewLineHeight <= InOutMeasuredLineHeight + 0.1f)
 	{
 		return false;
@@ -1118,6 +1124,7 @@ void ULCONotebookWidget::SetResultBodyText(const FText& InText)
 {
 	ResultSource = InText;
 	ResultPages = PaginateText(InText, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bResultNeedsRepaginate);
+	ResultPaginatedAreaHeight = Scroll_DeductionResult ? Scroll_DeductionResult->GetCachedGeometry().GetLocalSize().Y : 0.f;
 	CurrentResultPage = 0;
 	ShowResultPage(0);
 }
@@ -1508,6 +1515,31 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bUnused);
 		bResultNeedsRepaginate = false;
 		ShowResultPage(0);
+	}
+
+	// 페이지를 나눈 뒤 본문 영역 높이가 바뀌었으면 (사진이 늦게 들어와 본문 칸이 줄어드는 경우 등) 새 높이로 다시 나눔
+	// → 마지막 줄이 칸 아래로 잘리던 문제 수정
+	if (!bDetailNeedsRepaginate && Scroll_Detail && !DetailSource.IsEmpty())
+	{
+		const float AreaHeight = Scroll_Detail->GetCachedGeometry().GetLocalSize().Y;
+		if (AreaHeight > 10.f && FMath::Abs(AreaHeight - DetailPaginatedAreaHeight) > 1.f)
+		{
+			bool bUnused = false;
+			DetailPages = PaginateText(DetailSource, Txt_DetailDescription, Scroll_Detail, FMath::Max3(DetailLineHeight, DetailMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DetailDescription)), bUnused);
+			DetailPaginatedAreaHeight = AreaHeight;
+			ShowDetailPage(FMath::Min(CurrentDetailPage, DetailPages.Num() - 1));
+		}
+	}
+	if (!bResultNeedsRepaginate && Scroll_DeductionResult && !ResultSource.IsEmpty())
+	{
+		const float AreaHeight = Scroll_DeductionResult->GetCachedGeometry().GetLocalSize().Y;
+		if (AreaHeight > 10.f && FMath::Abs(AreaHeight - ResultPaginatedAreaHeight) > 1.f)
+		{
+			bool bUnused = false;
+			ResultPages = PaginateText(ResultSource, Txt_DeductionResult, Scroll_DeductionResult, FMath::Max3(GetResultLineHeight(), ResultMeasuredLineHeight, LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult)), bUnused);
+			ResultPaginatedAreaHeight = AreaHeight;
+			ShowResultPage(FMath::Min(CurrentResultPage, ResultPages.Num() - 1));
+		}
 	}
 
 	// 글꼴 줄 높이가 예상보다 커서 마지막 줄이 걸치면 실제 높이로 다시 나눔

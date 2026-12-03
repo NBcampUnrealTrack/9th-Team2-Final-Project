@@ -126,6 +126,7 @@ NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Of
 "NOTEBOOK_GROUP_Annex, 4th Floor Hallway",별관 4층 복도,"Annex, 4th Floor Hallway",別館4階廊下,别馆4楼走廊,別館4樓走廊,"Anexo, pasillo de la tercera planta","Annexe, couloir du 3e étage","Nebengebäude, Flur im 3. Stock","Anexo, corredor do 3º andar","Sivurakennus, 4. kerroksen käytävä"
 NOTEBOOK_GROUP_Annex Janitor's Closet,별관 청소 창고,Annex Cleaning Storeroom,別館清掃倉庫,别馆清洁仓库,別館清潔倉庫,Almacén de limpieza del anexo,Réserve de ménage de l'annexe,Putzkammer im Nebengebäude,Depósito de limpeza do anexo,Sivurakennuksen siivousvarasto
 NOTEBOOK_GROUP_ArchiveRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
+NOTEBOOK_GROUP_BoilerRoom,보일러실,Boiler Room,ボイラー室,锅炉房,鍋爐房,Sala de calderas,Chaufferie,Heizungsraum,Sala da caldeira,Kattilahuone
 SETTINGS_WINDOW_MODE,화면 모드,Display Mode,画面モード,显示模式,顯示模式,Modo de pantalla,Mode d'affichage,Anzeigemodus,Modo de exibição,Näyttötila
 SETTINGS_WINDOW_FULLSCREEN,전체 화면,Fullscreen,フルスクリーン,全屏,全螢幕,Pantalla completa,Plein écran,Vollbild,Tela cheia,Koko näyttö
 SETTINGS_WINDOW_BORDERLESS,테두리 없는 창,Borderless Window,ボーダーレスウィンドウ,无边框窗口,無邊框視窗,Ventana sin bordes,Fenêtre sans bordure,Rahmenloses Fenster,Janela sem bordas,Reunaton ikkuna
@@ -240,3 +241,4 @@ PHONE_TUT_NOTEBOOK_1_SUB,목표도 여기서 확인,Your objectives are here too
 PHONE_TUT_NOTEBOOK_2_CAP,얻은 정보는 자동으로 기록,Everything you find is noted down,得た情報は自動で記録,获得的信息会自动记录,獲得的資訊會自動記錄,Todo lo que encuentres se anota,Tout ce que vous trouvez est noté,Alles Gefundene wird notiert,Tudo o que encontrar é anotado,Kaikki löydetty kirjataan ylös
 PHONE_TUT_NOTEBOOK_2_SUB,탭을 넘기며 다시 살펴보기,Flip through the tabs to review,タブをめくって見返す,翻看各个分页重新查看,翻看各個分頁重新查看,Revisa las pestañas cuando quieras,Feuilletez les onglets pour revoir,In den Reitern nachlesen,Folheie as abas para rever,Selaa välilehtiä uudelleen
 PHONE_TUT_NOTEBOOK_3_CAP,두 단서를 실로 이어 추리,Link two clues to make a deduction,二つの手がかりを糸で結んで推理,用线连起两条线索进行推理,用線連起兩條線索進行推理,Une dos pistas para deducir,Reliez deux indices pour déduire,Verbinde zwei Hinweise zu einem Schluss,Ligue duas pistas para deduzir,Yhdistä kaksi vihjettä päätelläksesi
+MONOLOGUE_B1_BELLBOY_GONE,...분명 이쪽으로 갔는데.,...I was sure he went this way.,...確かにこっちへ行ったはずなのに。,...明明是往这边走的。,...明明是往這邊走的。,...Juraría que se fue por aquí.,...Il est pourtant bien parti par ici.,...Er ist doch eindeutig hier lang gegangen.,...Tenho certeza de que ele veio por aqui.,...Hän meni varmasti tästä.

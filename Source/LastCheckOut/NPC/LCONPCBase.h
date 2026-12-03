@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "Interaction/LCOInteractionReceiver.h"
 #include "Interaction/LCODoor.h"
+#include "Misc/DataValidation.h"
 #include "LCONPCBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNPCConversationStarted, AActor*, Partner);
@@ -302,6 +303,14 @@ public:
 	// 트리거나 대화 종료 이벤트(블루프린트)에서 부른다.
 	UFUNCTION(BlueprintCallable, Category = "NPC|Routine")
 	bool SwitchRoutineSet(FName SetName);
+
+	// RoutineSets에 이름이 맞는 세트가 있는지. (전환하지 않고 확인만 한다. 트리거 입력 검증용)
+	bool HasRoutineSet(FName SetName) const;
+
+#if WITH_EDITOR
+	// 레벨에 입력한 값 검증: 대화 NPC의 NPCId, 루틴 세트 이름(비어 있음/중복), 비어 있는 활동 지점 칸
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 
 protected:
 	// 켜면 시작할 때 숨겨지고 루틴이 꺼진다. 트리거가 ActivateNPC를 부를 때 나타나 일을 시작한다.

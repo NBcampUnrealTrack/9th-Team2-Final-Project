@@ -165,6 +165,11 @@ public:
 	bool TryReserve(AActor* User);
 	void Release(AActor* User);
 
+#if WITH_EDITOR
+	// 에디터에 입력한 동작 값 검증: 비어 있는 몽타주/문/물건, 음수 시간, 0 이하 거리와 도착 반경
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 

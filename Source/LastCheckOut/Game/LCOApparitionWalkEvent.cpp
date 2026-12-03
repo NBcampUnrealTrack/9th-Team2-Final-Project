@@ -1,0 +1,301 @@
+#include "Game/LCOApparitionWalkEvent.h"
+#include "LastCheckOut.h"
+#include "Core/LCOAchievementSubsystem.h"
+#include "Game/LCOViewFocusComponent.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Story/LCOStorySubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Animation/AnimationAsset.h"
+#include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "LevelSequenceActor.h"
+#include "LevelSequencePlayer.h"
+#include "TimerManager.h"
+
+ALCOApparitionWalkEvent::ALCOApparitionWalkEvent()
+{
+	// 코드로 걷는 동안만 Tick
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	TriggerBox = CreateDefaultSubobject<UBoxComponent>(TEXT("TriggerBox"));
+	SetRootComponent(TriggerBox);
+
+	TriggerBox->SetBoxExtent(FVector(150.f, 150.f, 120.f));
+	TriggerBox->SetCollisionProfileName(TEXT("Trigger"));
+	TriggerBox->ShapeColor = FColor::Purple;
+	TriggerBox->SetHiddenInGame(true);
+
+	ViewFocus = CreateDefaultSubobject<ULCOViewFocusComponent>(TEXT("ViewFocus"));
+	ViewFocus->TurnSpeed = 4.f;
+}
+
+void ALCOApparitionWalkEvent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
+	SetApparitionVisible(false);
+
+	if (!IsValid(ApparitionActor) || (!IsValid(WalkSequence) && !WalkAnimation))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOApparitionWalk] %s: Apparition = %s, Sequence = %s, WalkAnimation = %s"),
+			*GetName(), *GetNameSafe(ApparitionActor), *GetNameSafe(WalkSequence), *GetNameSafe(WalkAnimation));
+	}
+}
+
+void ALCOApparitionWalkEvent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(StartTimer);
+	GetWorldTimerManager().ClearTimer(MaxTimer);
+
+	if (IsValid(WalkSequence) && WalkSequence->GetSequencePlayer())
+	{
+		WalkSequence->GetSequencePlayer()->OnFinished.RemoveDynamic(this, &ThisClass::HandleSequenceFinished);
+	}
+	if (ULCODialogueSubsystem* Dialogue = BoundDialogue.Get())
+	{
+		Dialogue->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleDialogueFinished);
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void ALCOApparitionWalkEvent::HandleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	if (bHasTriggered || !Cast<ALCOPlayerCharacter>(OtherActor))
+	{
+		return;
+	}
+
+	if (!Condition.IsMet(this))
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOApparitionWalk] %s: Condition not met"), *GetName());
+		return;
+	}
+
+	bHasTriggered = true;
+
+	if (StartDelay > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(StartTimer, this, &ThisClass::StartEvent, StartDelay, false);
+	}
+	else
+	{
+		StartEvent();
+	}
+}
+
+void ALCOApparitionWalkEvent::StartEvent()
+{
+	SetApparitionVisible(true);
+
+	// 걷는 동안 시점이 인물을 따라감 (Duration 0 = StopFocus까지 유지)
+	ViewFocus->StartFocus(ApparitionActor, 0.f);
+
+	ULevelSequencePlayer* Player = IsValid(WalkSequence) ? WalkSequence->GetSequencePlayer() : nullptr;
+	if (Player)
+	{
+		Player->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleSequenceFinished);
+		Player->Play();
+	}
+	else
+	{
+		StartCodeWalk();
+	}
+
+	GetWorldTimerManager().SetTimer(MaxTimer, this, &ThisClass::Vanish, IsValid(ApparitionActor) ? MaxDuration : 0.5f, false);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOApparitionWalk] %s: Start (Mode = %s)"), *GetName(), Player ? TEXT("Sequence") : TEXT("Code"));
+
+	OnApparitionStarted();
+}
+
+void ALCOApparitionWalkEvent::StartCodeWalk()
+{
+	if (!IsValid(ApparitionActor))
+	{
+		return;
+	}
+
+	if (WalkAnimation)
+	{
+		if (USkeletalMeshComponent* Mesh = FindWalkMesh())
+		{
+			Mesh->PlayAnimation(WalkAnimation, true);
+		}
+	}
+
+	WalkTargetWorld = GetActorTransform().TransformPosition(WalkEndPoint);
+	bWalking = true;
+	SetActorTickEnabled(true);
+}
+
+USkeletalMeshComponent* ALCOApparitionWalkEvent::FindWalkMesh() const
+{
+	TArray<USkeletalMeshComponent*> Meshes;
+	ApparitionActor->GetComponents<USkeletalMeshComponent>(Meshes);
+
+	for (USkeletalMeshComponent* Mesh : Meshes)
+	{
+		if (Mesh->GetFName() == WalkMeshComponentName)
+		{
+			return Mesh;
+		}
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Warning, TEXT("[LCOApparitionWalk] %s: Mesh '%s' not found"), *GetName(), *WalkMeshComponentName.ToString());
+	return Meshes.Num() > 0 ? Meshes[0] : nullptr;
+}
+
+void ALCOApparitionWalkEvent::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!bWalking || !IsValid(ApparitionActor))
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+
+	const FVector Location = ApparitionActor->GetActorLocation();
+	const FVector Target(WalkTargetWorld.X, WalkTargetWorld.Y, Location.Z);
+	const FVector ToTarget = Target - Location;
+	const float Distance = ToTarget.Size();
+	const float Step = WalkSpeed * DeltaSeconds;
+
+	if (Distance <= Step)
+	{
+		ApparitionActor->SetActorLocation(Target);
+		Vanish();
+		return;
+	}
+
+	const FVector Direction = ToTarget / Distance;
+	ApparitionActor->SetActorLocation(Location + Direction * Step);
+
+	FRotator Rotation = ApparitionActor->GetActorRotation();
+	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, Direction.Rotation().Yaw, TurnRate * DeltaSeconds);
+	ApparitionActor->SetActorRotation(Rotation);
+}
+
+void ALCOApparitionWalkEvent::HandleSequenceFinished()
+{
+	Vanish();
+}
+
+void ALCOApparitionWalkEvent::Vanish()
+{
+	if (bVanished)
+	{
+		return;
+	}
+	bVanished = true;
+	bWalking = false;
+	SetActorTickEnabled(false);
+	GetWorldTimerManager().ClearTimer(MaxTimer);
+
+	SetApparitionVisible(false);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOApparitionWalk] %s: Vanished"), *GetName());
+
+	OnApparitionVanished();
+
+	if (!FinishedStateFlag.IsNone())
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		if (ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+		{
+			Story->SetStateFlag(FinishedStateFlag);
+		}
+	}
+
+	if (!AchievementID.IsNone())
+	{
+		if (ULCOAchievementSubsystem* Achievements = ULCOAchievementSubsystem::Get(this))
+		{
+			Achievements->Unlock(AchievementID);
+		}
+	}
+
+	// 사라진 뒤 대사가 있으면 끝날 때까지 잠금 유지
+	ULCODialogueSubsystem* Dialogue = AfterDialogueID.IsNone() ? nullptr : GetDialogue();
+	if (Dialogue)
+	{
+		Dialogue->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
+		BoundDialogue = Dialogue;
+		if (Dialogue->StartDialogue(AfterDialogueID, AfterDialogueNode, UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			return;
+		}
+	}
+
+	Finish();
+}
+
+void ALCOApparitionWalkEvent::HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally)
+{
+	if (FinishedDialogueID == AfterDialogueID)
+	{
+		Finish();
+	}
+}
+
+void ALCOApparitionWalkEvent::Finish()
+{
+	if (ULCODialogueSubsystem* Dialogue = BoundDialogue.Get())
+	{
+		Dialogue->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleDialogueFinished);
+	}
+	BoundDialogue.Reset();
+
+	if (ViewFocus->IsFocusing())
+	{
+		ViewFocus->StopFocus();
+	}
+}
+
+void ALCOApparitionWalkEvent::SetApparitionVisible(bool bVisible) const
+{
+	if (IsValid(ApparitionActor))
+	{
+		ApparitionActor->SetActorHiddenInGame(!bVisible);
+		ApparitionActor->SetActorEnableCollision(bVisible);
+	}
+}
+
+ULCODialogueSubsystem* ALCOApparitionWalkEvent::GetDialogue() const
+{
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	return LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+}
+
+FLCOActorSaveState ALCOApparitionWalkEvent::SaveActorState_Implementation() const
+{
+	FLCOActorSaveState State;
+	State.bIsEnabled = !bHasTriggered;
+	return State;
+}
+
+void ALCOApparitionWalkEvent::LoadActorState_Implementation(const FLCOActorSaveState& State)
+{
+	if (!State.bIsEnabled)
+	{
+		bHasTriggered = true;
+		bVanished = true;
+		SetApparitionVisible(false);
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOApparitionWalk] %s LoadActorState (Triggered = %s)"),
+		*GetName(), bHasTriggered ? TEXT("true") : TEXT("false"));
+}

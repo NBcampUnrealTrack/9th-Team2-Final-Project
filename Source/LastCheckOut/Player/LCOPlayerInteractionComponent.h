@@ -53,6 +53,9 @@ private:
 	void SetFocus(ULCOInteractComponent* NewFocus);
 	ULCOInteractComponent* TraceForInteractable() const;
 
+	// 상호작용 성공 시 도전과제 진행 (대상 액터의 태그 / 클래스)
+	void NotifyAchievement(const ULCOInteractComponent* Interacted) const;
+
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOInteractComponent> FocusedComponent;
 

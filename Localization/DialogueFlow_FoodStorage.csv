@@ -1,0 +1,7 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+FOOD_FRIDGE_01,Line,Narrator,OBJ_FOOD_FRIDGE_01,,,,,,true,,
+FOOD_SHELF_01,Line,Narrator,OBJ_FOOD_SHELF_01,FOOD_SHELF_02,,,,,false,,
+FOOD_SHELF_02,Line,Protagonist,OBJ_FOOD_SHELF_02,,,,,,true,,
+FOOD_CRATE_01,Line,Narrator,OBJ_FOOD_CRATE_01,FOOD_CRATE_02,,,,,false,,
+FOOD_CRATE_02,Line,Protagonist,OBJ_FOOD_CRATE_02,,,,,,true,,
+FOOD_LOOT_01,Line,Protagonist,OBJ_FOOD_LOOT_01,,,,,,true,,

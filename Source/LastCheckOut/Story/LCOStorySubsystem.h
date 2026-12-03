@@ -107,6 +107,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Story|Deduction")
 	static bool IsDeductionFlag(ELCOStoryFlag Flag);
 
+	// 지금 가진 증거·증언만으로 새로 조합할 수 있는 추리가 하나라도 있는지 (조합 튜토리얼 조건)
+	UFUNCTION(BlueprintPure, Category = "LCO|Story|Deduction")
+	bool HasAvailableDeduction() const;
+
 	// 플래그 이름 ("T02")
 	UFUNCTION(BlueprintPure, Category = "LCO|Story|Flag")
 	static FName GetFlagName(ELCOStoryFlag Flag);

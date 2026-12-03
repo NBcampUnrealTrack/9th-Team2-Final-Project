@@ -28,6 +28,7 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOContainer.h"
 #include "Interaction/LCODoor.h"
+#include "Animation/AnimSequence.h"
 #include "Item/LCOFieldItem.h"
 #include "Animation/AnimInstance.h"
 #include "NPC/LCONPCBase.h"
@@ -149,6 +150,24 @@ ALCOPlayerCharacter::ALCOPlayerCharacter()
 
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
+
+	// 제자리 회전 애니메이션 기본값 (45 / 90 / 135 / 180, BP에서 바꿀 수 있음)
+	auto LoadTurnAnims = [](const TCHAR* Prefix, const TCHAR* Side, TArray<TObjectPtr<UAnimSequence>>& OutAnims)
+	{
+		for (const TCHAR* Angle : { TEXT("045"), TEXT("090"), TEXT("135"), TEXT("180") })
+		{
+			const FString Path = FString::Printf(TEXT("/Game/Characters/Player/Anims/TurnInPlace/%s_%s_%s.%s_%s_%s"), Prefix, Angle, Side, Prefix, Angle, Side);
+			ConstructorHelpers::FObjectFinder<UAnimSequence> Finder(*Path);
+			if (Finder.Succeeded())
+			{
+				OutAnims.Add(Finder.Object);
+			}
+		}
+	};
+	LoadTurnAnims(TEXT("M_Neutral_Stand_Turn"), TEXT("L"), StandTurnLeftAnims);
+	LoadTurnAnims(TEXT("M_Neutral_Stand_Turn"), TEXT("R"), StandTurnRightAnims);
+	LoadTurnAnims(TEXT("M_Neutral_Crouch_Idle_Turn"), TEXT("L"), CrouchTurnLeftAnims);
+	LoadTurnAnims(TEXT("M_Neutral_Crouch_Idle_Turn"), TEXT("R"), CrouchTurnRightAnims);
 }
 
 void ALCOPlayerCharacter::BeginPlay()
@@ -219,6 +238,7 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateContainerCrouch();
 	UpdatePendingCrouch();
 	UpdateFirstPersonArms();
+	UpdateTurnInPlace(DeltaSeconds);
 	// 카메라를 든 팔을 화면 안쪽으로 (손 카메라 위치가 정해진 다음 다가가는 연출이 그걸 보고 따라가도록 먼저)
 	UpdateCameraHoldView(DeltaSeconds);
 	// 카메라 위치가 다 정해진 뒤에 손에 든 카메라 쪽으로 옮기는 연출을 덧붙임
@@ -319,6 +339,192 @@ void ALCOPlayerCharacter::Look(const FInputActionValue& Value)
 	const FVector2D Input = Value.Get<FVector2D>();
 	AddControllerYawInput(Input.X * LookSensitivity);
 	AddControllerPitchInput(Input.Y * LookSensitivity * (bInvertLookY ? -1.f : 1.f));
+}
+
+// ---------- 제자리 회전 ----------
+
+namespace LCOTurnInPlace
+{
+	// 회전 애니메이션 root 본의 Yaw
+	float GetRootYaw(const UAnimSequence* Anim, float Time)
+	{
+		return Anim->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr).Rotator().Yaw;
+	}
+}
+
+const ALCOPlayerCharacter* ULCOTurnInPlaceAnimLibrary::GetOwnerCharacter(const UObject* AnimContext)
+{
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
+	return AnimInstance ? Cast<ALCOPlayerCharacter>(AnimInstance->GetOwningActor()) : nullptr;
+}
+
+float ULCOTurnInPlaceAnimLibrary::GetAnimTurnYawOffset(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	return Character ? Character->TurnYawOffset : 0.f;
+}
+
+FRotator ULCOTurnInPlaceAnimLibrary::GetAnimTurnRootRotation(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	return Character ? FRotator(0.f, Character->TurnYawOffset * Character->TurnInPlaceRootYawSign, 0.f) : FRotator::ZeroRotator;
+}
+
+FRotator ULCOTurnInPlaceAnimLibrary::GetAnimTurnSpineRotation(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	if (!Character)
+	{
+		return FRotator::ZeroRotator;
+	}
+	// spine_01 / 02 / 03 세 개가 나눠서 비틂
+	return FRotator(0.f, -Character->TurnYawOffset * Character->TurnInPlaceRootYawSign * Character->TurnInPlaceSpineTwistRatio / 3.f, 0.f);
+}
+
+bool ULCOTurnInPlaceAnimLibrary::GetAnimIsTurningInPlace(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	return Character && Character->bTurningInPlace;
+}
+
+UAnimSequenceBase* ULCOTurnInPlaceAnimLibrary::GetAnimTurnSequence(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	return Character ? Character->CurrentTurnAnim.Get() : nullptr;
+}
+
+float ULCOTurnInPlaceAnimLibrary::GetAnimTurnTime(const UObject* AnimContext)
+{
+	const ALCOPlayerCharacter* Character = GetOwnerCharacter(AnimContext);
+	return Character ? Character->TurnTime : 0.f;
+}
+
+void ALCOPlayerCharacter::UpdateTurnInPlace(float DeltaSeconds)
+{
+	const float ActorYaw = GetActorRotation().Yaw;
+	if (!bTurnBodyYawInitialized)
+	{
+		TurnBodyYaw = ActorYaw;
+		bTurnBodyYawInitialized = true;
+	}
+
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	const bool bCanTurnInPlace = bEnableTurnInPlace
+		&& MoveComp->IsMovingOnGround()
+		&& MoveComp->Velocity.Size2D() <= TurnInPlaceMaxSpeed
+		&& MoveComp->GetCurrentAcceleration().IsNearlyZero()
+		&& !(AnimInstance && AnimInstance->IsAnyMontagePlaying())
+		&& !bLootingContainer
+		&& !(HidingComponent && HidingComponent->IsHiding());
+
+	if (!bCanTurnInPlace)
+	{
+		// 움직이거나 다른 동작 중이면 다리를 몸 방향으로 맞춤
+		bTurningInPlace = false;
+		TurnBodyYaw = FMath::RInterpTo(FRotator(0.f, TurnBodyYaw, 0.f), FRotator(0.f, ActorYaw, 0.f), DeltaSeconds, TurnInPlaceAlignSpeed).Yaw;
+	}
+	else if (bTurningInPlace && CurrentTurnAnim)
+	{
+		// 애니메이션 root 회전 진행도에 맞춰 다리 방향을 돌림 (발 디딤과 몸 회전이 맞게)
+		TurnTime += DeltaSeconds * TurnInPlacePlayRate;
+		const float Length = CurrentTurnAnim->GetPlayLength();
+		const float Alpha = Length > KINDA_SMALL_NUMBER ? FMath::Clamp(TurnTime / Length, 0.f, 1.f) : 1.f;
+		float Progress = Alpha;
+		if (TurnProgressCurve.Num() >= 2)
+		{
+			const float Index = Alpha * (TurnProgressCurve.Num() - 1);
+			const int32 I0 = FMath::FloorToInt(Index);
+			const int32 I1 = FMath::Min(I0 + 1, TurnProgressCurve.Num() - 1);
+			Progress = FMath::Lerp(TurnProgressCurve[I0], TurnProgressCurve[I1], Index - I0);
+		}
+		TurnBodyYaw = TurnStartBodyYaw + TurnAngle * Progress;
+		if (Alpha >= 1.f)
+		{
+			bTurningInPlace = false;
+		}
+		else if (Progress >= 0.98f)
+		{
+			// 몸은 다 돌았고 자세 정리 구간: 그 사이 화면을 더 돌렸으면 바로 다음 회전
+			const float Diff = FRotator::NormalizeAxis(ActorYaw - TurnBodyYaw);
+			if (FMath::Abs(Diff) >= TurnInPlaceThreshold)
+			{
+				StartTurnInPlace(Diff);
+			}
+		}
+	}
+	else
+	{
+		bTurningInPlace = false;
+		// 화면이 다리보다 일정 각도 이상 돌아가면 발을 옮기며 회전
+		const float Diff = FRotator::NormalizeAxis(ActorYaw - TurnBodyYaw);
+		if (FMath::Abs(Diff) >= TurnInPlaceThreshold)
+		{
+			StartTurnInPlace(Diff);
+		}
+	}
+
+	// 상체가 너무 비틀어지면 다리를 끌고 감
+	float Offset = FRotator::NormalizeAxis(TurnBodyYaw - ActorYaw);
+	const float ClampedOffset = FMath::Clamp(Offset, -TurnInPlaceMaxTwist, TurnInPlaceMaxTwist);
+	if (ClampedOffset != Offset)
+	{
+		const float Push = ClampedOffset - Offset;
+		TurnBodyYaw += Push;
+		TurnStartBodyYaw += Push;
+		Offset = ClampedOffset;
+	}
+	TurnBodyYaw = FRotator::NormalizeAxis(TurnBodyYaw);
+	TurnYawOffset = Offset;
+}
+
+void ALCOPlayerCharacter::StartTurnInPlace(float InTurnAngle)
+{
+	const bool bRight = InTurnAngle > 0.f;
+	const TArray<TObjectPtr<UAnimSequence>>& Anims = bIsCrouched
+		? (bRight ? CrouchTurnRightAnims : CrouchTurnLeftAnims)
+		: (bRight ? StandTurnRightAnims : StandTurnLeftAnims);
+
+	// 각도에 가장 가까운 애니메이션 (45 / 90 / 135 / 180 순서)
+	const int32 Index = Anims.Num() > 0 ? FMath::Clamp(FMath::RoundToInt(FMath::Abs(InTurnAngle) / 45.f) - 1, 0, Anims.Num() - 1) : INDEX_NONE;
+	UAnimSequence* Anim = Anims.IsValidIndex(Index) ? Anims[Index].Get() : nullptr;
+	if (!Anim)
+	{
+		// 애니메이션이 없으면 다리만 바로 맞춤
+		TurnBodyYaw += InTurnAngle;
+		return;
+	}
+
+	CurrentTurnAnim = Anim;
+	TurnTime = 0.f;
+	TurnStartBodyYaw = TurnBodyYaw;
+	TurnAngle = InTurnAngle;
+	bTurningInPlace = true;
+
+	// root 회전 진행 곡선 (0 ~ 1). 180도 넘게 도는 애니메이션도 이어지도록 조금씩 누적
+	constexpr int32 NumSamples = 31;
+	const float Length = Anim->GetPlayLength();
+	TArray<float> Accumulated;
+	Accumulated.Reserve(NumSamples);
+	Accumulated.Add(0.f);
+	float PrevYaw = LCOTurnInPlace::GetRootYaw(Anim, 0.f);
+	float Total = 0.f;
+	for (int32 i = 1; i < NumSamples; ++i)
+	{
+		const float Yaw = LCOTurnInPlace::GetRootYaw(Anim, Length * i / (NumSamples - 1));
+		Total += FRotator::NormalizeAxis(Yaw - PrevYaw);
+		PrevYaw = Yaw;
+		Accumulated.Add(Total);
+	}
+
+	TurnProgressCurve.Reset(NumSamples);
+	for (int32 i = 0; i < NumSamples; ++i)
+	{
+		// root 회전이 거의 없는 애니메이션이면 부드러운 곡선으로 대신함
+		TurnProgressCurve.Add(FMath::Abs(Total) > 5.f
+			? Accumulated[i] / Total
+			: FMath::SmoothStep(0.f, 1.f, static_cast<float>(i) / (NumSamples - 1)));
+	}
 }
 
 void ALCOPlayerCharacter::StartSprint()

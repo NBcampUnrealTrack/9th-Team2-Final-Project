@@ -279,6 +279,19 @@ bool ULCOStorySubsystem::IsDeductionFlag(ELCOStoryFlag Flag)
 	return FlagToString(Flag).StartsWith(LCOStoryIDs::DeductionFlagPrefix);
 }
 
+bool ULCOStorySubsystem::HasAvailableDeduction() const
+{
+	for (const TPair<ELCOStoryFlag, FLCOUnlockRule>& Pair : UnlockRules)
+	{
+		// 조합 키워드 중 아직 못 얻었고, 재료(증거물·플래그)가 다 모인 것
+		if (IsDeductionFlag(Pair.Key) && !HasFlag(Pair.Key) && CanUnlock(Pair.Key))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 ELCODeductionResult ULCOStorySubsystem::TryDeduce(const TArray<FName>& SelectedIDs, ELCOStoryFlag& OutFlag)
 {
 	// 중복 / 빈 칸 제거

@@ -2,6 +2,8 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "AI/SuspicionComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Item/LCOFieldItem.h"
 
@@ -22,20 +24,114 @@ void ALCODrawerContainer::BeginPlay()
 	OnDrawerInitialized(bDrawerOpen);
 }
 
-void ALCODrawerContainer::AttachFieldItemsToDrawer()
+void ALCODrawerContainer::OnConstruction(const FTransform& Transform)
 {
-	TInlineComponentArray<UPrimitiveComponent*> DrawerComponents;
-	GetComponents(DrawerComponents);
-	UPrimitiveComponent* DrawerMesh = nullptr;
+	Super::OnConstruction(Transform);
+
+	BuildHollowCollision();
+}
+
+UPrimitiveComponent* ALCODrawerContainer::FindDrawerMesh() const
+{
+	TInlineComponentArray<UPrimitiveComponent*> DrawerComponents(this);
 	for (UPrimitiveComponent* Component : DrawerComponents)
 	{
-		if (Component->GetFName() == DrawerMeshComponentName)
+		if (Component && Component->GetFName() == DrawerMeshComponentName)
 		{
-			DrawerMesh = Component;
-			break;
+			return Component;
 		}
 	}
 
+	return nullptr;
+}
+
+void ALCODrawerContainer::BuildHollowCollision()
+{
+	UStaticMeshComponent* DrawerMesh = Cast<UStaticMeshComponent>(FindDrawerMesh());
+	if (!DrawerMesh)
+	{
+		return;
+	}
+
+	// 서랍 메시 충돌 기본값 (BP 설정). OnConstruction이 여러 번 불려도 꺼 둔 값이 아니라 원래 값을 기준으로 함
+	const UPrimitiveComponent* Archetype = Cast<UPrimitiveComponent>(DrawerMesh->GetArchetype());
+	const ECollisionEnabled::Type OriginalCollision = Archetype ? Archetype->GetCollisionEnabled() : ECollisionEnabled::QueryAndPhysics;
+
+	if (!bUseHollowCollision || OriginalCollision == ECollisionEnabled::NoCollision)
+	{
+		DrawerMesh->SetCollisionEnabled(OriginalCollision);
+		return;
+	}
+
+	const UStaticMesh* Mesh = DrawerMesh->GetStaticMesh();
+	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!Mesh || !CubeMesh)
+	{
+		return;
+	}
+
+	// 메시 로컬 크기 (판정 박스는 서랍 메시에 붙으므로 메시 Scale은 그대로 따라감)
+	const FBox Bounds = Mesh->GetBoundingBox();
+	const FVector Min = Bounds.Min;
+	const FVector Max = Bounds.Max;
+	const FVector Size = Bounds.GetSize();
+	const FVector Center = Bounds.GetCenter();
+	// FVector 성분은 double이므로 두께도 double로 맞춰 비교
+	const double Wall = FMath::Min3(static_cast<double>(HollowWallThickness), Size.X * 0.5, Size.Y * 0.5);
+	const double Floor = FMath::Min(static_cast<double>(HollowFloorThickness), Size.Z);
+
+	struct FHollowPart
+	{
+		const TCHAR* Name;
+		FVector Center;
+		FVector Size;
+	};
+
+	const FHollowPart Parts[] =
+	{
+		{ TEXT("HollowFloor"), FVector(Center.X, Center.Y, Min.Z + Floor * 0.5f), FVector(Size.X, Size.Y, Floor) },
+		{ TEXT("HollowWallMinX"), FVector(Min.X + Wall * 0.5f, Center.Y, Center.Z), FVector(Wall, Size.Y, Size.Z) },
+		{ TEXT("HollowWallMaxX"), FVector(Max.X - Wall * 0.5f, Center.Y, Center.Z), FVector(Wall, Size.Y, Size.Z) },
+		{ TEXT("HollowWallMinY"), FVector(Center.X, Min.Y + Wall * 0.5f, Center.Z), FVector(Size.X, Wall, Size.Z) },
+		{ TEXT("HollowWallMaxY"), FVector(Center.X, Max.Y - Wall * 0.5f, Center.Z), FVector(Size.X, Wall, Size.Z) },
+	};
+
+	// 기본 Cube 메시는 한 변 100cm, 피벗이 가운데
+	const FVector CubeSize = CubeMesh->GetBoundingBox().GetSize();
+	for (const FHollowPart& Part : Parts)
+	{
+		// 생성 방식을 UserConstructionScript로 두면 OnConstruction을 다시 돌 때 엔진이 이전 박스를 지운다
+		ULCOInteractComponent* Hitbox = NewObject<ULCOInteractComponent>(this, MakeUniqueObjectName(this, ULCOInteractComponent::StaticClass(), FName(Part.Name)), RF_Transient | RF_TextExportTransient);
+		Hitbox->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Hitbox->SetHitboxOnly(true);
+		Hitbox->SetStaticMesh(CubeMesh);
+		Hitbox->SetMobility(DrawerMesh->Mobility);
+		Hitbox->SetupAttachment(DrawerMesh);
+		Hitbox->SetRelativeLocation(Part.Center);
+		Hitbox->SetRelativeScale3D(Part.Size / CubeSize);
+
+		// 서랍 메시와 같은 충돌 설정 (Visibility 라인트레이스, End 바닥 붙이기에 쓰이는 WorldStatic 포함)
+		Hitbox->SetCollisionProfileName(DrawerMesh->GetCollisionProfileName());
+		Hitbox->SetCollisionObjectType(DrawerMesh->GetCollisionObjectType());
+		Hitbox->SetCollisionResponseToChannels(DrawerMesh->GetCollisionResponseToChannels());
+		Hitbox->SetCollisionEnabled(OriginalCollision);
+
+		// 판정 전용이라 보이지 않음 (게임 중 숨김은 LCOInteract BeginPlay에서도 처리)
+		Hitbox->SetVisibility(false);
+		Hitbox->SetHiddenInGame(true);
+		Hitbox->SetCastShadow(false);
+		Hitbox->SetCanEverAffectNavigation(false);
+
+		Hitbox->RegisterComponent();
+	}
+
+	// 꽉 찬 서랍 메시 충돌은 끔 (외곽선 / 상호작용 대상 역할은 그대로)
+	DrawerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ALCODrawerContainer::AttachFieldItemsToDrawer()
+{
+	UPrimitiveComponent* DrawerMesh = FindDrawerMesh();
 	if (!DrawerMesh)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODrawerContainer] %s: Drawer mesh component '%s' not found"),

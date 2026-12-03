@@ -100,7 +100,7 @@ protected:
 
 	// 발소리 사이 최소 간격 (초). 한 발이 두 번 울리는 것 방지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep|Foot", meta = (ClampMin = "0"))
-	float MinFootstepInterval = 0.15f;
+	float MinFootstepInterval = 0.20f;
 
 	// ---------- AI 소음 ----------
 

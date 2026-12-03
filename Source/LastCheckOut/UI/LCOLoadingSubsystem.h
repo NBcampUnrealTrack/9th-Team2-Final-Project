@@ -66,11 +66,10 @@ private:
 	void StartLoadingBGM();
 	void FadeOutLoadingBGM(float FadeOutSeconds);
 	void StopLoadingBGMImmediately();
-
-	static constexpr float LoadingBGMFadeInSeconds = 0.5f;
+	
 	static constexpr float LoadingBGMFadeOutSeconds = 1.0f;
 	static constexpr float LoadingBGMFailFadeOutSeconds = 0.3f;
-
+	
 	TSoftObjectPtr<USoundBase> LoadingBGM;
 
 	// 지금 로딩에 쓰는 소리

@@ -5,6 +5,7 @@
 #include "Interaction/LCOOpenableBase.h"
 #include "Puzzle/LCOPuzzleBase.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
+#include "Core/LCOAchievementSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "Components/BillboardComponent.h"
 #include "Components/LightComponent.h"
@@ -266,6 +267,11 @@ void ALCOPowerOutageEvent::RestorePower(bool bAnimate)
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPowerOutage] %s: Power restored (Animate = %s)"), *GetName(), bAnimate ? TEXT("true") : TEXT("false"));
 
 	OnPowerRestored();
+
+	if (ULCOAchievementSubsystem* Achievements = ULCOAchievementSubsystem::Get(this))
+	{
+		Achievements->Unlock(TEXT("ACH_POWER_RESTORED"));
+	}
 
 	if (!bAnimate)
 	{

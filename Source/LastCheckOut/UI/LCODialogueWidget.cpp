@@ -409,10 +409,11 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 		PhoneFadeElapsed = 0.f;
 		return;
 	}
+	// 선배 통화에서는 감각(능력) 설명만 띄움
+	// 카메라 튜토리얼: 촬영 지점 근처에 처음 갔을 때 (LCOCameraCapturePointComponent → LCOTutorialSubsystem)
+	// 수첩·조합 튜토리얼: 조합 가능한 증거가 처음 생겼을 때 (LCOTutorialSubsystem)
 	FName Tutorial;
-	if (NodeID == FName(TEXT("FIRST_030")) || NodeID == FName(TEXT("SECOND_TUTORIAL_004"))) Tutorial = TEXT("Camera");
-	else if (NodeID == FName(TEXT("FIRST_036")) || NodeID == FName(TEXT("SECOND_TUTORIAL_005"))) Tutorial = TEXT("Sense");
-	else if (NodeID == FName(TEXT("FIRST_053")) || NodeID == FName(TEXT("SECOND_TUTORIAL_006"))) Tutorial = TEXT("Notebook");
+	if (NodeID == FName(TEXT("FIRST_036")) || NodeID == FName(TEXT("SECOND_TUTORIAL_005"))) Tutorial = TEXT("Sense");
 	if (Tutorial.IsNone()) return;
 	StopFastForward();
 

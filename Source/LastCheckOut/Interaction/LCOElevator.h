@@ -212,6 +212,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator", meta = (ClampMin = "0.0", Units = "s"))
 	float DoorDuration = 1.f;
 
+	// false면 B1에서도 정면으로 열림. 후면 문은 열리지 않음.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator|Doors")
+	bool bUseRearDoorsAtB1 = false;
+
 	// 문이 완전히 열린 뒤 자동으로 닫히기까지 기다리는 시간.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Elevator", meta = (ClampMin = "0.0", Units = "s"))
 	float AutoCloseDelay = 5.f;

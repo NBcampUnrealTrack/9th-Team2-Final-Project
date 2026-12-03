@@ -76,9 +76,13 @@ void ALCODrawerContainer::BuildHollowCollision()
 	const FVector Max = Bounds.Max;
 	const FVector Size = Bounds.GetSize();
 	const FVector Center = Bounds.GetCenter();
+	// 두께는 월드 cm 기준 → 메시 로컬 값으로 환산 (부모 액터 Scale이 1.3이면 로컬 1.5가 월드 1.95가 되어
+	// 바닥 판정 박스가 서랍 바닥에 놓인 얇은 아이템(봉투 등)을 덮어 조준이 판정 박스에 막히던 문제)
+	const FVector WorldScale = DrawerMesh->GetComponentTransform().GetScale3D().GetAbs().ComponentMax(FVector(KINDA_SMALL_NUMBER));
 	// FVector 성분은 double이므로 두께도 double로 맞춰 비교
-	const double Wall = FMath::Min3(static_cast<double>(HollowWallThickness), Size.X * 0.5, Size.Y * 0.5);
-	const double Floor = FMath::Min(static_cast<double>(HollowFloorThickness), Size.Z);
+	const double WallX = FMath::Min(static_cast<double>(HollowWallThickness) / WorldScale.X, Size.X * 0.5);
+	const double WallY = FMath::Min(static_cast<double>(HollowWallThickness) / WorldScale.Y, Size.Y * 0.5);
+	const double Floor = FMath::Min(static_cast<double>(HollowFloorThickness) / WorldScale.Z, Size.Z);
 
 	struct FHollowPart
 	{
@@ -90,10 +94,10 @@ void ALCODrawerContainer::BuildHollowCollision()
 	const FHollowPart Parts[] =
 	{
 		{ TEXT("HollowFloor"), FVector(Center.X, Center.Y, Min.Z + Floor * 0.5f), FVector(Size.X, Size.Y, Floor) },
-		{ TEXT("HollowWallMinX"), FVector(Min.X + Wall * 0.5f, Center.Y, Center.Z), FVector(Wall, Size.Y, Size.Z) },
-		{ TEXT("HollowWallMaxX"), FVector(Max.X - Wall * 0.5f, Center.Y, Center.Z), FVector(Wall, Size.Y, Size.Z) },
-		{ TEXT("HollowWallMinY"), FVector(Center.X, Min.Y + Wall * 0.5f, Center.Z), FVector(Size.X, Wall, Size.Z) },
-		{ TEXT("HollowWallMaxY"), FVector(Center.X, Max.Y - Wall * 0.5f, Center.Z), FVector(Size.X, Wall, Size.Z) },
+		{ TEXT("HollowWallMinX"), FVector(Min.X + WallX * 0.5f, Center.Y, Center.Z), FVector(WallX, Size.Y, Size.Z) },
+		{ TEXT("HollowWallMaxX"), FVector(Max.X - WallX * 0.5f, Center.Y, Center.Z), FVector(WallX, Size.Y, Size.Z) },
+		{ TEXT("HollowWallMinY"), FVector(Center.X, Min.Y + WallY * 0.5f, Center.Z), FVector(Size.X, WallY, Size.Z) },
+		{ TEXT("HollowWallMaxY"), FVector(Center.X, Max.Y - WallY * 0.5f, Center.Z), FVector(Size.X, WallY, Size.Z) },
 	};
 
 	// 기본 Cube 메시는 한 변 100cm, 피벗이 가운데

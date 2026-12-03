@@ -68,6 +68,14 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Reveal|Discovery|Notebook")
     FName NotebookRowName;
 
+    // 처음 발견했을 때 띄울 대사 (DialogueFlow_<ID>.csv, 선택, 비우면 없음)
+    // - 수첩 기록이 있으면 새로 기록될 때만 (불러오기 후 다시 발견해도 반복 안 됨)
+    UPROPERTY(EditAnywhere, Category = "Reveal|Discovery|Dialogue")
+    FName DiscoveryDialogueID;
+
+    UPROPERTY(EditAnywhere, Category = "Reveal|Discovery|Dialogue")
+    FName DiscoveryDialogueNode;
+
     // 디버그: 판정 지점과 현재 세기 표시
     UPROPERTY(EditAnywhere, Category = "Reveal|Discovery|Debug")
     bool bDrawDebug = false;

@@ -2,12 +2,15 @@
 
 #include "Interaction/Reveal/LCORevealLightSubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
 #include "Components/DecalComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 
@@ -144,14 +147,31 @@ void ULCORevealDiscoveryComponent::Discover()
 
     UE_LOG(LogTemp, Log, TEXT("[LCORevealDiscovery] 흔적 발견: %s"), GetOwner() ? *GetOwner()->GetName() : TEXT("?"));
 
+    bool bFirstDiscovery = true;
+
     if (NotebookTable && !NotebookRowName.IsNone())
     {
         if (const UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
         {
             if (ULCONotebookSubsystem* Notebook = GameInstance->GetSubsystem<ULCONotebookSubsystem>())
             {
+                bFirstDiscovery = !Notebook->HasEntry(NotebookRowName);
                 Notebook->AddEntryFromTable(NotebookTable, NotebookRowName);
             }
+        }
+    }
+
+    if (bFirstDiscovery && !DiscoveryDialogueID.IsNone())
+    {
+        const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+        const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+        if (ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr)
+        {
+            const bool bStarted = Dialogue->StartDialogue(DiscoveryDialogueID, DiscoveryDialogueNode, UGameplayStatics::GetPlayerPawn(this, 0));
+
+            // Log Test
+            UE_LOG(LogTemp, Log, TEXT("[LCORevealDiscovery] Dialogue %s / %s (Started = %s)"),
+                *DiscoveryDialogueID.ToString(), *DiscoveryDialogueNode.ToString(), bStarted ? TEXT("true") : TEXT("false"));
         }
     }
 

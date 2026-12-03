@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Misc/DataValidation.h"
 #include "LCONPCGroupTrigger.generated.h"
 
 class UBoxComponent;
@@ -23,6 +24,11 @@ class LASTCHECKOUT_API ALCONPCGroupTrigger : public AActor
 
 public:
 	ALCONPCGroupTrigger();
+
+#if WITH_EDITOR
+	// 에디터에 입력한 값 검증: 대상 목록이 비었는지, 비어 있는 칸, SwitchRoutine의 세트 이름이 대상 NPC에 있는지
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 
 protected:
 	virtual void BeginPlay() override;

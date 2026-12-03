@@ -739,6 +739,71 @@ bool ALCONPCBase::SwitchRoutineSet(FName SetName)
 	return false;
 }
 
+bool ALCONPCBase::HasRoutineSet(FName SetName) const
+{
+	if (SetName.IsNone())
+	{
+		return false;
+	}
+
+	for (const FLCORoutineSet& Set : RoutineSets)
+	{
+		if (Set.SetName == SetName)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+#if WITH_EDITOR
+EDataValidationResult ALCONPCBase::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	// 대화 DataTable이 NPCId로 NPC를 찾는다. 비어 있으면 대화가 시작되지 않는다.
+	if (bCanTalk && NPCId.IsNone())
+	{
+		Context.AddError(FText::FromString(FString::Printf(TEXT("%s: 대화 가능(bCanTalk)인데 NPCId가 비어 있습니다."), *GetName())));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	int32 EmptyRoutineSlots = 0;
+	for (const TObjectPtr<ALCOActivitySpot>& Spot : Routine)
+	{
+		EmptyRoutineSlots += Spot ? 0 : 1;
+	}
+	if (EmptyRoutineSlots > 0)
+	{
+		Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s: Routine에 비어 있는 활동 지점 칸이 %d개 있습니다. (실행 시 건너뜁니다)"), *GetName(), EmptyRoutineSlots)));
+	}
+
+	TSet<FName> SeenSetNames;
+	for (int32 SetIndex = 0; SetIndex < RoutineSets.Num(); ++SetIndex)
+	{
+		const FLCORoutineSet& Set = RoutineSets[SetIndex];
+		if (Set.SetName.IsNone())
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s: RoutineSets[%d]의 SetName이 비어 있습니다."), *GetName(), SetIndex)));
+			Result = EDataValidationResult::Invalid;
+		}
+		else if (SeenSetNames.Contains(Set.SetName))
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s: RoutineSets에 같은 이름(%s)이 두 번 이상 있습니다. 앞의 세트만 쓰입니다."), *GetName(), *Set.SetName.ToString())));
+			Result = EDataValidationResult::Invalid;
+		}
+		SeenSetNames.Add(Set.SetName);
+
+		if (Set.Spots.IsEmpty())
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s: 루틴 세트 %s에 활동 지점이 하나도 없습니다."), *GetName(), *Set.SetName.ToString())));
+		}
+	}
+
+	return Result;
+}
+#endif
+
 ALCOActivitySpot* ALCONPCBase::GetNextRoutineSpot()
 {
 	// 비어 있는 칸은 건너뛴다.

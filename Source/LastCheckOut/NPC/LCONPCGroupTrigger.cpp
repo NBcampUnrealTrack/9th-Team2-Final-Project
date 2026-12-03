@@ -16,6 +16,60 @@ ALCONPCGroupTrigger::ALCONPCGroupTrigger()
 	TriggerBox->SetGenerateOverlapEvents(true);
 }
 
+#if WITH_EDITOR
+EDataValidationResult ALCONPCGroupTrigger::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	if (Targets.IsEmpty())
+	{
+		Context.AddError(FText::FromString(FString::Printf(TEXT("%s: Targets가 비어 있어 아무 일도 하지 않습니다."), *GetName())));
+		return EDataValidationResult::Invalid;
+	}
+
+	int32 EmptySlots = 0;
+	for (int32 Index = 0; Index < Targets.Num(); ++Index)
+	{
+		const AActor* Target = Targets[Index];
+		if (!Target)
+		{
+			++EmptySlots;
+			continue;
+		}
+
+		if (Action != ELCONPCGroupAction::SwitchRoutine)
+		{
+			continue;
+		}
+
+		// SwitchRoutine은 이름이 맞는 세트를 가진 NPC에만 통한다. 안 맞으면 실행 중에 경고만 남고 조용히 넘어간다.
+		const ALCONPCBase* NPC = Cast<ALCONPCBase>(Target);
+		if (!NPC)
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s: Targets[%d] %s는 NPC가 아니라서 루틴 교체가 무시됩니다."), *GetName(), Index, *Target->GetName())));
+		}
+		else if (!NPC->HasRoutineSet(RoutineSetName))
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s: Targets[%d] %s의 RoutineSets에 '%s' 세트가 없습니다."), *GetName(), Index, *Target->GetName(), *RoutineSetName.ToString())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+
+	if (EmptySlots > 0)
+	{
+		Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s: Targets에 비어 있는 칸이 %d개 있습니다. (실행 시 건너뜁니다)"), *GetName(), EmptySlots)));
+	}
+
+	if (Action == ELCONPCGroupAction::SwitchRoutine && RoutineSetName.IsNone())
+	{
+		Context.AddError(FText::FromString(FString::Printf(TEXT("%s: Action이 SwitchRoutine인데 RoutineSetName이 비어 있습니다."), *GetName())));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	return Result;
+}
+#endif
+
 void ALCONPCGroupTrigger::BeginPlay()
 {
 	Super::BeginPlay();

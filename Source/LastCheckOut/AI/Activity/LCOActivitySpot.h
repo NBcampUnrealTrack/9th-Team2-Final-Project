@@ -131,6 +131,24 @@ public:
 	// 슬롯 위치에 도착했다고 보는 거리(cm)
 	float GetAcceptRadius() const { return AcceptRadius; }
 
+	// 동작이 MoveToSlot뿐인 경유 지점인지. 경유 지점은 도착해도 멈추지 않고 바로 다음 지점으로 이어 걷는다.
+	// (예: 카트를 놓은 뒤 카트 오른쪽으로 돌아 나가는 길목)
+	bool IsPassThrough() const
+	{
+		if (Steps.IsEmpty())
+		{
+			return false;
+		}
+		for (const FLCOActivityStep& Step : Steps)
+		{
+			if (Step.Type != ELCOActivityStepType::MoveToSlot)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	// 세트를 바꾼 뒤 한 번만 실행하는 지점인지
 	bool IsVisitOnce() const { return bVisitOnce; }
 
@@ -146,6 +164,11 @@ public:
 	// 슬롯을 예약한다. 이미 다른 NPC가 쓰고 있으면 실패한다.
 	bool TryReserve(AActor* User);
 	void Release(AActor* User);
+
+#if WITH_EDITOR
+	// 에디터에 입력한 동작 값 검증: 비어 있는 몽타주/문/물건, 음수 시간, 0 이하 거리와 도착 반경
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;

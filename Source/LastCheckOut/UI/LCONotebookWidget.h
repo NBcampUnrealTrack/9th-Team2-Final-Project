@@ -921,6 +921,10 @@ private:
 	float DetailMeasuredLineHeight = 0.f;
 	float ResultMeasuredLineHeight = 0.f;
 
+	// 페이지를 나눌 때 쓴 본문 영역 높이 (사진 로드 등으로 영역 높이가 바뀌면 다시 나눔)
+	float DetailPaginatedAreaHeight = 0.f;
+	float ResultPaginatedAreaHeight = 0.f;
+
 	// 지금 페이지 글이 영역을 넘치면 실제 줄 높이로 다시 나눔 (true = 다시 나눴음)
 	bool FixPageOverflow(UTextBlock* TextWidget, UScrollBox* Area, const TArray<FText>& Pages, int32 PageIndex, float& InOutMeasuredLineHeight) const;
 	void SetPlayerUIMode(bool bEnable);

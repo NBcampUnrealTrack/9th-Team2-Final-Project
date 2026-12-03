@@ -16,6 +16,7 @@
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Game/LCOPhotoQuestSettings.h"
+#include "Core/LCOAchievementSubsystem.h"
 
 namespace
 {
@@ -201,6 +202,11 @@ void ULCOPhotoQuestSubsystem::MarkReported()
 
 void ULCOPhotoQuestSubsystem::GiveReward()
 {
+	if (ULCOAchievementSubsystem* Achievements = GetGameInstanceSafe()->GetSubsystem<ULCOAchievementSubsystem>())
+	{
+		Achievements->Unlock(TEXT("ACH_PHOTO_QUEST"));
+	}
+
 	// 영구 이동속도 배율은 플레이어가 저장 / 복원하므로 보고하는 순간 한 번만 적용
 	ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0));
 	if (Player)
@@ -247,7 +253,15 @@ bool ULCOPhotoQuestSubsystem::CaptureYouthPhoto()
 		return false;
 	}
 
-	return Camera->CaptureEntryDirect(YouthPhotoID);
+	const bool bCaptured = Camera->CaptureEntryDirect(YouthPhotoID);
+	if (bCaptured)
+	{
+		if (ULCOAchievementSubsystem* Achievements = GetGameInstanceSafe()->GetSubsystem<ULCOAchievementSubsystem>())
+		{
+			Achievements->Unlock(TEXT("ACH_YOUTH_PHOTO"));
+		}
+	}
+	return bCaptured;
 }
 
 void ULCOPhotoQuestSubsystem::UpdateReadyToReport()

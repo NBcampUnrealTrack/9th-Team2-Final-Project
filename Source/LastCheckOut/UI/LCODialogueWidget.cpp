@@ -1429,11 +1429,15 @@ void ULCODialogueWidget::CompleteActiveConversation()
 			}
 		}
 	}
-	else if (ReportKeyword == FName(TEXT("K07")))
+	else if (bHasReportEvidence && ReportKeyword == FName(TEXT("K07")))
 	{
-		// The existing API blocks END 3 when K03 is owned and has no ending checkpoint UI.
-		// Keep this branch as a dialogue skeleton until that external contract is updated.
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Manager K07 report is not connected: END 3/checkpoint integration required"));
+		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		{
+			if (Story->CanReportToManager(ELCOStoryFlag::K07))
+			{
+				Story->ReportToManager(ELCOStoryFlag::K07);
+			}
+		}
 	}
 }
 

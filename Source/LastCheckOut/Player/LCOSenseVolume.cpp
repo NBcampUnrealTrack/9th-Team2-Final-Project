@@ -1,9 +1,11 @@
 #include "Player/LCOSenseVolume.h"
 #include "Components/BoxComponent.h"
+#include "CameraCapture/LCOCameraCapturePointComponent.h"
 #include "Engine/DataTable.h"
 #include "EngineUtils.h"
 #include "Interaction/LCOContainer.h"
 #include "Item/LCOFieldItem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
 
 ALCOSenseVolume::ALCOSenseVolume()
@@ -51,6 +53,13 @@ bool ALCOSenseVolume::HasTargetItems() const
 	for (const FName& ItemID : TargetItemIDs)
 	{
 		if (!ItemID.IsNone())
+		{
+			return true;
+		}
+	}
+	for (const FName& CaptureID : TargetCaptureIDs)
+	{
+		if (!CaptureID.IsNone())
 		{
 			return true;
 		}
@@ -108,6 +117,37 @@ void ALCOSenseVolume::CollectUnfoundTargets(TArray<AActor*>& OutActors, bool bSt
 		if (bStopAtFirst)
 		{
 			return;
+		}
+	}
+
+	if (TargetCaptureIDs.ContainsByPredicate([](const FName& CaptureID) { return !CaptureID.IsNone(); }))
+	{
+		const ULCOPhotoSubsystem* PhotoSubsystem = ULCOPhotoSubsystem::Get(this);
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			AActor* Actor = *It;
+			if (!IsLocationInside(Actor->GetActorLocation()))
+			{
+				continue;
+			}
+
+			TArray<ULCOCameraCapturePointComponent*> CapturePoints;
+			Actor->GetComponents<ULCOCameraCapturePointComponent>(CapturePoints);
+			for (const ULCOCameraCapturePointComponent* CapturePoint : CapturePoints)
+			{
+				if (CapturePoint->CaptureID.IsNone() || !TargetCaptureIDs.Contains(CapturePoint->CaptureID)
+					|| CapturePoint->bHasBeenCaptured
+					|| (PhotoSubsystem && PhotoSubsystem->HasPhoto(CapturePoint->CaptureID)))
+				{
+					continue;
+				}
+
+				OutActors.AddUnique(CapturePoint->GetOwner());
+				if (bStopAtFirst)
+				{
+					return;
+				}
+			}
 		}
 	}
 }

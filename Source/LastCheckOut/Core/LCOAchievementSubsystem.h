@@ -3,17 +3,24 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Core/LCOAchievementTypes.h"
+#include "Story/LCOStoryTypes.h"
+#include "Notebook/LCONotebookTypes.h"
 #include "LCOAchievementSubsystem.generated.h"
 
 class UDataTable;
 class ULCOAchievementSaveGame;
+class ALCOPuzzleBase;
+class ULCORevealDiscoveryComponent;
+class ULevel;
+struct FActorsInitializedParams;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOAchievementUnlocked, FName, AchievementID);
 
 // 도전과제 달성 판단 · 진행도 저장 (GameInstance 단위)
 // - 목록은 DT_Achievements (Row 구조체 FLCOAchievementRow)
 // - Unlock: 단발 / AddProgress: 횟수 / AddUnique: 서로 다른 대상 수집 (같은 대상은 한 번만)
-// - HandleActorInteracted: 액터 태그(ActorTag)가 맞는 도전과제를 자동 진행
+// - HandleActorInteracted: 액터 태그(ActorTag) / 클래스(ActorClass)가 맞는 도전과제를 자동 진행 (상호작용, UV 발견)
+// - 스토리(막 클리어) / 수첩(단서 · 추리) 신호와, 맵이 열릴 때 퍼즐 · UV 흔적 신호를 자동으로 받음
 // - 진행도는 별도 슬롯(LCO_Achievements)에 저장, 새 게임을 시작해도 유지
 // - 콘솔: LCO.Ach.List (목록 · 진행도), LCO.Ach.CheckTags (열린 맵의 태그 개수), LCO.Ach.Reset (개발용 초기화)
 UCLASS(Config = Game)
@@ -37,7 +44,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Achievement")
 	void AddUnique(FName AchievementID, FName Key);
 
-	// 이 액터의 태그와 맞는 도전과제를 모두 진행 (Count는 +1, Unique는 액터 키로 수집, Once는 달성)
+	// 이 액터의 태그 / 클래스와 맞는 도전과제를 모두 진행 (Count는 +1, Unique는 액터 키로 수집, Once는 달성)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Achievement")
 	void HandleActorInteracted(const AActor* Actor);
 
@@ -50,6 +57,9 @@ public:
 
 	// 맵 + 액터 이름 (레벨 인스턴스면 인스턴스 경로 포함). 맵이 달라도 겹치지 않음
 	static FName MakeActorKey(const AActor* Actor);
+
+	// 수집형 키: NPC면 NPC ID (맵이 달라도 같은 NPC는 한 명), 그 외는 MakeActorKey
+	static FName MakeUniqueKey(const AActor* Actor);
 
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Achievement")
 	FOnLCOAchievementUnlocked OnAchievementUnlocked;
@@ -64,6 +74,31 @@ protected:
 	FSoftObjectPath AchievementTablePath;
 
 private:
+	UFUNCTION()
+	void HandleReportResolved(ELCOStoryFlag PresentedKeyword, ELCOReportResult Result);
+
+	UFUNCTION()
+	void HandleChapterAdvanced(FName CompletedChapterID, FName NewChapterID);
+
+	UFUNCTION()
+	void HandleNotebookEntryAdded(const FLCONotebookEntry& Entry);
+
+	UFUNCTION()
+	void HandlePuzzleSolved(ALCOPuzzleBase* Puzzle);
+
+	UFUNCTION()
+	void HandlePuzzleFailed(ALCOPuzzleBase* Puzzle);
+
+	UFUNCTION()
+	void HandleRevealDiscovered(ULCORevealDiscoveryComponent* Discovery);
+
+	// 맵이 열리거나 레벨(인스턴스)이 붙을 때 퍼즐 · UV 흔적에 연결
+	void HandleWorldActorsInitialized(const FActorsInitializedParams& Params);
+	void HandleLevelAdded(ULevel* Level, UWorld* World);
+	void BindLevelActors(ULevel* Level);
+
+	static FName GetPuzzleKey(const ALCOPuzzleBase* Puzzle);
+
 	const FLCOAchievementRow* FindRow(FName AchievementID) const;
 	void CheckComplete(FName AchievementID, const FLCOAchievementRow& Row, int32 Current);
 	void SendToPlatform(FName AchievementID, const FLCOAchievementRow& Row) const;
@@ -80,4 +115,10 @@ private:
 
 	bool bDirty = false;
 	FTimerHandle SaveTimer;
+
+	// 이번 실행에서 한 번이라도 실패한 퍼즐 (실패 없이 해결 판정용)
+	TSet<FName> FailedPuzzles;
+
+	FDelegateHandle WorldInitHandle;
+	FDelegateHandle LevelAddedHandle;
 };

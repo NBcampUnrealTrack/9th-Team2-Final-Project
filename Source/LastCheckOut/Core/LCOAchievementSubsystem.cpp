@@ -1,6 +1,12 @@
 #include "Core/LCOAchievementSubsystem.h"
 #include "LastCheckOut.h"
 #include "Core/LCOAchievementSaveGame.h"
+#include "Story/LCOStorySubsystem.h"
+#include "Story/LCOStoryIDs.h"
+#include "Notebook/LCONotebookSubsystem.h"
+#include "Puzzle/LCOPuzzleBase.h"
+#include "Interaction/Reveal/LCORevealDiscoveryComponent.h"
+#include "NPC/LCONPCBase.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -19,6 +25,15 @@ namespace LCOAchievementPrivate
 	constexpr int32 UserIndex = 0;
 	constexpr float SaveDelay = 2.f;
 	const FString TagPrefix = TEXT("Ach.");
+
+	// 코드에서 직접 달성시키는 도전과제 ID
+	const FName ActClear[] = { TEXT("ACH_ACT1_CLEAR"), TEXT("ACH_ACT2_CLEAR"), TEXT("ACH_ACT3_CLEAR"), TEXT("ACH_ACT4_CLEAR") };
+	const FName NotebookAll(TEXT("ACH_NOTEBOOK_ALL"));
+	const FName DeductionFirst(TEXT("ACH_DEDUCTION_FIRST"));
+	const FName DeductionAll(TEXT("ACH_DEDUCTION_ALL"));
+	const FName PuzzleFirst(TEXT("ACH_PUZZLE_FIRST"));
+	const FName PuzzleAll(TEXT("ACH_PUZZLE_ALL"));
+	const FName PuzzleNoFail(TEXT("ACH_PUZZLE_NOFAIL"));
 
 	ULCOAchievementSubsystem* GetFromWorld(UWorld* World)
 	{
@@ -74,6 +89,19 @@ void ULCOAchievementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	LoadData();
 
+	if (ULCOStorySubsystem* Story = Collection.InitializeDependency<ULCOStorySubsystem>())
+	{
+		Story->OnReportResolved.AddUniqueDynamic(this, &ThisClass::HandleReportResolved);
+		Story->OnChapterAdvanced.AddUniqueDynamic(this, &ThisClass::HandleChapterAdvanced);
+	}
+	if (ULCONotebookSubsystem* Notebook = Collection.InitializeDependency<ULCONotebookSubsystem>())
+	{
+		Notebook->OnNotebookEntryAdded.AddUniqueDynamic(this, &ThisClass::HandleNotebookEntryAdded);
+	}
+
+	WorldInitHandle = FWorldDelegates::OnWorldInitializedActors.AddUObject(this, &ThisClass::HandleWorldActorsInitialized);
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleLevelAdded);
+
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOAchievement] Initialize (Table = %s, Rows = %d, Unlocked = %d)"),
 		*GetNameSafe(AchievementTable), AchievementTable ? AchievementTable->GetRowMap().Num() : 0, Data ? Data->UnlockedIDs.Num() : 0);
@@ -86,6 +114,9 @@ void ULCOAchievementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULCOAchievementSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldInitializedActors.Remove(WorldInitHandle);
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+
 	if (const UGameInstance* GameInstance = GetGameInstance())
 	{
 		GameInstance->GetTimerManager().ClearTimer(SaveTimer);
@@ -217,7 +248,7 @@ void ULCOAchievementSubsystem::HandleActorInteracted(const AActor* Actor)
 			AddProgress(Pair.Key, 1);
 			break;
 		case ELCOAchievementType::Unique:
-			AddUnique(Pair.Key, MakeActorKey(Actor));
+			AddUnique(Pair.Key, MakeUniqueKey(Actor));
 			break;
 		}
 	}
@@ -278,6 +309,160 @@ FName ULCOAchievementSubsystem::MakeActorKey(const AActor* Actor)
 
 	const FString LevelPackageName = Level ? UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName()) : FString();
 	return FName(*(LevelPackageName + TEXT(".") + Actor->GetFName().ToString()));
+}
+
+FName ULCOAchievementSubsystem::MakeUniqueKey(const AActor* Actor)
+{
+	if (const ALCONPCBase* NPC = Cast<ALCONPCBase>(Actor))
+	{
+		if (!NPC->GetNPCId().IsNone())
+		{
+			return NPC->GetNPCId();
+		}
+	}
+	return MakeActorKey(Actor);
+}
+
+void ULCOAchievementSubsystem::HandleReportResolved(ELCOStoryFlag PresentedKeyword, ELCOReportResult Result)
+{
+	if (Result == ELCOReportResult::Chapter1Clear)
+	{
+		Unlock(LCOAchievementPrivate::ActClear[0]);
+	}
+}
+
+void ULCOAchievementSubsystem::HandleChapterAdvanced(FName CompletedChapterID, FName NewChapterID)
+{
+	// Chapter2 → ACT2, Chapter3 → ACT3, Chapter4 → ACT4
+	for (int32 Index = 1; Index < UE_ARRAY_COUNT(LCOAchievementPrivate::ActClear); ++Index)
+	{
+		if (CompletedChapterID == FName(*FString::Printf(TEXT("Chapter%d"), Index + 1)))
+		{
+			Unlock(LCOAchievementPrivate::ActClear[Index]);
+			return;
+		}
+	}
+}
+
+void ULCOAchievementSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
+{
+	using namespace LCOAchievementPrivate;
+
+	if (Entry.Category == ELCONotebookCategory::Clue)
+	{
+		AddUnique(NotebookAll, Entry.EntryID);
+	}
+	else if (Entry.Category == ELCONotebookCategory::Deduction)
+	{
+		Unlock(DeductionFirst);
+		AddUnique(DeductionAll, Entry.EntryID);
+	}
+}
+
+FName ULCOAchievementSubsystem::GetPuzzleKey(const ALCOPuzzleBase* Puzzle)
+{
+	if (!IsValid(Puzzle))
+	{
+		return NAME_None;
+	}
+	return Puzzle->GetPuzzleID().IsNone() ? MakeActorKey(Puzzle) : Puzzle->GetPuzzleID();
+}
+
+void ULCOAchievementSubsystem::HandlePuzzleSolved(ALCOPuzzleBase* Puzzle)
+{
+	using namespace LCOAchievementPrivate;
+
+	const FName Key = GetPuzzleKey(Puzzle);
+	if (Key.IsNone())
+	{
+		return;
+	}
+
+	Unlock(PuzzleFirst);
+	AddUnique(PuzzleAll, Key);
+	if (!FailedPuzzles.Contains(Key))
+	{
+		Unlock(PuzzleNoFail);
+	}
+}
+
+void ULCOAchievementSubsystem::HandlePuzzleFailed(ALCOPuzzleBase* Puzzle)
+{
+	const FName Key = GetPuzzleKey(Puzzle);
+	if (!Key.IsNone())
+	{
+		FailedPuzzles.Add(Key);
+	}
+}
+
+void ULCOAchievementSubsystem::HandleRevealDiscovered(ULCORevealDiscoveryComponent* Discovery)
+{
+	if (Discovery)
+	{
+		HandleActorInteracted(Discovery->GetOwner());
+	}
+}
+
+void ULCOAchievementSubsystem::HandleWorldActorsInitialized(const FActorsInitializedParams& Params)
+{
+	UWorld* World = Params.World;
+	if (!World || !World->IsGameWorld() || World->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	for (ULevel* Level : World->GetLevels())
+	{
+		BindLevelActors(Level);
+	}
+}
+
+void ULCOAchievementSubsystem::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+	if (World && World->IsGameWorld() && World->GetGameInstance() == GetGameInstance())
+	{
+		BindLevelActors(Level);
+	}
+}
+
+void ULCOAchievementSubsystem::BindLevelActors(ULevel* Level)
+{
+	if (!Level)
+	{
+		return;
+	}
+
+	int32 Puzzles = 0;
+	int32 Reveals = 0;
+	for (AActor* Actor : Level->Actors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		if (ALCOPuzzleBase* Puzzle = Cast<ALCOPuzzleBase>(Actor))
+		{
+			Puzzle->OnSolved.AddUniqueDynamic(this, &ThisClass::HandlePuzzleSolved);
+			Puzzle->OnFailed.AddUniqueDynamic(this, &ThisClass::HandlePuzzleFailed);
+			++Puzzles;
+		}
+
+		TArray<ULCORevealDiscoveryComponent*> Discoveries;
+		Actor->GetComponents<ULCORevealDiscoveryComponent>(Discoveries);
+		for (ULCORevealDiscoveryComponent* Discovery : Discoveries)
+		{
+			Discovery->OnDiscovered.AddUniqueDynamic(this, &ThisClass::HandleRevealDiscovered);
+			++Reveals;
+		}
+	}
+
+	if (Puzzles > 0 || Reveals > 0)
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOAchievement] Bound %s (Puzzles = %d, Reveals = %d)"),
+			*UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName()), Puzzles, Reveals);
+	}
 }
 
 void ULCOAchievementSubsystem::SendToPlatform(FName AchievementID, const FLCOAchievementRow& Row) const

@@ -8,6 +8,8 @@ class UCameraComponent;
 class APlayerController;
 class ULCOInteractComponent;
 class USoundBase;
+class USoundAttenuation;
+class UAudioComponent;
 
 // 괘종시계 퍼즐
 // - 시계(LCOInteract)에 상호작용 → 시계 앞 카메라(ViewCamera)로 화면 고정, 이동 / 시점 입력 차단, 마우스 커서 표시
@@ -195,7 +197,41 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.05", Units = "s"))
 	float SolvedSoundInterval = 1.5f;
 
+	// 초침 소리: 게임 내내 시계 위치에서 반복 재생 (사운드 자체의 Looping 설정과 상관없이 끝나면 다시 재생). 비워두면 재생 안 함
+	// 기본: SFX_Clock
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundBase> TickingSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.0"))
+	float TickingVolume = 0.6f;
+
+	// 초침 소리 거리 감쇠 (가까이 가야 들리도록). 기본: ATT_SFX_Default
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundAttenuation> TickingAttenuation;
+
+	// 초침 소리 재생용
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<UAudioComponent> TickingAudio;
+
+	// 바늘 돌리는 소리: 시침 / 분침을 한 칸 돌릴 때마다 재생. 연속으로 누르면 처음부터 다시 재생 (겹치지 않음). 비워두면 재생 안 함
+	// 기본: SFX_Clock_HandTurn. 거리 감쇠는 TickingAttenuation 공용
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundBase> HandTurnSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.0"))
+	float HandTurnVolume = 1.f;
+
+	// 바늘 돌리는 소리 재생용
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<UAudioComponent> HandTurnAudio;
+
 private:
+	void PlayHandTurnSound();
+
+	// 초침 소리가 끝나면 다시 재생 (반복)
+	UFUNCTION()
+	void HandleTickingFinished();
+
 	void EnterClockView(AActor* Interactor);
 
 	void HandleLeftClick();

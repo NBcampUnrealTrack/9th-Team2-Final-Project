@@ -25,19 +25,27 @@ void ALCOCompartmentFurniture::BeginPlay()
 			return Component->GetFName() == Contents.Compartment;
 		});
 
-		ALCOContainer* Container = Found ? Cast<ALCOContainer>((*Found)->GetChildActor()) : nullptr;
-		if (!Container)
+		// 칸은 창고(ALCOContainer)이거나, 창고 UI 없이 여닫기만 하는 문(ALCOSwingDoor 등, 안의 필드 아이템을 직접 주움)
+		ALCOOpenableBase* Openable = Found ? Cast<ALCOOpenableBase>((*Found)->GetChildActor()) : nullptr;
+		if (!Openable)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[LCOCompartmentFurniture] %s: compartment %s not found (or not a container)"), *GetName(), *Contents.Compartment.ToString());
+			UE_LOG(LogTemp, Warning, TEXT("[LCOCompartmentFurniture] %s: compartment %s not found (or not openable)"), *GetName(), *Contents.Compartment.ToString());
 			continue;
 		}
 
-		Container->SetContainedItems(Contents.Items);
+		if (ALCOContainer* Container = Cast<ALCOContainer>(Openable))
+		{
+			Container->SetContainedItems(Contents.Items);
+		}
+		else if (!Contents.Items.IsEmpty())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCOCompartmentFurniture] %s: compartment %s is not a container, Items ignored (place field items inside instead)"), *GetName(), *Contents.Compartment.ToString());
+		}
 
 		if (Contents.bLocked)
 		{
-			Container->SetRequiredItem(Contents.RequiredItemID, Contents.bConsumeKeyItem);
-			Container->SetInitialState(Container->IsOpen(), true);
+			Openable->SetRequiredItem(Contents.RequiredItemID, Contents.bConsumeKeyItem);
+			Openable->SetInitialState(Openable->IsOpen(), true);
 		}
 	}
 }

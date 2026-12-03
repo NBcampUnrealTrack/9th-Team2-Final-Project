@@ -52,9 +52,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|SwingDoor")
 	float OpenYaw = -100.f;
 
-	// 문이 끝까지 열리는 / 닫히는 시간(초)
+	// 문이 끝까지 열리는 / 닫히는 시간(초). 시작과 끝이 완만한 곡선(EaseInOut)으로 움직임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|SwingDoor", meta = (ClampMin = "0.01", Units = "s"))
-	float SwingDuration = 0.4f;
+	float SwingDuration = 0.6f;
 
 	// 열 때 소리. 기본: SFX_Metal_Door_Open
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|SwingDoor|Sound")

@@ -17,7 +17,7 @@ struct FLCOCompartmentContents
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetCompartmentOptions"))
 	FName Compartment;
 
-	// 이 칸에 넣을 아이템. 비워두면 빈 칸
+	// 이 칸에 넣을 아이템. 비워두면 빈 칸 (창고 UI가 있는 칸만. 문만 있는 칸(ALCOSwingDoor)은 안에 필드 아이템을 직접 배치)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<FLCOContainerItem> Items;
 

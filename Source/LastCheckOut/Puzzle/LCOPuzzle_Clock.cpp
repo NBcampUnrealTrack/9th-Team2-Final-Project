@@ -2,6 +2,8 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "Player/LCOPlayerController.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundAttenuation.h"
 #include "Components/InputComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -57,6 +59,32 @@ ALCOPuzzle_Clock::ALCOPuzzle_Clock()
 	{
 		SolvedSound = DefaultSolvedSound.Object;
 	}
+
+	TickingAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("TickingAudio"));
+	TickingAudio->SetupAttachment(RootComponent);
+	TickingAudio->bAutoActivate = false;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultTickingSound(TEXT("/Game/Audio/SFX/Clock/SFX_Clock.SFX_Clock"));
+	if (DefaultTickingSound.Succeeded())
+	{
+		TickingSound = DefaultTickingSound.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundAttenuation> DefaultTickingAttenuation(TEXT("/Game/Audio/SFX/ATT_SFX_Default.ATT_SFX_Default"));
+	if (DefaultTickingAttenuation.Succeeded())
+	{
+		TickingAttenuation = DefaultTickingAttenuation.Object;
+	}
+
+	HandTurnAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("HandTurnAudio"));
+	HandTurnAudio->SetupAttachment(RootComponent);
+	HandTurnAudio->bAutoActivate = false;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultHandTurnSound(TEXT("/Game/Audio/SFX/Clock/SFX_Clock_HandTurn.SFX_Clock_HandTurn"));
+	if (DefaultHandTurnSound.Succeeded())
+	{
+		HandTurnSound = DefaultHandTurnSound.Object;
+	}
 }
 
 void ALCOPuzzle_Clock::BeginPlay()
@@ -77,6 +105,24 @@ void ALCOPuzzle_Clock::BeginPlay()
 		UE_LOG(LogTemp, Warning, TEXT("[LCOPuzzle_Clock] %s: AnswerMinute %d / StartMinute %d should be multiples of MinuteStep %d"),
 			*GetName(), AnswerMinute, StartMinute, MinuteStep);
 	}
+
+	if (TickingSound && TickingAudio)
+	{
+		TickingAudio->SetSound(TickingSound);
+		TickingAudio->SetVolumeMultiplier(TickingVolume);
+		TickingAudio->AttenuationSettings = TickingAttenuation;
+		TickingAudio->OnAudioFinished.AddUniqueDynamic(this, &ALCOPuzzle_Clock::HandleTickingFinished);
+		TickingAudio->Play();
+	}
+}
+
+void ALCOPuzzle_Clock::HandleTickingFinished()
+{
+	// 레벨 종료 / 액터 제거 중에는 다시 재생하지 않음
+	if (TickingAudio && IsValid(this) && !IsActorBeingDestroyed() && HasActorBegunPlay() && GetWorld() && !GetWorld()->bIsTearingDown)
+	{
+		TickingAudio->Play();
+	}
 }
 
 void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -87,6 +133,12 @@ void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
+
+	if (TickingAudio)
+	{
+		TickingAudio->OnAudioFinished.RemoveDynamic(this, &ALCOPuzzle_Clock::HandleTickingFinished);
+		TickingAudio->Stop();
+	}
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -399,11 +451,26 @@ ULCOInteractComponent* ALCOPuzzle_Clock::GetComponentUnderCursor() const
 	return nullptr;
 }
 
+void ALCOPuzzle_Clock::PlayHandTurnSound()
+{
+	if (!HandTurnSound || !HandTurnAudio)
+	{
+		return;
+	}
+
+	// 같은 컴포넌트로 재생 → 연속 클릭 시 이전 소리를 끊고 처음부터 다시
+	HandTurnAudio->SetSound(HandTurnSound);
+	HandTurnAudio->SetVolumeMultiplier(HandTurnVolume);
+	HandTurnAudio->AttenuationSettings = TickingAttenuation;
+	HandTurnAudio->Play();
+}
+
 void ALCOPuzzle_Clock::TurnHourHand(int32 Direction)
 {
 	CurrentHour = (CurrentHour + Direction + 12) % 12;
 	TargetHourAngle += Direction * DegreesPerHour;
 
+	PlayHandTurnSound();
 	OnHandTurned(true);
 
 	if (HandRotateSpeed <= 0.f)
@@ -421,6 +488,7 @@ void ALCOPuzzle_Clock::TurnMinuteHand(int32 Direction)
 	CurrentMinute = (CurrentMinute + Direction * MinuteStep + 60) % 60;
 	TargetMinuteAngle += Direction * MinuteStep * DegreesPerMinute;
 
+	PlayHandTurnSound();
 	OnHandTurned(false);
 
 	if (HandRotateSpeed <= 0.f)

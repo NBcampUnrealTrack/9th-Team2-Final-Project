@@ -24,7 +24,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Misc/FileHelper.h"
-#include "Misc/LexFromString.h"
+#include "Misc/DefaultValueHelper.h"
 #include "Misc/Paths.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "NPC/LCONPCBase.h"
@@ -1331,11 +1331,10 @@ void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 			bExplicitQuantity = true;
 			ItemName = ParsedItemName.TrimStartAndEnd();
 			QuantityText.TrimStartAndEndInline();
-			if (!QuantityText.IsNumeric() || QuantityText.Contains(TEXT("."))
-				|| !LexTryParseString(Quantity, *QuantityText) || Quantity <= 0)
+			if (!FDefaultValueHelper::ParseInt(QuantityText, Quantity) || Quantity < 1)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has an invalid item quantity"), *EventName);
-				return;
+				UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has an invalid item quantity; using 1"), *EventName);
+				Quantity = 1;
 			}
 		}
 	}

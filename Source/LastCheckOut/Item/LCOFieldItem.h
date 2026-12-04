@@ -2,12 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Game/LCOScareTypes.h"
 #include "Interaction/LCOInteractionReceiver.h"
 #include "Save/LCOSaveableActor.h"
 #include "LCOFieldItem.generated.h"
 
 class ULCOInteractComponent;
 class UDataTable;
+class ULCOStorySubsystem;
+class ULCONotebookSubsystem;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnFieldItemPickedUpSignature, ALCOFieldItem*, FieldItem, AActor*, Interactor, FName, ItemID, int32, Quantity);
 
@@ -53,6 +56,9 @@ public:
 	FOnFieldItemPickedUpSignature OnPickedUpDelegate;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	// 인벤토리에 추가하고 획득 상태로 전환. 실패하면 필드에 그대로 남는다
 	bool TryPickUp(AActor* Interactor);
 
@@ -75,6 +81,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FieldItem", meta = (ClampMin = "1"))
 	int32 Quantity = 1;
 
+	// 비워두면 기존처럼 항상 주울 수 있다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FieldItem")
+	FLCOScareCondition PickupCondition;
+
 	// 상호작용 안내 문구. {ItemName}이 아이템 이름으로 바뀐다. 비우면 InteractComponent의 기본 문구 사용
 	// 기본값("{ItemName} 줍기") 그대로면 UI.csv의 INTERACT_PICKUP_FORMAT({0} = 아이템 이름)을 언어별로 사용하고, 키가 없을 때만 이 문구 사용
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FieldItem")
@@ -87,4 +97,26 @@ protected:
 	// 획득 여부 (세이브로 복원)
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "FieldItem")
 	bool bPickedUp = false;
+
+private:
+	bool HasPickupCondition() const;
+
+	UFUNCTION()
+	void RefreshPickupCondition();
+
+	UFUNCTION()
+	void HandlePickupStateFlagChanged(FName FlagName, bool bIsSet);
+
+	UFUNCTION()
+	void HandlePickupStoryFlagUnlocked(ELCOStoryFlag Flag);
+
+	UFUNCTION()
+	void HandlePickupChapterAdvanced(FName CompletedChapterID, FName NewChapterID);
+
+	TWeakObjectPtr<ULCOStorySubsystem> PickupStorySubsystem;
+	TWeakObjectPtr<ULCONotebookSubsystem> PickupNotebookSubsystem;
+	FTimerHandle PickupConditionTimer;
+	bool bPollPickupCondition = false;
+	bool bPickupTraceSuppressed = false;
+	ECollisionResponse OriginalPickupVisibilityResponse = ECR_Block;
 };

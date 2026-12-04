@@ -728,7 +728,7 @@ protected:
 
 	// 카메라를 들 때 검은 화면에서 밝아지는 시간 (0이면 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float ViewfinderFadeTime = 0.45f;
+	float ViewfinderFadeTime = 0.9f;
 
 	// 뷰파인더에 들어가기 직전 화면이 어두워지는 시간 (다가가는 연출 끝부분과 겹침, 0이면 예전처럼 바로 검은 화면)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
@@ -744,7 +744,7 @@ protected:
 	
 	// 카메라를 눈앞으로 드는 동작을 보여주는 시간 (이후 뷰파인더로 들어감, 0이면 바로 들어감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float CameraRaiseTime = 0.35f;
+	float CameraRaiseTime = 0.15f;
 
 	// 카메라를 다 든 뒤, 시점이 손에 든 카메라 쪽으로 다가가면서 뷰파인더로 들어가는 연출 사용
 	// (끄면 드는 동작이 끝나자마자 짧은 암전과 함께 바로 뷰파인더 화면 + 카메라 UI)

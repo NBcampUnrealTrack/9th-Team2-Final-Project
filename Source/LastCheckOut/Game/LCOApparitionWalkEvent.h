@@ -12,6 +12,8 @@ class ULCOViewFocusComponent;
 class ULCODialogueSubsystem;
 class UAnimationAsset;
 class USkeletalMeshComponent;
+class USoundBase;
+class USoundAttenuation;
 
 // 걸어가다 사라지는 인물 연출 (보일러실 벨보이 등)
 // 1) 플레이어가 볼륨에 들어오면 이동 / 시점 잠금 + ApparitionActor 표시 후 걷기 시작
@@ -79,6 +81,36 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Walk")
 	FName WalkMeshComponentName = TEXT("Mesh");
 
+	// 걷는 동안 인물 위치에서 반복 재생할 발소리 (예: SCue_Footstep_Concrete). 비우면 없음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	TObjectPtr<USoundBase> FootstepSound;
+
+	// 발소리 간격 (걷기 애니메이션 발 디딤에 맞출 것)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound", meta = (ClampMin = "0.1", Units = "s"))
+	float FootstepInterval = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	float FootstepVolume = 1.f;
+
+	// 발소리 · 나타남 · 사라짐 소리 거리 감쇠 (비우면 사운드 에셋 설정)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	TObjectPtr<USoundAttenuation> SoundAttenuation;
+
+	// 나타날 때 소리 (비우면 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	TObjectPtr<USoundBase> AppearSound;
+
+	// 나타남 소리를 화면 전체(2D)로 재생 (스팅어용). 끄면 인물 위치에서 3D
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	bool bAppearSound2D = true;
+
+	// 사라질 때 소리 (비우면 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	TObjectPtr<USoundBase> VanishSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Sound")
+	bool bVanishSound2D = true;
+
 	// (선택) 걷기 시퀀스를 놓은 Level Sequence Actor. 넣으면 코드 걷기 대신 시퀀스 재생 (Auto Play 끄기)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|ApparitionWalk|Walk")
 	TObjectPtr<ALevelSequenceActor> WalkSequence;
@@ -131,6 +163,8 @@ private:
 	void Finish();
 
 	void SetApparitionVisible(bool bVisible) const;
+	void PlayFootstep();
+	void PlayEventSound(USoundBase* Sound, bool b2D) const;
 	ULCODialogueSubsystem* GetDialogue() const;
 
 	bool bHasTriggered = false;
@@ -143,4 +177,5 @@ private:
 
 	FTimerHandle StartTimer;
 	FTimerHandle MaxTimer;
+	FTimerHandle FootstepTimer;
 };

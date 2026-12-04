@@ -4,6 +4,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundClass.h"
 #include "Components/InputComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -76,6 +77,12 @@ ALCOPuzzle_Clock::ALCOPuzzle_Clock()
 		TickingAttenuation = DefaultTickingAttenuation.Object;
 	}
 
+	static ConstructorHelpers::FObjectFinder<USoundClass> DefaultTickingSoundClass(TEXT("/Game/Audio/SFX/SC_SFX.SC_SFX"));
+	if (DefaultTickingSoundClass.Succeeded())
+	{
+		TickingSoundClass = DefaultTickingSoundClass.Object;
+	}
+
 	HandTurnAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("HandTurnAudio"));
 	HandTurnAudio->SetupAttachment(RootComponent);
 	HandTurnAudio->bAutoActivate = false;
@@ -106,14 +113,39 @@ void ALCOPuzzle_Clock::BeginPlay()
 			*GetName(), AnswerMinute, StartMinute, MinuteStep);
 	}
 
-	if (TickingSound && TickingAudio)
+	// 초침 소리는 퍼즐을 푼 뒤부터 (해결 상태 복원 시에는 HandleRestoredAsSolved에서 이미 시작)
+}
+
+void ALCOPuzzle_Clock::StartTickingSound()
+{
+	if (!TickingSound || !TickingAudio || TickingAudio->IsPlaying())
 	{
-		TickingAudio->SetSound(TickingSound);
-		TickingAudio->SetVolumeMultiplier(TickingVolume);
-		TickingAudio->AttenuationSettings = TickingAttenuation;
-		TickingAudio->OnAudioFinished.AddUniqueDynamic(this, &ALCOPuzzle_Clock::HandleTickingFinished);
-		TickingAudio->Play();
+		return;
 	}
+
+	TickingAudio->SetSound(TickingSound);
+	TickingAudio->SetVolumeMultiplier(TickingVolume);
+
+	if (TickingSoundClass)
+	{
+		TickingAudio->SoundClassOverride = TickingSoundClass;
+	}
+
+	// 감쇠 에셋을 바탕으로 범위만 이 시계에 맞게 덮어씀 (다른 소리가 쓰는 ATT_SFX_Default는 건드리지 않음)
+	if (TickingAttenuation)
+	{
+		TickingAudio->bOverrideAttenuation = true;
+		TickingAudio->AttenuationOverrides = TickingAttenuation->Attenuation;
+		TickingAudio->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+		TickingAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(TickingInnerRadius, 0.f, 0.f);
+		if (TickingFalloffDistance > 0.f)
+		{
+			TickingAudio->AttenuationOverrides.FalloffDistance = TickingFalloffDistance;
+		}
+	}
+
+	TickingAudio->OnAudioFinished.AddUniqueDynamic(this, &ALCOPuzzle_Clock::HandleTickingFinished);
+	TickingAudio->Play();
 }
 
 void ALCOPuzzle_Clock::HandleTickingFinished()
@@ -133,6 +165,7 @@ void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
+	GetWorldTimerManager().ClearTimer(TickingStartTimerHandle);
 
 	if (TickingAudio)
 	{
@@ -216,6 +249,7 @@ void ALCOPuzzle_Clock::HandleRestoredAsSolved()
 
 	// 이어하기: 시계가 다시 움직이는 상태로
 	StartPendulumSwing();
+	StartTickingSound();
 }
 
 void ALCOPuzzle_Clock::EnterClockView(AActor* Interactor)
@@ -526,6 +560,21 @@ void ALCOPuzzle_Clock::Confirm()
 		UE_LOG(LogTemp, Log, TEXT("[LCOPuzzle_Clock] %s Correct time"), *GetName());
 		StartPendulumSwing();
 		StartSolvedChime();
+
+		// 초침 소리는 종소리가 모두 끝난 뒤부터 (마지막 종이 울리는 시각 + 종소리 길이)
+		if (SolvedSound)
+		{
+			const int32 ChimeCount = FMath::Max(SolvedSoundCount, 1);
+			const float ChimeLength = SolvedSound->GetDuration();
+			const float LastChimeLength = (ChimeLength > 0.f && ChimeLength < INDEFINITELY_LOOPING_DURATION) ? ChimeLength : 0.f;
+			const float TickingDelay = (ChimeCount - 1) * FMath::Max(SolvedSoundInterval, 0.05f) + LastChimeLength;
+			GetWorldTimerManager().SetTimer(TickingStartTimerHandle, this, &ALCOPuzzle_Clock::StartTickingSound, FMath::Max(TickingDelay, KINDA_SMALL_NUMBER), false);
+		}
+		else
+		{
+			StartTickingSound();
+		}
+
 		SolvePuzzle();
 
 		// 해결 연출을 잠깐 보여준 뒤 시계 보기 종료

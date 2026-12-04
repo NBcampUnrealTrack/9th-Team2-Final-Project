@@ -52,7 +52,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|SwingDoor")
 	float OpenYaw = -100.f;
 
-	// 문이 끝까지 열리는 / 닫히는 시간(초). 시작과 끝이 완만한 곡선(EaseInOut)으로 움직임
+	// 문이 끝까지 열리는 / 닫히는 시간(초). 끝으로 갈수록 느려지는 곡선(EaseOut)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|SwingDoor", meta = (ClampMin = "0.01", Units = "s"))
 	float SwingDuration = 0.6f;
 

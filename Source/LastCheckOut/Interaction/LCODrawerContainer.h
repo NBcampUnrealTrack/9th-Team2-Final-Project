@@ -5,6 +5,7 @@
 #include "LCODrawerContainer.generated.h"
 
 class ALCODrawerContainer;
+class UStaticMesh;
 
 // 플레이어가 서랍을 열었을 때 (퍼즐 / 코드에서 OpenDrawer()를 직접 부르거나 세이브 복원 때는 호출되지 않음)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDrawerOpenedSignature, ALCODrawerContainer*, Drawer, AActor*, Interactor);
@@ -122,6 +123,9 @@ protected:
 	// 끄면 서랍 메시 충돌을 그대로 사용
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Collision")
 	bool bUseHollowCollision = true;
+
+	UPROPERTY(EditDefaultsOnly, Category="Drawer|Collision")
+	TObjectPtr<UStaticMesh> HollowHitboxMesh;
 
 	// 옆 / 앞 / 뒤 벽 두께 (서랍 메시 로컬 기준)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Container|Drawer|Collision", meta = (EditCondition = "bUseHollowCollision", ClampMin = "0.1", Units = "cm"))

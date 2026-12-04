@@ -577,13 +577,26 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 
 void ULCOQuickSlotComponent::HandleWheelStarted()
 {
+	if (bSuppressWheelUntilRelease)
+	{
+		return;
+	}
+
+	if (bCameraEquipped && !bWheelOpen)
+	{
+		bSuppressWheelUntilRelease = true;
+		SetCameraEquipped(false);
+		RefreshWidgets();
+		return;
+	}
+
 	OpenWheel();
 }
 
 void ULCOQuickSlotComponent::HandleWheelTriggered()
 {
 	APlayerController* PC = CachedPC.Get();
-	if (!bWheelOpen || !PC)
+	if (bSuppressWheelUntilRelease || !bWheelOpen || !PC)
 	{
 		return;
 	}
@@ -642,11 +655,23 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 
 void ULCOQuickSlotComponent::HandleWheelCompleted()
 {
+	if (bSuppressWheelUntilRelease)
+	{
+		bSuppressWheelUntilRelease = false;
+		return;
+	}
+
 	CloseWheel(true);
 }
 
 void ULCOQuickSlotComponent::HandleWheelCanceled()
 {
+	if (bSuppressWheelUntilRelease)
+	{
+		bSuppressWheelUntilRelease = false;
+		return;
+	}
+
 	CloseWheel(false);
 }
 

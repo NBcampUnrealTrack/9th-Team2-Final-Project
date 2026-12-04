@@ -13,6 +13,7 @@ class UBoxComponent;
 // - 맵에 배치 후 디테일 패널에서 TargetLevel(목적지 맵), TargetPlayerStartTag(도착 위치) 지정
 // - bTriggerEnabled를 끄면 닿아도 이동하지 않음 (스토리 진행 전 잠금 등)
 // - bBlockTravel을 켜면 BlockCondition을 만족하는 동안 이동 대신 독백 (예: 1막 동안 별관 입구)
+//   BlockedDialogueID를 넣으면 독백 대신 대화창 대사 (DialogueFlow_<ID>.csv)
 UCLASS()
 class LASTCHECKOUT_API ALCOLevelTransitionTrigger : public AActor, public ILCOSaveableActor
 {
@@ -95,9 +96,17 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
 	FLCOScareCondition BlockCondition;
 
-	// 막혔을 때 독백 (UI.csv 키)
+	// 막혔을 때 독백 (UI.csv 키). BlockedDialogueID가 있으면 사용 안 함
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
 	FName BlockedMonologueKey = TEXT("TRAVEL_BLOCKED_NOTHING_TO_DO");
+
+	// 막혔을 때 대화창 대사 (예: Travel). 비우면 독백
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
+	FName BlockedDialogueID;
+
+	// 대화 시작 노드 (예: ANNEX_BLOCKED_01)
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Travel|Block", meta = (EditCondition = "bBlockTravel"))
+	FName BlockedDialogueNode;
 
 	// 플레이어 감지 볼륨
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LCO|Travel")

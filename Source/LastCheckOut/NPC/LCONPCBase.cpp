@@ -16,6 +16,56 @@
 #include "Interaction/LCODoor.h"
 #include "TimerManager.h"
 
+void ALCONPCBase::SetPosture(ENPCPosture NewPosture)
+{
+	UE_LOG(LogTemp, Log, TEXT("[NPCSeat] %s: SetPosture %d 위치 %s"), *GetName(), static_cast<int32>(NewPosture), *GetActorLocation().ToString());
+	Posture = NewPosture;
+	SetSeatLock(NewPosture == ENPCPosture::Sitting);
+}
+
+void ALCONPCBase::SetSeatLock(bool bLocked)
+{
+	UE_LOG(LogTemp, Log, TEXT("[NPCSeat] %s: SetSeatLock %d (현재 %d) 위치 %s 이동모드 %d"), *GetName(), bLocked ? 1 : 0, bSeatLocked ? 1 : 0, *GetActorLocation().ToString(),
+		GetCharacterMovement() ? static_cast<int32>(GetCharacterMovement()->MovementMode.GetValue()) : -1);
+	if (bSeatLocked == bLocked)
+	{
+		return;
+	}
+	bSeatLocked = bLocked;
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+
+	if (bLocked)
+	{
+		// 앉으면 몸이 의자 안으로 들어가므로, 환경과의 충돌을 끄고 이동을 잠가 캡슐이 밀려나지 않게 한다.
+		if (Capsule)
+		{
+			SavedWorldStaticResponse = Capsule->GetCollisionResponseToChannel(ECC_WorldStatic);
+			SavedWorldDynamicResponse = Capsule->GetCollisionResponseToChannel(ECC_WorldDynamic);
+			Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+			Capsule->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+		}
+		if (Movement)
+		{
+			Movement->StopMovementImmediately();
+			Movement->SetMovementMode(MOVE_None);
+		}
+	}
+	else
+	{
+		if (Capsule)
+		{
+			Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, SavedWorldStaticResponse);
+			Capsule->SetCollisionResponseToChannel(ECC_WorldDynamic, SavedWorldDynamicResponse);
+		}
+		if (Movement)
+		{
+			Movement->SetMovementMode(MOVE_Walking);
+		}
+	}
+}
+
 namespace
 {
 	// 캐릭터의 머리뼈 월드 위치를 구한다. 눈 높이로 약간 올린다. 실패하면 false.
@@ -81,6 +131,12 @@ ALCONPCBase::ALCONPCBase()
 void ALCONPCBase::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 의자에 겹쳐 놓은 NPC는 첫 틱에 밀려나기 전에 먼저 잠근다.
+	if (bSeatLockOnStart)
+	{
+		SetSeatLock(true);
+	}
 
 	SetWalkSpeed();
 
@@ -678,7 +734,8 @@ void ALCONPCBase::ActivateNPC()
 
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	// 앉아 있는 NPC(이동 잠금 중)는 이동 모드를 되돌리지 않는다.
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement(); Movement && !bSeatLocked)
 	{
 		Movement->SetMovementMode(MOVE_Walking);
 	}

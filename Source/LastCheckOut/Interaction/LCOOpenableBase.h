@@ -56,6 +56,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Openable")
 	bool IsLocked() const { return bIsLocked; }
 
+	// 연출로 살짝만 열린 상태 (LCOScareEventVolume의 Open Ratio 등)
+	// - 모습만 살짝 열려 있고 상태는 닫힘(bIsOpen = false) → 프롬프트 열기, 상호작용하면 Open()으로 끝까지 열기
+	// - BP의 On Opened는 Timeline Play(Play from Start 아님)여야 멈춘 위치에서 이어서 열림
+	// - 세이브에는 저장하지 않음 (불러오면 닫힌 문으로 복원)
+	UFUNCTION(BlueprintCallable, Category = "Openable")
+	void SetPartiallyOpen(bool bInPartiallyOpen);
+
+	UFUNCTION(BlueprintPure, Category = "Openable")
+	bool IsPartiallyOpen() const { return bPartiallyOpen; }
+
 	// ---------- 설정 (객실 BP처럼 이 액터를 Child Actor로 품은 부모 BP에서 객실마다 값을 넣을 때 사용) ----------
 	// 부모 BP의 BeginPlay에서 호출 (Get Child Actor → Cast). 맵 상태 복원(LoadActorState)은 모든 BeginPlay 이후라 기록이 있으면 그 값이 우선
 
@@ -160,4 +170,7 @@ private:
 
 	// 마지막으로 플레이어 상호작용을 처리한 시각 (월드 시간). 음수면 아직 없음
 	float LastInteractionTime = -1.f;
+
+	// 살짝만 열린 상태 (모습만 열려 있고 bIsOpen = false)
+	bool bPartiallyOpen = false;
 };

@@ -451,6 +451,12 @@ void ALCOScareEventVolume::TickOpeningDoors()
 		if (bReachedRatio)
 		{
 			Timeline->Stop();
+
+			// 살짝 열린 문은 다음 상호작용 때 끝까지 열리도록 표시
+			if (ALCOOpenableBase* Door = Cast<ALCOOpenableBase>(Timeline->GetOwner()))
+			{
+				Door->SetPartiallyOpen(true);
+			}
 		}
 
 		if (bReachedRatio || !Timeline->IsPlaying())

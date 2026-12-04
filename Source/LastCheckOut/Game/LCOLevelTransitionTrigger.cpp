@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 
 ALCOLevelTransitionTrigger::ALCOLevelTransitionTrigger()
 {
@@ -89,6 +91,22 @@ bool ALCOLevelTransitionTrigger::IsTravelBlocked() const
 
 void ALCOLevelTransitionTrigger::ShowBlockedMonologue() const
 {
+	// 대화창 대사가 지정되어 있으면 우선 (실패하면 독백)
+	if (!BlockedDialogueID.IsNone() && !BlockedDialogueNode.IsNone())
+	{
+		const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+		ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+		if (Dialogue && Dialogue->StartDialogue(BlockedDialogueID, BlockedDialogueNode, UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			return;
+		}
+
+		// Log Test
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOLevelTransitionTrigger] %s: Blocked dialogue %s / %s failed, show monologue"),
+			*GetName(), *BlockedDialogueID.ToString(), *BlockedDialogueNode.ToString());
+	}
+
 	ULCOMonologueSubsystem::ShowMonologueByKey(this, BlockedMonologueKey);
 }
 

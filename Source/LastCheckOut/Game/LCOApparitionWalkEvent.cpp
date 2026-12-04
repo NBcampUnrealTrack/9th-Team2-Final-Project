@@ -12,6 +12,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "LevelSequenceActor.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
 #include "LevelSequencePlayer.h"
 #include "TimerManager.h"
 
@@ -51,6 +53,7 @@ void ALCOApparitionWalkEvent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(StartTimer);
 	GetWorldTimerManager().ClearTimer(MaxTimer);
+	GetWorldTimerManager().ClearTimer(FootstepTimer);
 
 	if (IsValid(WalkSequence) && WalkSequence->GetSequencePlayer())
 	{
@@ -110,6 +113,14 @@ void ALCOApparitionWalkEvent::StartEvent()
 	}
 
 	GetWorldTimerManager().SetTimer(MaxTimer, this, &ThisClass::Vanish, IsValid(ApparitionActor) ? MaxDuration : 0.5f, false);
+
+	PlayEventSound(AppearSound, bAppearSound2D);
+
+	if (FootstepSound)
+	{
+		PlayFootstep();
+		GetWorldTimerManager().SetTimer(FootstepTimer, this, &ThisClass::PlayFootstep, FootstepInterval, true);
+	}
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOApparitionWalk] %s: Start (Mode = %s)"), *GetName(), Player ? TEXT("Sequence") : TEXT("Code"));
@@ -201,7 +212,9 @@ void ALCOApparitionWalkEvent::Vanish()
 	bWalking = false;
 	SetActorTickEnabled(false);
 	GetWorldTimerManager().ClearTimer(MaxTimer);
+	GetWorldTimerManager().ClearTimer(FootstepTimer);
 
+	PlayEventSound(VanishSound, bVanishSound2D);
 	SetApparitionVisible(false);
 
 	// Log Test
@@ -269,6 +282,36 @@ void ALCOApparitionWalkEvent::SetApparitionVisible(bool bVisible) const
 	{
 		ApparitionActor->SetActorHiddenInGame(!bVisible);
 		ApparitionActor->SetActorEnableCollision(bVisible);
+	}
+}
+
+void ALCOApparitionWalkEvent::PlayFootstep()
+{
+	if (!FootstepSound || !IsValid(ApparitionActor) || bVanished)
+	{
+		GetWorldTimerManager().ClearTimer(FootstepTimer);
+		return;
+	}
+
+	UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, ApparitionActor->GetActorLocation(),
+		FRotator::ZeroRotator, FootstepVolume, 1.f, 0.f, SoundAttenuation);
+}
+
+void ALCOApparitionWalkEvent::PlayEventSound(USoundBase* Sound, bool b2D) const
+{
+	if (!Sound)
+	{
+		return;
+	}
+
+	if (b2D || !IsValid(ApparitionActor))
+	{
+		UGameplayStatics::PlaySound2D(this, Sound);
+	}
+	else
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, ApparitionActor->GetActorLocation(),
+			FRotator::ZeroRotator, 1.f, 1.f, 0.f, SoundAttenuation);
 	}
 }
 

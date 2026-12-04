@@ -1,6 +1,6 @@
 # 수첩 지도 검증: DA_NotebookMap 본관 값 + FLCONotebookMapFloor::WorldToUV / ContainsLocation / 마커 각도(Yaw + MarkerYawOffset)를
 # 그대로 옮겨, Test_Hotel의 아는 지점과 계단·엘리베이터를 지도 텍스처 위에 찍고 그려진 기호와 어긋남을 잰다.
-import json, math
+import json, math, os
 from PIL import Image, ImageDraw, ImageFont
 
 R = 'C:/GitHub/9th-Team2-Final-Project/'
@@ -10,9 +10,9 @@ OUT = R + 'Saved/UIMock/'
 DA = {
     '2F': dict(min=(-9153, -10514, 350), max=(9146, 3705, 1300), swap=True, fu=False, fv=False, yawoff=90),
     '1F': dict(min=(-9153, -10514, -250), max=(9146, 3705, 350), swap=True, fu=False, fv=False, yawoff=90),
-    'B1': dict(min=(-9153, -10514, -800), max=(9146, 3705, -250), swap=True, fu=False, fv=False, yawoff=90),
+    # B1: 2026-12-04 본관 지하 지도 삭제 (T_Map_HotelNew_B1 / DA 항목 제거)
 }
-ORDER = ['2F', '1F', 'B1']   # DA 배열 순서 = 위젯 판정 순서
+ORDER = ['2F', '1F']   # DA 배열 순서 = 위젯 판정 순서
 
 
 def contains(f, p):
@@ -43,16 +43,20 @@ POINTS = [
     ('BP_Manager', (-581, -2205, 94), None),
     ('Trigger_ToOutdoor', (0, 1500, 150), None),
 ]
-FLOOR_Z = {'B1': -473, '1F': 102, '2F': 678}   # 승강장 바닥(-569 / 6.8 / 582) + 96
+FLOOR_Z = {'1F': 102, '2F': 678}   # 승강장 바닥(6.8 / 582) + 96
 
 font = ImageFont.truetype('C:/Windows/Fonts/malgun.ttf', 13)
 fontb = ImageFont.truetype('C:/Windows/Fonts/malgunbd.ttf', 15)
 rows = []          # 어긋남 표
 floor_rows = []    # 층 판정 표
 
-for fl in ('B1', '1F', '2F'):
+for fl in reversed(ORDER):
     f = DA[fl]
-    tex = Image.open(R + 'Content/UI/Maps/T_Map_HotelNew_%s.png' % fl).convert('RGBA')
+    tex_path = R + 'Content/UI/Maps/T_Map_HotelNew_%s.png' % fl
+    if not os.path.exists(tex_path):
+        print('skip %s: no texture png (%s)' % (fl, tex_path))
+        continue
+    tex = Image.open(tex_path).convert('RGBA')
     W, H = tex.size
     alpha = tex.split()[3]
     ppm_u = W / ((f['max'][0] - f['min'][0]) / 100.0)   # 지도 px / m (가로)

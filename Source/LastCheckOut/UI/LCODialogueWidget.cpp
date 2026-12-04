@@ -671,7 +671,7 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 		ActiveFlow = FLCODialogueFlow();
 		VisibleChoiceTargets.Empty();
 	}
-	else if (!LoadFlowForDialogueID(ActiveDialogueID))
+	else if (!LoadFlowForDialogueID(ActiveDialogueID, IsValid(InNPC)))
 	{
 		ActiveNPC.Reset();
 		Interactor.Reset();
@@ -901,7 +901,7 @@ void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 	StartNode(SelectedTarget);
 }
 
-bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID)
+bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCEntryNodes)
 {
 	ActiveFlow = FLCODialogueFlow();
 	VisibleChoiceTargets.Empty();
@@ -1114,14 +1114,17 @@ bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID)
 		}
 	}
 
-	if (!ActiveFlow.Nodes.Contains(FirstNodeID))
+	if (bCheckNPCEntryNodes)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no FIRST_01 node: %s"), *FlowPath);
-	}
+		if (!ActiveFlow.Nodes.Contains(FirstNodeID))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no FIRST_01 node: %s"), *FlowPath);
+		}
 
-	if (!ActiveFlow.Nodes.Contains(DefaultNodeID))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no DEFAULT_01 node: %s"), *FlowPath);
+		if (!ActiveFlow.Nodes.Contains(DefaultNodeID))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no DEFAULT_01 node: %s"), *FlowPath);
+		}
 	}
 
 	return true;

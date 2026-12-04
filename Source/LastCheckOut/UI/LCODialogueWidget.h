@@ -291,7 +291,8 @@ private:
 	UFUNCTION()
 	void HandleChoiceSelected(FName ChoiceID);
 
-	bool LoadFlowForDialogueID(FName DialogueID);
+	// bCheckNPCEntryNodes: NPC 대화일 때만 FIRST_01 / DEFAULT_01 누락 경고 (연출 · 조사 대사는 시작 노드를 직접 지정하므로 검사 안 함)
+	bool LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCEntryNodes = false);
 	void StartNode(FName NodeID);
 	void ShowCurrentLine();
 	// Temporary UI adapter; keep inventory delivery here so it can move to gameplay later.

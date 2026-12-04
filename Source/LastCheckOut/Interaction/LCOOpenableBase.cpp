@@ -53,6 +53,7 @@ void ALCOOpenableBase::SetInitialState(bool bOpen, bool bLocked)
 {
 	bIsOpen = bOpen;
 	bIsLocked = bLocked;
+	bPartiallyOpen = false;
 
 	// BeginPlay 전이면 BeginPlay에서 OnInitialized로 모습을 맞추므로 여기서는 값만 바꿈
 	if (HasActorBegunPlay())
@@ -121,6 +122,7 @@ void ALCOOpenableBase::LoadActorState_Implementation(const FLCOActorSaveState& S
 {
 	bIsOpen = State.bIsOpen;
 	bIsLocked = State.bIsLocked;
+	bPartiallyOpen = false;
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s LoadActorState (Open: %d, Locked: %d)"), *GetName(), bIsOpen, bIsLocked);
 
@@ -152,7 +154,8 @@ void ALCOOpenableBase::Open()
 
 	bIsOpen = true;
 
-	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s Open"), *GetName());
+	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s Open%s"), *GetName(), bPartiallyOpen ? TEXT(" (from partial)") : TEXT(""));
+	bPartiallyOpen = false;
 	OnOpened();
 }
 
@@ -164,9 +167,28 @@ void ALCOOpenableBase::Close()
 	}
 
 	bIsOpen = false;
+	bPartiallyOpen = false;
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s Close"), *GetName());
 	OnClosed();
+}
+
+void ALCOOpenableBase::SetPartiallyOpen(bool bInPartiallyOpen)
+{
+	if (bInPartiallyOpen)
+	{
+		// 열리던 중에 멈춘 문만 대상. 모습은 그대로 두고 상태만 닫힘 (OnClosed 호출 안 함)
+		if (!bIsOpen)
+		{
+			return;
+		}
+		bIsOpen = false;
+	}
+
+	bPartiallyOpen = bInPartiallyOpen;
+
+	// Log Test
+	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s PartiallyOpen = %d"), *GetName(), bPartiallyOpen);
 }
 
 void ALCOOpenableBase::Unlock()

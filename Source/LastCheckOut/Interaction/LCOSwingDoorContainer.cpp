@@ -131,7 +131,7 @@ void ALCOSwingDoorContainer::SnapDoorToState()
 
 void ALCOSwingDoorContainer::ApplyDoorAlpha()
 {
-	// 천천히 출발해서 천천히 멈춤 (손으로 여닫는 느낌)
-	const float Eased = FMath::InterpEaseInOut(0.f, 1.f, DoorAlpha, 2.f);
+	// 끝으로 갈수록 천천히 (손으로 여닫는 느낌)
+	const float Eased = FMath::InterpEaseOut(0.f, 1.f, DoorAlpha, 2.f);
 	Hinge->SetRelativeRotation(FRotator(0.f, OpenYaw * Eased, 0.f));
 }

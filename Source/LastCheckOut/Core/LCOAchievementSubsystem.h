@@ -9,6 +9,9 @@
 
 class UDataTable;
 class ULCOAchievementSaveGame;
+class ALCOPlayerCharacter;
+class ULCOQuickSlotComponent;
+class AController;
 class ALCOPuzzleBase;
 class ULCORevealDiscoveryComponent;
 class ULevel;
@@ -92,6 +95,22 @@ private:
 	UFUNCTION()
 	void HandleRevealDiscovered(ULCORevealDiscoveryComponent* Discovery);
 
+	// 플레이어가 빙의될 때 소모품 · 손전등 신호에 연결 (맵 이동마다 새 플레이어)
+	UFUNCTION()
+	void HandlePawnControllerChanged(APawn* Pawn, AController* Controller);
+
+	// 소모품 사용 (퀵슬롯 · 인벤토리)
+	UFUNCTION()
+	void HandleQuickSlotItemUsed(int32 SlotIndex, FName ItemID);
+
+	// 손전등 켜고 끔 → 켜진 동안 시간 누적
+	UFUNCTION()
+	void HandleFlashlightToggled(bool bIsOn);
+
+	void TickFlashlight();
+	void FlushFlashlightTime();
+	void UnbindPlayer();
+
 	// 맵이 열리거나 레벨(인스턴스)이 붙을 때 퍼즐 · UV 흔적에 연결
 	void HandleWorldActorsInitialized(const FActorsInitializedParams& Params);
 	void HandleLevelAdded(ULevel* Level, UWorld* World);
@@ -121,4 +140,11 @@ private:
 
 	FDelegateHandle WorldInitHandle;
 	FDelegateHandle LevelAddedHandle;
+
+	TWeakObjectPtr<ALCOPlayerCharacter> BoundPlayer;
+	TWeakObjectPtr<ULCOQuickSlotComponent> BoundQuickSlot;
+
+	// 손전등이 켜진 채 아직 진행도에 더하지 않은 초
+	int32 PendingFlashlightSeconds = 0;
+	FTimerHandle FlashlightTimer;
 };

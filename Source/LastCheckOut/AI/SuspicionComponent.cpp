@@ -1,13 +1,28 @@
 #include "AI/SuspicionComponent.h"
 
+#include "AI/Chasing/LCOChasingManager.h"
+#include "Kismet/GameplayStatics.h"
+
 USuspicionComponent::USuspicionComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
+void USuspicionComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 체이싱 매니저가 없는 레벨(본관 등)에서는 의심도와 추격을 쓰지 않는다.
+	bActiveInLevel = UGameplayStatics::GetActorOfClass(this, ALCOChasingManager::StaticClass()) != nullptr;
+	if (!bActiveInLevel)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[Suspicion] 이 레벨에 체이싱 매니저가 없어 의심도를 사용하지 않는다."));
+	}
+}
+
 void USuspicionComponent::AddSuspicion(float Amount)
 {
-	if (Amount <= 0.f || bMaxReached || bFrozen)
+	if (!bActiveInLevel || Amount <= 0.f || bMaxReached || bFrozen)
 	{
 		return;
 	}

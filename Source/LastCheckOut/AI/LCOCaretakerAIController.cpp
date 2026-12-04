@@ -180,7 +180,8 @@ void ALCOCaretakerAIController::Tick(float DeltaSeconds)
 void ALCOCaretakerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
 	// 의심도 기준으로 동작할 때는 시야 감지로 상태를 바꾸지 않는다.
-	if (!bUseSightForChase)
+	// 체이싱 매니저가 없는 레벨(본관 등)에서는 추격하지 않는다.
+	if (!bUseSightForChase || !ChasingManager.IsValid())
 	{
 		return;
 	}

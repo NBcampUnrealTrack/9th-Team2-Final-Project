@@ -151,7 +151,19 @@ private:
 public:
 	// 기본 자세를 지정한다. (서기/앉기) 앉기/일어서기 몽타주의 SetPosture 노티파이(ULCOAnimNotify_SetPosture)가 호출한다.
 	UFUNCTION(BlueprintCallable, Category = "NPC|Pose")
-	void SetPosture(ENPCPosture NewPosture) { Posture = NewPosture; }
+	// 앉는 동안에는 캡슐이 환경(WorldStatic/WorldDynamic)을 무시하고 이동을 잠가 의자에 밀려나지 않게 한다. 서면 원래대로 복구한다.
+	void SetPosture(ENPCPosture NewPosture);
+
+	// 의자 위에 겹쳐 배치한 NPC용. 켜면 시작(BeginPlay) 때 바로 충돌 무시/이동 잠금을 걸어 첫 프레임에 의자 밖으로 밀려나지 않게 한다.
+	// 일어서기 몽타주 끝의 '충돌 잠금만(Standing)' 노티파이가 잠금을 푼다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	bool bSeatLockOnStart = false;
+
+	// 자세 값만 바꾸고 충돌/이동 잠금은 건드리지 않는다. (일어서기 몽타주 시작에서 자세만 먼저 바꿀 때)
+	void SetPostureOnly(ENPCPosture NewPosture) { Posture = NewPosture; }
+
+	// 앉는 동안의 충돌 무시/이동 잠금만 켜고 끈다. 자세 값은 바꾸지 않는다. (앉기 몽타주 시작에서 켜고, 일어서기 몽타주 끝에서 끈다)
+	void SetSeatLock(bool bLocked);
 
 	// 현재 자세. 애님 블루프린트는 이 값만 읽는다.
 	UFUNCTION(BlueprintPure, Category = "NPC|Pose")
@@ -159,6 +171,13 @@ public:
 
 private:
 	ENPCPosture Posture = ENPCPosture::Standing;
+
+	// 앉는 동안의 충돌 무시/이동 잠금이 켜져 있는지
+	bool bSeatLocked = false;
+
+	// 앉기 직전의 캡슐 환경 충돌 응답. 일어설 때 이 값으로 복구한다.
+	ECollisionResponse SavedWorldStaticResponse = ECR_Block;
+	ECollisionResponse SavedWorldDynamicResponse = ECR_Block;
 #pragma endregion
 
 #pragma region 머리 시선

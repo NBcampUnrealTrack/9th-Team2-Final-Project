@@ -21,6 +21,7 @@
 #include "Misc/App.h"
 #include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
+#include "HAL/PlatformTime.h"
 
 ULCOCameraUIWidget::ULCOCameraUIWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -35,6 +36,7 @@ ULCOCameraUIWidget::ULCOCameraUIWidget(const FObjectInitializer& ObjectInitializ
 	// 기본 줌 소리 (WBP 클래스 디폴트에서 변경 가능)
 	ZoomSound = TSoftObjectPtr<USoundBase>(
 		FSoftObjectPath(TEXT("/Game/Audio/SFX/Camera/SFX_Camera_Zoom.SFX_Camera_Zoom")));
+	FocusLockSound = ZoomSound;
 }
 
 void ULCOCameraUIWidget::PlayZoomSound()
@@ -90,6 +92,16 @@ void ULCOCameraUIWidget::NativeOnInitialized()
 
 }
 
+void ULCOCameraUIWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	if (Txt_HintClose)
+	{
+		Txt_HintClose->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
+	}
+}
+
 void ULCOCameraUIWidget::NativeDestruct()
 {
 	if (UWorld* World = GetWorld())
@@ -98,6 +110,7 @@ void ULCOCameraUIWidget::NativeDestruct()
 	}
 
 	StopFilmWindSound(0.f);
+	StopFocusLockSound(0.f);
 
 	Super::NativeDestruct();
 }
@@ -207,6 +220,11 @@ void ULCOCameraUIWidget::HideMessage()
 
 void ULCOCameraUIWidget::SetCameraMode(bool bEquipped)
 {
+	if (!bEquipped)
+	{
+		StopFocusLockSound(0.f);
+	}
+
 	if (bCameraMode == bEquipped)
 	{
 		return;
@@ -275,6 +293,14 @@ void ULCOCameraUIWidget::UpdateAimState(float DeltaTime)
 	if (bLocked != bFocusLocked)
 	{
 		bFocusLocked = bLocked;
+		if (bFocusLocked)
+		{
+			StartFocusLockSound();
+		}
+		else
+		{
+			StopFocusLockSound(FocusUnlockFadeOutTime);
+		}
 		BP_OnFocusLockChanged(bFocusLocked);
 	}
 }
@@ -535,6 +561,91 @@ void ULCOCameraUIWidget::UpdateFilmWind(float DeltaTime)
 }
 
 // ---------- 소리 ----------
+
+void ULCOCameraUIWidget::StartFocusLockSound()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	World->GetTimerManager().ClearTimer(FocusLockFadeOutTimerHandle);
+	UAudioComponent* Audio = FocusLockAudio.Get();
+	if (Audio && Audio->IsPlaying())
+	{
+		if (bFocusLockFadingOut)
+		{
+			Audio->FadeIn(0.05f, FocusLockVolume);
+			bFocusLockFadingOut = false;
+		}
+	}
+	else
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (FocusLockSound.IsNull() || (LastFocusLockStartTime >= 0.0
+			&& Now - LastFocusLockStartTime < FocusLockRetriggerCooldown))
+		{
+			return;
+		}
+
+		USoundBase* Sound = FocusLockSound.LoadSynchronous();
+		if (!Sound)
+		{
+			return;
+		}
+
+		Audio = UGameplayStatics::SpawnSound2D(this, Sound, FocusLockVolume, FocusLockPitch, 0.f, nullptr,
+			/*bPersistAcrossLevelTransition*/ false, /*bAutoDestroy*/ true);
+		if (!Audio)
+		{
+			return;
+		}
+		Audio->bIsUISound = true;
+		FocusLockAudio = Audio;
+		LastFocusLockStartTime = FPlatformTime::Seconds();
+		bFocusLockFadingOut = false;
+	}
+
+	if (FocusLockPlayTime > 0.f)
+	{
+		World->GetTimerManager().SetTimer(FocusLockFadeOutTimerHandle, this,
+			&ULCOCameraUIWidget::FadeOutFocusLockSound, FocusLockPlayTime, false);
+	}
+	else
+	{
+		FadeOutFocusLockSound();
+	}
+}
+
+void ULCOCameraUIWidget::StopFocusLockSound(float FadeTime)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FocusLockFadeOutTimerHandle);
+	}
+
+	if (UAudioComponent* Audio = FocusLockAudio.Get())
+	{
+		if (Audio->IsPlaying())
+		{
+			if (FadeTime > 0.f)
+			{
+				Audio->FadeOut(FadeTime, 0.f);
+				bFocusLockFadingOut = true;
+				return;
+			}
+			Audio->Stop();
+		}
+	}
+	FocusLockAudio.Reset();
+	bFocusLockFadingOut = false;
+}
+
+void ULCOCameraUIWidget::FadeOutFocusLockSound()
+{
+	StopFocusLockSound(FocusLockFadeOutTime);
+}
 
 void ULCOCameraUIWidget::StartFilmWindSound()
 {

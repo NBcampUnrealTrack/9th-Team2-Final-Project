@@ -382,6 +382,7 @@ private:
 	TWeakObjectPtr<APlayerController> CachedPC;
 
 	bool bWheelOpen = false;
+	bool bSuppressWheelUntilRelease = false;
 	bool bUVLightOn = false;
 	bool bUVModeSelected = false;
 	// true인 동안 UV 소리 생략 (일반 ↔ UV 전환, 정리 중)

@@ -86,6 +86,7 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
 	// 촬영 모드 중 UI가 열렸는지 감시 → 열리면 카메라 내리기
@@ -240,6 +241,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
 	float ZoomVolume = 1.f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound")
+	TSoftObjectPtr<USoundBase> FocusLockSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float FocusLockVolume = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.01"))
+	float FocusLockPitch = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float FocusLockPlayTime = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float FocusLockFadeOutTime = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float FocusUnlockFadeOutTime = 0.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Sound", meta = (ClampMin = "0.0"))
+	float FocusLockRetriggerCooldown = 0.35f;
+
 	// ---------- 설정값 (WBP 클래스 디폴트에서 조절) ----------
 
 	// 실패 문구 표시 시간(초)
@@ -279,6 +301,9 @@ protected:
 	// "이미 찍은 곳" 문구 (이미 찍은 촬영 지점을 조준할 때만 표시) - 없어도 동작
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_AimState;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_HintClose;
 
 	// [뷰파인더] 스플릿 초점선 위 / 아래 반쪽 (풀리면 좌우로 어긋남)
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -357,6 +382,15 @@ private:
 
 	void StartFilmWindSound();
 	void StopFilmWindSound(float FadeTime);
+
+	void StartFocusLockSound();
+	void StopFocusLockSound(float FadeTime);
+	void FadeOutFocusLockSound();
+
+	TWeakObjectPtr<UAudioComponent> FocusLockAudio;
+	FTimerHandle FocusLockFadeOutTimerHandle;
+	double LastFocusLockStartTime = -1.0;
+	bool bFocusLockFadingOut = false;
 
 	// 디자이너에서 놓은 위치 / 기둥 폭 (첫 배치 때 기억, 이후 기둥 폭 차이만큼만 보정)
 	bool bLayoutBaseCaptured = false;

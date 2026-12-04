@@ -108,3 +108,5 @@ Content/MetaHumans/
 
 # Claude 작업 파일
 Claude outputs/
+
+Content/IgnoredAssets/*.zip

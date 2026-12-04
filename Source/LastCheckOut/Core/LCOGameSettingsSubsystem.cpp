@@ -16,9 +16,18 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraModifier_CameraShake.h"
 #include "GameFramework/GameModeBase.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "Engine/TextureLODSettings.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/DefaultValueHelper.h"
 
 namespace
 {
+	constexpr int32 CurrentGraphicsPresetVersion = 1;
+	const TCHAR* GetGraphicsPresetName(int32 Preset);
+	void SetPresetCVar(const TCHAR* Name, float Value);
+	void SetPresetCVar(const TCHAR* Name, int32 Value);
 	// 키 설정은 첫 번째 칸(First Slot)만 사용
 	constexpr EPlayerMappableKeySlot KeyMappingSlot = EPlayerMappableKeySlot::First;
 
@@ -53,6 +62,7 @@ void ULCOGameSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	LoadSettings();
 	InitializeGraphicsPresets();
+	CaptureStartupRestartGraphics();
 	ApplyBrightness();
 	ApplyMotionBlur();
 
@@ -230,9 +240,10 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettings()
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
 	ApplyPresetCVars(PendingGraphicsPreset);
-	ApplyTextureSizeLimit(PendingGraphicsPreset);
+	ApplySuperLowestMotionBlur();
 	CaptureConfirmedGraphics();
 	bWaitingGraphicsConfirm = false;
+	bGraphicsConfirmChangedMotionBlur = false;
 
 	// 품질 프리셋 확정 + 저장
 	ConfirmedGraphicsPreset = PendingGraphicsPreset;
@@ -241,6 +252,7 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettings()
 		Settings->GraphicsPreset = ConfirmedGraphicsPreset;
 		SaveSettings();
 	}
+	SaveRestartGraphicsSettings(ConfirmedGraphicsPreset);
 
 	// Log Test
 	const FIntPoint Resolution = EngineSettings->GetScreenResolution();
@@ -279,10 +291,12 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettingsForConfirm()
 	}
 
 	// 화면에만 적용 (ApplySettings와 달리 GameUserSettings.ini에 저장하지 않음)
+	bMotionBlurBeforeGraphicsConfirm = IsMotionBlurEnabled();
+	bGraphicsConfirmChangedMotionBlur = PendingGraphicsPreset == 0 && bMotionBlurBeforeGraphicsConfirm;
 	EngineSettings->ApplyResolutionSettings(false);
 	EngineSettings->ApplyNonResolutionSettings();
 	ApplyPresetCVars(PendingGraphicsPreset);
-	ApplyTextureSizeLimit(PendingGraphicsPreset);
+	ApplySuperLowestMotionBlur();
 	bWaitingGraphicsConfirm = true;
 
 	// Log Test
@@ -307,6 +321,7 @@ void ULCOGameSettingsSubsystem::ConfirmGraphicsSettings()
 	EngineSettings->SaveSettings();
 	CaptureConfirmedGraphics();
 	bWaitingGraphicsConfirm = false;
+	bGraphicsConfirmChangedMotionBlur = false;
 
 	// 품질 프리셋 확정 + 저장
 	ConfirmedGraphicsPreset = PendingGraphicsPreset;
@@ -315,6 +330,7 @@ void ULCOGameSettingsSubsystem::ConfirmGraphicsSettings()
 		Settings->GraphicsPreset = ConfirmedGraphicsPreset;
 		SaveSettings();
 	}
+	SaveRestartGraphicsSettings(ConfirmedGraphicsPreset);
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ConfirmGraphicsSettings: %dx%d, Mode = %d, Preset = %d (saved)"),
@@ -341,7 +357,13 @@ void ULCOGameSettingsSubsystem::RevertAppliedGraphicsSettings()
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
 	ApplyPresetCVars(ConfirmedGraphicsPreset);
-	ApplyTextureSizeLimit(ConfirmedGraphicsPreset);
+	if (Settings && bGraphicsConfirmChangedMotionBlur)
+	{
+		Settings->bMotionBlur = bMotionBlurBeforeGraphicsConfirm;
+		ApplyMotionBlur();
+		SaveSettings();
+	}
+	bGraphicsConfirmChangedMotionBlur = false;
 	bWaitingGraphicsConfirm = false;
 
 	// Log Test
@@ -367,7 +389,7 @@ void ULCOGameSettingsSubsystem::CaptureConfirmedGraphics()
 
 namespace
 {
-	const TCHAR* GraphicsPresetNames[] = { TEXT("Lowest"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+	const TCHAR* GraphicsPresetNames[] = { TEXT("SuperLowest"), TEXT("Lowest"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
 
 	const TCHAR* GetGraphicsPresetName(int32 Preset)
 	{
@@ -434,6 +456,12 @@ namespace
 
 void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 {
+	// 창밖 풍경 그룹은 일반 텍스처 상한 대상에서 분리한다. ini에 중복 지정돼도 전용 상한만 사용한다.
+	TextureSizeLimitGroups.RemoveAll([this](const FString& Group)
+	{
+		return FName(*Group) == WindowViewTextureGroup;
+	});
+
 	if (GraphicsPresets.Num() == NumGraphicsPresets)
 	{
 		return;
@@ -449,6 +477,27 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 	GraphicsPresets.Add(MakePreset(100.f, 2, 2, 1, 1, 1, 2, 2, 2, 2, 1.f,  800,  4, 0.7f,  0.7f,  0.8f, 2048));	// 중간
 	GraphicsPresets.Add(MakePreset(100.f, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1.f,  1000, 8, 0.85f, 0.85f, 0.9f, 2048));	// 높음
 	GraphicsPresets.Add(MakePreset(100.f, 3, 3, 2, 3, 3, 3, 3, 3, 3, 1.f,  -1,   8, 1.f,   1.f,   1.f,  0));		// 최고
+	for (FLCOGraphicsPreset& Preset : GraphicsPresets)
+	{
+		Preset.WindowViewMaxSize = 2048;
+	}
+	GraphicsPresets[0].WindowViewMaxSize = 1024;
+	FLCOGraphicsPreset SuperLowest = GraphicsPresets[0];
+	SuperLowest.ScreenPercentage = 60.f;
+	SuperLowest.GlobalIlluminationQuality = 0;
+	SuperLowest.ReflectionQuality = 1;
+	SuperLowest.PostProcessQuality = 0;
+	SuperLowest.EffectsQuality = 0;
+	SuperLowest.MaxTextureSize = 512;
+	SuperLowest.AntiAliasingMethod = 1;
+	SuperLowest.UpscaleQuality = 3;
+	SuperLowest.bNanite = false;
+	SuperLowest.NaniteStreamingPoolSizeMB = 128;
+	SuperLowest.SkylightIntensityMultiplier = 0.3f;
+	SuperLowest.WindowViewMaxSize = 512;
+	SuperLowest.VSMLocalLodBias = 2;
+	SuperLowest.SkeletalMeshLODBias = 1;
+	GraphicsPresets.Insert(SuperLowest, 0);
 }
 
 const FLCOGraphicsPreset* ULCOGameSettingsSubsystem::GetPresetData(int32 Preset) const
@@ -471,7 +520,7 @@ void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
 		{
 			// 기존 사용자: 엔진 전체 품질 0~3 → 낮음~최고 (사용자 지정 -1이면 기본값)
 			const int32 OldLevel = EngineSettings->GetOverallScalabilityLevel();
-			Preset = OldLevel >= 0 ? FMath::Clamp(OldLevel + 1, 1, NumGraphicsPresets - 1) : DefaultGraphicsPreset;
+			Preset = OldLevel >= 0 ? FMath::Clamp(OldLevel + 2, 2, NumGraphicsPresets - 1) : DefaultGraphicsPreset;
 
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Graphics preset migrated: OldQuality = %d -> Preset = %d (%s)"),
@@ -502,6 +551,9 @@ void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
 	EngineSettings->SaveSettings();
 	ApplyPresetCVars(Preset);
 	ApplyTextureSizeLimit(Preset);
+	SaveRestartGraphicsSettings(Preset);
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup restart settings: TextureLimit=%d, WindowViewLimit=%d, Nanite=%d, NanitePool=%d MB, Editor=%s"),
+		StartupTextureSizeLimit, StartupWindowViewSizeLimit, StartupNanite, StartupNanitePoolSizeMB, GIsEditor ? TEXT("true (restart settings skipped)") : TEXT("false"));
 
 	LogAppliedGraphics(TEXT("Startup"));
 }
@@ -543,23 +595,139 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	SetPresetCVar(TEXT("foliage.DensityScale"), Data->FoliageDensityScale);
 	SetPresetCVar(TEXT("grass.DensityScale"), Data->GrassDensityScale);
 	SetPresetCVar(TEXT("r.ViewDistanceScale"), Data->ViewDistanceScale);
+	SetPresetCVar(TEXT("r.SkylightIntensityMultiplier"), Data->SkylightIntensityMultiplier);
+	// 프로젝트 / SystemSettings 우선순위가 있어도 선택한 프리셋의 값을 즉시 반영한다.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+	{
+		CVar->SetWithCurrentPriority(Data->AntiAliasingMethod);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Upscale.Quality")))
+	{
+		CVar->SetWithCurrentPriority(Data->UpscaleQuality);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal")))
+	{
+		CVar->SetWithCurrentPriority(Data->VSMLocalLodBias);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias")))
+	{
+		CVar->SetWithCurrentPriority(Data->SkeletalMeshLODBias);
+	}
+	if (!GIsEditor)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite")))
+		{
+			CVar->SetWithCurrentPriority(Data->bNanite ? 1 : 0);
+		}
+	}
 }
 
-void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset) const
+void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset)
 {
 	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
-	if (!Data)
+	if (GIsEditor || !Data)
 	{
 		return;
 	}
 
-	// 실제 적용 보류: 텍스처 그룹 MaxLODSize는 텍스처가 로드될 때 계산되어 게임 중 변경이 공식 지원되지 않음
-	// r.Streaming.MipBias로 대체하지 않음 (정확한 상한을 보장하지 않음)
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] TextureSizeLimit: Preset = %s, MaxSize = %d, Groups = [%s], Exempt = [%s], Applied = %s"),
-		GetGraphicsPresetName(Preset), Data->MaxTextureSize,
-		*FString::Join(TextureSizeLimitGroups, TEXT(", ")), *FString::Join(TextureSizeLimitExemptGroups, TEXT(", ")),
-		bApplyTextureSizeLimit ? TEXT("not implemented") : TEXT("false (pending)"));
+	UDeviceProfile* Profile = UDeviceProfileManager::Get().GetActiveProfile();
+	UTextureLODSettings* LODSettings = Profile ? Profile->GetTextureLODSettings() : nullptr;
+	if (!LODSettings)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] TextureSizeLimit: active device profile not found"));
+		return;
+	}
+	StartupTextureSizeLimit = bApplyTextureSizeLimit ? FMath::Max(0, Data->MaxTextureSize) : 0;
+	StartupWindowViewSizeLimit = FMath::Max(0, Data->WindowViewMaxSize);
+	for (int32 Index = 0; Index < TEXTUREGROUP_MAX; ++Index)
+	{
+		const TextureGroup GroupID = static_cast<TextureGroup>(Index);
+		const FString Name = StaticEnum<TextureGroup>()->GetNameStringByValue(Index);
+		const FName GroupName(*Name);
+		const bool bWindowViewGroup = GroupName == WindowViewTextureGroup;
+		// 전용 그룹은 일반 예외 목록과 무관하게 WindowViewMaxSize만 적용한다.
+		// 다른 그룹의 UI / 중요 텍스처 예외는 그대로 유지한다.
+		if (!bWindowViewGroup && (!TextureSizeLimitGroups.Contains(Name) || TextureSizeLimitExemptGroups.Contains(Name))) continue;
+		const int32 SizeLimit = bWindowViewGroup ? StartupWindowViewSizeLimit : StartupTextureSizeLimit;
+		FTextureLODGroup& Group = LODSettings->GetTextureLODGroup(GroupID);
+		StartupBaseTextureGroupSizes.Add(FName(*Name), Group.MaxLODSize);
+		if (SizeLimit > 0)
+		{
+			Group.MaxLODSize = FMath::Min(Group.MaxLODSize, SizeLimit);
+			// SetupGroup를 다시 부르면 메모리 버킷 / 품질 설정이 상한을 덮어쓰므로 파생 값만 갱신한다.
+			Group.MaxLODMipCount = FMath::CeilLogTwo(Group.MaxLODSize);
+		}
+		StartupAppliedTextureGroupSizes.Add(FName(*Name), Group.MaxLODSize);
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup TextureSizeLimit: Profile=%s, Group=%s, MaxLODSize=%d (base=%d)"),
+			*Profile->GetName(), *Name, Group.MaxLODSize, StartupBaseTextureGroupSizes.FindChecked(FName(*Name)));
+	}
+}
+
+void ULCOGameSettingsSubsystem::CaptureStartupRestartGraphics()
+{
+	if (GIsEditor) return;
+	if (IConsoleVariable* Nanite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite")))
+	{
+		StartupNanite = Nanite->GetInt();
+	}
+	if (IConsoleVariable* Pool = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.Streaming.StreamingPoolSize")))
+	{
+		StartupNanitePoolSizeMB = Pool->GetInt();
+		DefaultNanitePoolSizeMB = StartupNanitePoolSizeMB;
+		int32 SavedPoolOverride = 0;
+		// 사용자 오버라이드가 없으면 디바이스 프로파일 등을 포함한 시작 값을 기본값으로 유지한다.
+		if (GConfig && GConfig->GetInt(TEXT("SystemSettings"), TEXT("r.Nanite.Streaming.StreamingPoolSize"), SavedPoolOverride, GEngineIni)
+			&& !FDefaultValueHelper::ParseInt(Pool->GetDefaultValue(), DefaultNanitePoolSizeMB))
+		{
+			DefaultNanitePoolSizeMB = StartupNanitePoolSizeMB;
+		}
+	}
+	bStartupRestartGraphicsCaptured = true;
+}
+
+bool ULCOGameSettingsSubsystem::RequiresGraphicsRestart() const
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(PendingGraphicsPreset);
+	if (GIsEditor || !bStartupRestartGraphicsCaptured || !Data) return false;
+	const int32 DesiredPool = Data->NaniteStreamingPoolSizeMB > 0 ? Data->NaniteStreamingPoolSizeMB : DefaultNanitePoolSizeMB;
+	if (StartupNanite != (Data->bNanite ? 1 : 0) || StartupNanitePoolSizeMB != DesiredPool) return true;
+	const int32 DesiredLimit = bApplyTextureSizeLimit ? FMath::Max(0, Data->MaxTextureSize) : 0;
+	for (const auto& Pair : StartupBaseTextureGroupSizes)
+	{
+		const int32 GroupLimit = Pair.Key == WindowViewTextureGroup ? FMath::Max(0, Data->WindowViewMaxSize) : DesiredLimit;
+		const int32 DesiredSize = GroupLimit > 0 ? FMath::Min(Pair.Value, GroupLimit) : Pair.Value;
+		if (StartupAppliedTextureGroupSizes.FindRef(Pair.Key) != DesiredSize) return true;
+	}
+	return false;
+}
+
+void ULCOGameSettingsSubsystem::SaveRestartGraphicsSettings(int32 Preset) const
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (GIsEditor || !GConfig || !Data) return;
+	const TCHAR* Section = TEXT("SystemSettings");
+	// UE의 Engine.ini 저장 허용 목록에 추가해야 패키징 게임에서도 이 섹션이 기록된다.
+	GConfig->AddUniqueToSection(TEXT("SectionsToSave"), FName(TEXT("Section")), FString(Section), GEngineIni);
+	if (Data->bNanite) GConfig->RemoveKey(Section, TEXT("r.Nanite"), GEngineIni);
+	else GConfig->SetInt(Section, TEXT("r.Nanite"), 0, GEngineIni);
+	if (Data->NaniteStreamingPoolSizeMB > 0)
+	{
+		GConfig->SetInt(Section, TEXT("r.Nanite.Streaming.StreamingPoolSize"), Data->NaniteStreamingPoolSizeMB, GEngineIni);
+	}
+	else GConfig->RemoveKey(Section, TEXT("r.Nanite.Streaming.StreamingPoolSize"), GEngineIni);
+	if (!GConfig->Flush(false, GEngineIni))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] Failed to save restart graphics settings: %s"), *GEngineIni);
+	}
+}
+
+void ULCOGameSettingsSubsystem::ApplySuperLowestMotionBlur()
+{
+	if (PendingGraphicsPreset == 0 && Settings)
+	{
+		Settings->bMotionBlur = false;
+		ApplyMotionBlur();
+	}
 }
 
 void ULCOGameSettingsSubsystem::LogAppliedGraphics(const TCHAR* Context) const
@@ -883,6 +1051,15 @@ void ULCOGameSettingsSubsystem::LoadSettings()
 	if (!Settings)
 	{
 		Settings = Cast<ULCOGameSettingsSaveGame>(UGameplayStatics::CreateSaveGameObject(ULCOGameSettingsSaveGame::StaticClass()));
+	}
+	if (Settings && Settings->GraphicsPresetVersion < CurrentGraphicsPresetVersion)
+	{
+		if (bSettingsFileLoaded && Settings->GraphicsPreset >= 0 && Settings->GraphicsPreset < 5)
+		{
+			++Settings->GraphicsPreset;
+		}
+		Settings->GraphicsPresetVersion = CurrentGraphicsPresetVersion;
+		SaveSettings();
 	}
 
 	// Log Test

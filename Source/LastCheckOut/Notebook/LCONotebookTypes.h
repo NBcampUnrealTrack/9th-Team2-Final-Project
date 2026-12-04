@@ -154,6 +154,11 @@ struct FLCONotebookMapArea
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook|Location")
     TArray<TSoftObjectPtr<UWorld>> Levels;
 
+    // 이 챕터가 시작되기 전에는 지도 탭에 표시하지 않음 (예: 별관 = Chapter2). 비워두면 항상 표시
+    // 단, 이 구역의 맵(Levels)에 이미 와 있으면 챕터와 상관없이 표시
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook")
+    FName UnlockChapterID;
+
     // LevelPackageName: 지금 맵 패키지 경로 (에디터 Play 접두어 제거, 예: /Game/Map/Test/Test_HotelAnnex)
     bool IsUsedInLevel(const FString& LevelPackageName) const
     {

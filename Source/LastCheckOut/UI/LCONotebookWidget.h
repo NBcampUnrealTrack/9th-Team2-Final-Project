@@ -805,6 +805,9 @@ private:
 	const FLCONotebookMapFloor* GetSelectedMapFloor() const;
 	static int32 FindDefaultMapFloor(const FLCONotebookMapArea& Area);
 
+	// 지도 탭에 보여줄 구역인지 (UnlockChapterID 전이면 숨김, 그 구역 맵에 와 있으면 표시)
+	bool IsMapAreaUnlocked(int32 AreaIndex) const;
+
 	void RebuildDeductionCandidates();
 	void RefreshDeductionSlots();
 	void RemoveDeductionSlot(int32 SlotIndex);

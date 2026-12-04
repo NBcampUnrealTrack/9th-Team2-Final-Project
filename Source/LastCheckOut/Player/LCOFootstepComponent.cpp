@@ -43,6 +43,7 @@ void ULCOFootstepComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		// 멈추면 초기화 (다시 걷기 시작하면 한 걸음 거리 뒤에 첫 발소리)
 		DistanceSinceLastStep = 0.f;
+		LastPlantedFootIndex = INDEX_NONE;
 		for (FFootState& Foot : FootStates)
 		{
 			Foot.bLifted = false;
@@ -119,9 +120,13 @@ bool ULCOFootstepComponent::UpdateFootPlants(float DeltaTime)
 		{
 			Foot.bLifted = false;
 			Foot.bDescending = false;
-			if (TimeSinceLastFootstep >= MinFootstepInterval)
+
+			// 같은 발이 너무 빨리 또 닿은 건 블렌드 때문에 생긴 가짜 착지 → 무시 (사람 발은 왼발 / 오른발이 번갈아 닿음)
+			const bool bSameFootTooSoon = (Index == LastPlantedFootIndex) && (TimeSinceLastFootstep < SameFootMinInterval);
+			if (!bSameFootTooSoon && TimeSinceLastFootstep >= MinFootstepInterval)
 			{
 				TimeSinceLastFootstep = 0.f;
+				LastPlantedFootIndex = Index;
 				PlayFootstepAt(FVector(FootLocation.X, FootLocation.Y, GroundZ));
 			}
 		}

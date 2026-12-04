@@ -93,6 +93,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Item", meta = (DisplayName = "찾을 아이템", GetOptions = "GetItemIDOptions"))
 	TArray<FName> TargetItemIDs;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sense|Photo", meta=(DisplayName="찍을 사진 CaptureID"))
+	TArray<FName> TargetCaptureIDs;
+
 	// 여러 볼륨이 겹칠 때 우선순위 (높을수록 우선). 같으면 찾을 아이템이 있는 볼륨 → 작은 볼륨 순
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense")
 	int32 Priority = 0;

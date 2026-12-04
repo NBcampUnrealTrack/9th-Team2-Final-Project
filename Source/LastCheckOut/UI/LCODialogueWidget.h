@@ -123,7 +123,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
 	FOnLCODialogueWidgetNodeEvent OnDialogueNodeConfirmed;
 
-	// Default GIVE_ handling runs before listeners are notified.
+	// Deferred GIVE_/FLAG_/TAKE_ effects are committed only after normal completion.
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
 	FOnLCODialogueWidgetEvent OnDialogueEvent;
 
@@ -291,7 +291,8 @@ private:
 	UFUNCTION()
 	void HandleChoiceSelected(FName ChoiceID);
 
-	bool LoadFlowForDialogueID(FName DialogueID);
+	// bCheckNPCEntryNodes: NPC 대화일 때만 FIRST_01 / DEFAULT_01 누락 경고 (연출 · 조사 대사는 시작 노드를 직접 지정하므로 검사 안 함)
+	bool LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCEntryNodes = false);
 	void StartNode(FName NodeID);
 	void ShowCurrentLine();
 	// Temporary UI adapter; keep inventory delivery here so it can move to gameplay later.
@@ -422,9 +423,8 @@ private:
 	bool bActiveNodeConfirmed = false;
 	bool bActiveNodeEventDispatched = false;
 
-	// 대화 중 나온 GIVE_ 이벤트 (대사 표시 시점에 바로 지급하지 않고 모아 둠)
-	// 마지막 대사까지 정상 완료되면 대화가 닫힌 뒤 지급, 중간에 끊기면(ESC / 옵션 / EndConversation / 맵 이동 / 데이터 오류) 버림
-	TArray<FName> PendingGiveEvents;
+	// GIVE_/FLAG_/TAKE_ 이벤트를 순서대로 보류. 정상 완료 후 처리하고 중간에 닫히면 폐기.
+	TArray<FName> PendingDeferredEvents;
 	// Also invalidates in-flight event callbacks when they close or replace the dialogue.
 	uint64 NodeActivationSerial = 0;
 };

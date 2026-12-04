@@ -364,12 +364,18 @@ void ALCOElevator::Arrive()
 
 ELCOElevatorDoorSide ALCOElevator::GetDefaultDoorSide() const
 {
-	return bHasRearDoors && GetCurrentFloorID() == TEXT("B1")
+	return bHasRearDoors && bUseRearDoorsAtB1 && GetCurrentFloorID() == TEXT("B1")
 		? ELCOElevatorDoorSide::Back : ELCOElevatorDoorSide::Front;
 }
 
 void ALCOElevator::UpdateArrivalDoorSide()
 {
+	if (!bUseRearDoorsAtB1)
+	{
+		CurrentDoorSide = ELCOElevatorDoorSide::Front;
+		return;
+	}
+
 	CurrentDoorSide = GetDefaultDoorSide();
 	if (!bHasRearDoors)
 	{

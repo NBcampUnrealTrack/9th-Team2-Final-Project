@@ -4,6 +4,7 @@
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
 #include "Story/LCOStorySubsystem.h"
+#include "Story/LCOStoryIDs.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "Components/Button.h"
@@ -1706,9 +1707,26 @@ void ULCONotebookWidget::RebuildMapAreaList()
 		}
 	}
 
-	if (!MapData || MapData->Areas.Num() == 0)
+	// 아직 열리지 않은 구역(예: 2막 전 별관)은 목록에서 뺌
+	int32 FirstUnlockedAreaIndex = INDEX_NONE;
+	if (MapData)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCONotebook] MapData가 비어 있음 - WBP 클래스 디폴트에서 DA_NotebookMap 지정 필요"));
+		for (int32 i = 0; i < MapData->Areas.Num(); ++i)
+		{
+			if (IsMapAreaUnlocked(i))
+			{
+				FirstUnlockedAreaIndex = i;
+				break;
+			}
+		}
+	}
+
+	if (!MapData || FirstUnlockedAreaIndex == INDEX_NONE)
+	{
+		if (!MapData || MapData->Areas.Num() == 0)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCONotebook] MapData가 비어 있음 - WBP 클래스 디폴트에서 DA_NotebookMap 지정 필요"));
+		}
 		if (Img_Map)
 		{
 			Img_Map->SetVisibility(ESlateVisibility::Hidden);
@@ -1725,6 +1743,13 @@ void ULCONotebookWidget::RebuildMapAreaList()
 	{
 		for (int32 i = 0; i < MapData->Areas.Num(); ++i)
 		{
+			// 숨긴 구역도 빈 칸으로 넣어 MapAreaItemWidgets 인덱스 = 구역 인덱스 유지
+			if (!IsMapAreaUnlocked(i))
+			{
+				MapAreaItemWidgets.Add(nullptr);
+				continue;
+			}
+
 			ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ListItemWidgetClass);
 			if (!Item)
 			{
@@ -1741,13 +1766,13 @@ void ULCONotebookWidget::RebuildMapAreaList()
 
 	// 플레이어가 있는 구역/층을 먼저 보여주고, 위치를 모르면 마지막으로 보던 구역 유지
 	RefreshPlayerMapLocation();
-	if (MapData->Areas.IsValidIndex(PlayerMapAreaIndex))
+	if (IsMapAreaUnlocked(PlayerMapAreaIndex))
 	{
 		SelectMapArea(PlayerMapAreaIndex, PlayerMapFloorIndex);
 	}
 	else
 	{
-		SelectMapArea(MapData->Areas.IsValidIndex(SelectedMapAreaIndex) ? SelectedMapAreaIndex : 0);
+		SelectMapArea(IsMapAreaUnlocked(SelectedMapAreaIndex) ? SelectedMapAreaIndex : FirstUnlockedAreaIndex);
 	}
 
 	UpdateMapLocationText();
@@ -1765,7 +1790,7 @@ void ULCONotebookWidget::HandleMapFloorClicked(int32 ItemIndex)
 
 void ULCONotebookWidget::SelectMapArea(int32 ItemIndex, int32 PreferredFloorIndex)
 {
-	if (!MapData || !MapData->Areas.IsValidIndex(ItemIndex))
+	if (!IsMapAreaUnlocked(ItemIndex))
 	{
 		return;
 	}
@@ -2032,7 +2057,7 @@ bool ULCONotebookWidget::RefreshPlayerMapLocation()
 
 		for (int32 AreaIndex = 0; AreaIndex < MapData->Areas.Num() && NewAreaIndex == INDEX_NONE; ++AreaIndex)
 		{
-			if (!MapData->Areas[AreaIndex].IsUsedInLevel(LevelPackageName))
+			if (!MapData->Areas[AreaIndex].IsUsedInLevel(LevelPackageName) || !IsMapAreaUnlocked(AreaIndex))
 			{
 				continue;
 			}
@@ -2068,6 +2093,46 @@ bool ULCONotebookWidget::GetPlayerMapView(FVector& OutLocation, float& OutYaw) c
 	OutLocation = Pawn->GetActorLocation();
 	OutYaw = PC->GetControlRotation().Yaw;
 	return true;
+}
+
+namespace
+{
+	// 챕터 진행 순서 (모르는 ID / 없음 = 0)
+	int32 GetMapChapterOrder(FName ChapterID)
+	{
+		if (ChapterID == LCOStoryIDs::Chapter1) { return 1; }
+		if (ChapterID == LCOStoryIDs::Chapter2) { return 2; }
+		if (ChapterID == LCOStoryIDs::Chapter3) { return 3; }
+		return 0;
+	}
+}
+
+bool ULCONotebookWidget::IsMapAreaUnlocked(int32 AreaIndex) const
+{
+	if (!MapData || !MapData->Areas.IsValidIndex(AreaIndex))
+	{
+		return false;
+	}
+
+	const FLCONotebookMapArea& Area = MapData->Areas[AreaIndex];
+	if (Area.UnlockChapterID.IsNone())
+	{
+		return true;
+	}
+
+	// 이미 그 구역 맵에 와 있으면 표시 (에디터에서 별관 맵을 바로 플레이할 때 등)
+	if (Area.Levels.Num() > 0)
+	{
+		const UWorld* World = GetWorld();
+		if (World && Area.IsUsedInLevel(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())))
+		{
+			return true;
+		}
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	return Story && GetMapChapterOrder(Story->GetCurrentChapterID()) >= GetMapChapterOrder(Area.UnlockChapterID);
 }
 
 const FLCONotebookMapArea* ULCONotebookWidget::GetSelectedMapArea() const

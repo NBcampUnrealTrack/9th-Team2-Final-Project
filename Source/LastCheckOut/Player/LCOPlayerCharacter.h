@@ -728,7 +728,7 @@ protected:
 
 	// 카메라를 들 때 검은 화면에서 밝아지는 시간 (0이면 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float ViewfinderFadeTime = 0.45f;
+	float ViewfinderFadeTime = 0.9f;
 
 	// 뷰파인더에 들어가기 직전 화면이 어두워지는 시간 (다가가는 연출 끝부분과 겹침, 0이면 예전처럼 바로 검은 화면)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
@@ -744,7 +744,7 @@ protected:
 	
 	// 카메라를 눈앞으로 드는 동작을 보여주는 시간 (이후 뷰파인더로 들어감, 0이면 바로 들어감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
-	float CameraRaiseTime = 0.35f;
+	float CameraRaiseTime = 0.15f;
 
 	// 카메라를 다 든 뒤, 시점이 손에 든 카메라 쪽으로 다가가면서 뷰파인더로 들어가는 연출 사용
 	// (끄면 드는 동작이 끝나자마자 짧은 암전과 함께 바로 뷰파인더 화면 + 카메라 UI)
@@ -988,7 +988,7 @@ protected:
 
 	// 웅크리기 / 일어서기를 다시 누를 수 있기까지 시간 (초). C 연타로 앉았다 일어났다 촐싹거리는 것 방지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
-	float CrouchToggleCooldown = 0.35f;
+	float CrouchToggleCooldown = 0.2f;
 
 	// 웅크렸을 때 발 / 무릎이 캡슐 밖으로 나가 벽에 박히면 몸 메시를 벽 반대쪽으로 살짝 밀어냄 (보이는 것만, 충돌 캡슐은 그대로)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
@@ -1020,15 +1020,15 @@ protected:
 
 	// 다리와 화면 방향이 이 각도 이상 벌어지면 회전 애니메이션 시작
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "10", ClampMax = "170"))
-	float TurnInPlaceThreshold = 70.f;
+	float TurnInPlaceThreshold = 50.f;
 
 	// 상체가 최대로 비틀어지는 각도 (넘으면 다리를 끌고 감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "30", ClampMax = "180"))
-	float TurnInPlaceMaxTwist = 120.f;
+	float TurnInPlaceMaxTwist = 90.f;
 
 	// 회전 애니메이션 재생 속도
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0.1"))
-	float TurnInPlacePlayRate = 1.3f;
+	float TurnInPlacePlayRate = 1.f;
 
 	// 움직이기 시작하면 다리를 몸 방향으로 맞추는 속도
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|TurnInPlace", meta = (ClampMin = "0.1"))
@@ -1151,6 +1151,8 @@ private:
 	float TurnTime = 0.f;
 	float TurnStartBodyYaw = 0.f;
 	float TurnAngle = 0.f;
+	// 지금 재생 중인 회전 애니메이션이 웅크리기용인지 (도중에 일어서거나 앉으면 회전을 끊음)
+	bool bTurnAnimCrouched = false;
 	// 회전 애니메이션 root 회전 진행 곡선 (0 ~ 1, 균등 간격 샘플)
 	TArray<float> TurnProgressCurve;
 

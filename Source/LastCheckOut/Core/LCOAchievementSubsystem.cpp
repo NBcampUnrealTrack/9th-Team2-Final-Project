@@ -7,6 +7,9 @@
 #include "Puzzle/LCOPuzzleBase.h"
 #include "Interaction/Reveal/LCORevealDiscoveryComponent.h"
 #include "NPC/LCONPCBase.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
+#include "GameFramework/Controller.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -34,6 +37,11 @@ namespace LCOAchievementPrivate
 	const FName PuzzleFirst(TEXT("ACH_PUZZLE_FIRST"));
 	const FName PuzzleAll(TEXT("ACH_PUZZLE_ALL"));
 	const FName PuzzleNoFail(TEXT("ACH_PUZZLE_NOFAIL"));
+	const FName Consume(TEXT("ACH_CONSUME_10"));
+	const FName FlashlightTime(TEXT("ACH_FLASHLIGHT_10MIN"));
+
+	// 손전등 시간은 이 초만큼 모일 때마다 진행도에 더함 (매초 저장 방지)
+	constexpr int32 FlashlightProgressStep = 10;
 
 	ULCOAchievementSubsystem* GetFromWorld(UWorld* World)
 	{
@@ -99,6 +107,11 @@ void ULCOAchievementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Notebook->OnNotebookEntryAdded.AddUniqueDynamic(this, &ThisClass::HandleNotebookEntryAdded);
 	}
 
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		GameInstance->GetOnPawnControllerChanged().AddUniqueDynamic(this, &ThisClass::HandlePawnControllerChanged);
+	}
+
 	WorldInitHandle = FWorldDelegates::OnWorldInitializedActors.AddUObject(this, &ThisClass::HandleWorldActorsInitialized);
 	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleLevelAdded);
 
@@ -116,6 +129,13 @@ void ULCOAchievementSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnWorldInitializedActors.Remove(WorldInitHandle);
 	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+
+	FlushFlashlightTime();
+	UnbindPlayer();
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		GameInstance->GetOnPawnControllerChanged().RemoveDynamic(this, &ThisClass::HandlePawnControllerChanged);
+	}
 
 	if (const UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -400,6 +420,116 @@ void ULCOAchievementSubsystem::HandleRevealDiscovered(ULCORevealDiscoveryCompone
 	if (Discovery)
 	{
 		HandleActorInteracted(Discovery->GetOwner());
+	}
+}
+
+void ULCOAchievementSubsystem::HandlePawnControllerChanged(APawn* Pawn, AController* Controller)
+{
+	ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(Pawn);
+	if (!Player || !Controller || !Controller->IsLocalPlayerController() || BoundPlayer.Get() == Player)
+	{
+		return;
+	}
+
+	FlushFlashlightTime();
+	UnbindPlayer();
+
+	BoundPlayer = Player;
+	Player->OnFlashlightToggled.AddUniqueDynamic(this, &ThisClass::HandleFlashlightToggled);
+
+	if (ULCOQuickSlotComponent* QuickSlot = Player->FindComponentByClass<ULCOQuickSlotComponent>())
+	{
+		QuickSlot->OnQuickSlotItemUsed.AddUniqueDynamic(this, &ThisClass::HandleQuickSlotItemUsed);
+		BoundQuickSlot = QuickSlot;
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOAchievement] Bound player %s (QuickSlot = %s)"),
+		*Player->GetName(), BoundQuickSlot.IsValid() ? TEXT("true") : TEXT("false"));
+
+	// 손전등을 켠 채 맵을 넘어온 경우
+	HandleFlashlightToggled(Player->IsFlashlightOn());
+}
+
+void ULCOAchievementSubsystem::UnbindPlayer()
+{
+	if (ALCOPlayerCharacter* Player = BoundPlayer.Get())
+	{
+		Player->OnFlashlightToggled.RemoveDynamic(this, &ThisClass::HandleFlashlightToggled);
+		Player->GetWorldTimerManager().ClearTimer(FlashlightTimer);
+	}
+	if (ULCOQuickSlotComponent* QuickSlot = BoundQuickSlot.Get())
+	{
+		QuickSlot->OnQuickSlotItemUsed.RemoveDynamic(this, &ThisClass::HandleQuickSlotItemUsed);
+	}
+
+	BoundPlayer.Reset();
+	BoundQuickSlot.Reset();
+	FlashlightTimer.Invalidate();
+}
+
+void ULCOAchievementSubsystem::HandleQuickSlotItemUsed(int32 SlotIndex, FName ItemID)
+{
+	AddProgress(LCOAchievementPrivate::Consume, 1);
+}
+
+void ULCOAchievementSubsystem::HandleFlashlightToggled(bool bIsOn)
+{
+	ALCOPlayerCharacter* Player = BoundPlayer.Get();
+	if (!Player)
+	{
+		return;
+	}
+
+	FTimerManager& TimerManager = Player->GetWorldTimerManager();
+	if (bIsOn && !IsUnlocked(LCOAchievementPrivate::FlashlightTime))
+	{
+		if (!TimerManager.IsTimerActive(FlashlightTimer))
+		{
+			TimerManager.SetTimer(FlashlightTimer, FTimerDelegate::CreateUObject(this, &ThisClass::TickFlashlight), 1.f, true);
+		}
+	}
+	else
+	{
+		TimerManager.ClearTimer(FlashlightTimer);
+		FlushFlashlightTime();
+	}
+}
+
+void ULCOAchievementSubsystem::TickFlashlight()
+{
+	const ALCOPlayerCharacter* Player = BoundPlayer.Get();
+	if (!Player || !Player->IsFlashlightOn())
+	{
+		HandleFlashlightToggled(false);
+		return;
+	}
+
+	++PendingFlashlightSeconds;
+	if (PendingFlashlightSeconds >= LCOAchievementPrivate::FlashlightProgressStep)
+	{
+		FlushFlashlightTime();
+	}
+}
+
+void ULCOAchievementSubsystem::FlushFlashlightTime()
+{
+	if (PendingFlashlightSeconds <= 0)
+	{
+		return;
+	}
+
+	const int32 Seconds = PendingFlashlightSeconds;
+	PendingFlashlightSeconds = 0;
+	AddProgress(LCOAchievementPrivate::FlashlightTime, Seconds);
+
+	// 달성되면 더 셀 필요 없음
+	if (IsUnlocked(LCOAchievementPrivate::FlashlightTime))
+	{
+		if (ALCOPlayerCharacter* Player = BoundPlayer.Get())
+		{
+			Player->GetWorldTimerManager().ClearTimer(FlashlightTimer);
+		}
 	}
 }
 

@@ -56,7 +56,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Suspicion")
 	bool IsFrozen() const { return bFrozen; }
 
+	// 이 레벨에서 의심도/추격이 동작하는지. 레벨에 체이싱 매니저가 없으면(예: 본관) false이고, 의심도는 오르지도 내리지도 않는다.
+	UFUNCTION(BlueprintPure, Category = "Suspicion")
+	bool IsActiveInLevel() const { return bActiveInLevel; }
+
 protected:
+	virtual void BeginPlay() override;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Suspicion")
@@ -72,6 +78,7 @@ private:
 	void SetSuspicion(float NewValue);
 
 	bool bFrozen = false;
+	bool bActiveInLevel = true;
 	float Suspicion = 0.f;
 	float TimeSinceLastChange = 0.f;
 	bool bMaxReached = false;

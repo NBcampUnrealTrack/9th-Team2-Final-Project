@@ -24,6 +24,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Misc/FileHelper.h"
+#include "Misc/DefaultValueHelper.h"
 #include "Misc/Paths.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "NPC/LCONPCBase.h"
@@ -658,7 +659,7 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 	LastLineSpeakerID = NAME_None;
 	bActiveDialogueStartedAsFirstConversation = bPlayFirstConversation;
 	bActiveDialogueCompletedNormally = false;
-	PendingGiveEvents.Reset();
+	PendingDeferredEvents.Reset();
 	bActiveDialogueIsPostT15 = false;
 	bActiveDialogueConfirms407 = false;
 	LastVoicePlaybackTime = -FLT_MAX;
@@ -670,7 +671,7 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 		ActiveFlow = FLCODialogueFlow();
 		VisibleChoiceTargets.Empty();
 	}
-	else if (!LoadFlowForDialogueID(ActiveDialogueID))
+	else if (!LoadFlowForDialogueID(ActiveDialogueID, IsValid(InNPC)))
 	{
 		ActiveNPC.Reset();
 		Interactor.Reset();
@@ -776,18 +777,18 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	const bool bCompletedFirstConversation = bActiveDialogueStartedAsFirstConversation && bCompletedNormally
 		&& ActiveNodeID != NotebookConfiscatedNodeID;
 
-	// 모아 둔 GIVE_ 이벤트: 정상 완료면 닫은 뒤 지급, 아니면 버림
-	TArray<FName> GiveEventsToGrant;
+	// 보류한 이벤트: 정상 완료면 닫은 뒤 순서대로 처리, 아니면 버림
+	TArray<FName> DeferredEventsToProcess;
 	if (bCompletedNormally)
 	{
-		GiveEventsToGrant = PendingGiveEvents;
+		DeferredEventsToProcess = PendingDeferredEvents;
 	}
-	else if (PendingGiveEvents.Num() > 0)
+	else if (PendingDeferredEvents.Num() > 0)
 	{
-		UE_LOG(LogTemp, Log, TEXT("[LCODialogue] Dialogue %s closed before completion -> %d pending GIVE event(s) discarded"),
-			*ClosingDialogueID.ToString(), PendingGiveEvents.Num());
+		UE_LOG(LogTemp, Log, TEXT("[LCODialogue] Dialogue %s closed before completion -> %d deferred event(s) discarded"),
+			*ClosingDialogueID.ToString(), PendingDeferredEvents.Num());
 	}
-	PendingGiveEvents.Reset();
+	PendingDeferredEvents.Reset();
 
 	ClearAutoAdvanceTimer();
 	ClearTypewriterTimer();
@@ -831,11 +832,10 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	Interactor.Reset();
 	OnDialogueWidgetClosed.Broadcast(NPC, ClosingDialogueID, bCompletedNormally, bCompletedFirstConversation);
 
-	// 대화 진행 기록(첫 대화 완료 등)이 반영된 뒤 지급 → 이정표 달성 연출도 대화가 닫힌 뒤 나옴
-	// 이미 가지고 있으면 지급하지 않는 기존 확인은 HandleDefaultDialogueEvent 안에 그대로 있음
-	for (const FName& GiveEvent : GiveEventsToGrant)
+	// 대화 진행 기록(첫 대화 완료 등)이 반영된 뒤 이벤트를 순서대로 처리한다.
+	for (const FName& DeferredEvent : DeferredEventsToProcess)
 	{
-		HandleDefaultDialogueEvent(GiveEvent);
+		HandleDefaultDialogueEvent(DeferredEvent);
 	}
 }
 
@@ -901,7 +901,7 @@ void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 	StartNode(SelectedTarget);
 }
 
-bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID)
+bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCEntryNodes)
 {
 	ActiveFlow = FLCODialogueFlow();
 	VisibleChoiceTargets.Empty();
@@ -1114,14 +1114,17 @@ bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID)
 		}
 	}
 
-	if (!ActiveFlow.Nodes.Contains(FirstNodeID))
+	if (bCheckNPCEntryNodes)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no FIRST_01 node: %s"), *FlowPath);
-	}
+		if (!ActiveFlow.Nodes.Contains(FirstNodeID))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no FIRST_01 node: %s"), *FlowPath);
+		}
 
-	if (!ActiveFlow.Nodes.Contains(DefaultNodeID))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no DEFAULT_01 node: %s"), *FlowPath);
+		if (!ActiveFlow.Nodes.Contains(DefaultNodeID))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Dialogue flow has no DEFAULT_01 node: %s"), *FlowPath);
+		}
 	}
 
 	return true;
@@ -1263,11 +1266,22 @@ void ULCODialogueWidget::ShowCurrentLine()
 	{
 		// Mark before any inventory/delegate callback can refresh or replace the dialogue.
 		bActiveNodeEventDispatched = true;
-		// GIVE_ 아이템 지급은 대화가 정상 완료될 때까지 미룸 (CloseDialogue에서 지급 / 폐기)
+		// 인벤토리 / 상태 변경은 대화가 정상 완료될 때까지 미룸 (CloseDialogue에서 처리 / 폐기)
 		// 그 외 이벤트와 OnDialogueEvent 알림은 지금처럼 이 대사에서 바로 처리
-		if (EventID.ToString().StartsWith(TEXT("GIVE_"), ESearchCase::CaseSensitive))
+		const FString EventName = EventID.ToString();
+		const bool bGiveEvent = EventName.StartsWith(TEXT("GIVE_"), ESearchCase::CaseSensitive);
+		if (bGiveEvent || EventName.StartsWith(TEXT("FLAG_"), ESearchCase::CaseSensitive)
+			|| EventName.StartsWith(TEXT("TAKE_"), ESearchCase::CaseSensitive))
 		{
-			PendingGiveEvents.AddUnique(EventID);
+			// 다른 NPC의 기존 단일 지급 이벤트 중복 제거는 유지한다.
+			if (bGiveEvent && !EventName.Contains(TEXT("*")) && ActiveDialogueID != FName(TEXT("Bartender")))
+			{
+				PendingDeferredEvents.AddUnique(EventID);
+			}
+			else
+			{
+				PendingDeferredEvents.Add(EventID);
+			}
 		}
 		else
 		{
@@ -1287,9 +1301,48 @@ void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 {
 	const FString EventName = EventID.ToString();
 	const FString GivePrefix(TEXT("GIVE_"));
-	if (!EventName.StartsWith(GivePrefix, ESearchCase::CaseSensitive)) return;
+	const FString TakePrefix(TEXT("TAKE_"));
+	const FString FlagPrefix(TEXT("FLAG_"));
+	if (EventName.StartsWith(FlagPrefix, ESearchCase::CaseSensitive))
+	{
+		const FName FlagName(*EventName.RightChop(FlagPrefix.Len()).TrimStartAndEnd());
+		if (FlagName.IsNone())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has no state flag name"), *EventName);
+			return;
+		}
+		if (ULCOStorySubsystem* Story = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+		{
+			Story->SetStateFlag(FlagName);
+		}
+		return;
+	}
 
-	const FName ItemID(*EventName.RightChop(GivePrefix.Len()).TrimStartAndEnd());
+	const bool bGiveEvent = EventName.StartsWith(GivePrefix, ESearchCase::CaseSensitive);
+	const bool bTakeEvent = EventName.StartsWith(TakePrefix, ESearchCase::CaseSensitive);
+	if (!bGiveEvent && !bTakeEvent) return;
+
+	FString ItemName = EventName.RightChop(bGiveEvent ? GivePrefix.Len() : TakePrefix.Len()).TrimStartAndEnd();
+	int32 Quantity = 1;
+	bool bExplicitQuantity = false;
+	if (bGiveEvent)
+	{
+		FString QuantityText;
+		FString ParsedItemName;
+		if (ItemName.Split(TEXT("*"), &ParsedItemName, &QuantityText))
+		{
+			bExplicitQuantity = true;
+			ItemName = ParsedItemName.TrimStartAndEnd();
+			QuantityText.TrimStartAndEndInline();
+			if (!FDefaultValueHelper::ParseInt(QuantityText, Quantity) || Quantity < 1)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has an invalid item quantity; using 1"), *EventName);
+				Quantity = 1;
+			}
+		}
+	}
+
+	const FName ItemID(*ItemName);
 	if (ItemID.IsNone())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has no item ID"), *EventName);
@@ -1310,7 +1363,16 @@ void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s': player inventory not found"), *EventName);
 		return;
 	}
-	if (Inventory->HasItem(ItemID)) return;
+	if (bTakeEvent)
+	{
+		if (!Inventory->RemoveItem(ItemID, 1))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s': item '%s' is not available to remove"),
+				*EventName, *ItemID.ToString());
+		}
+		return;
+	}
+	if (!bExplicitQuantity && Inventory->HasItem(ItemID)) return;
 	if (!Inventory->GetItemData(ItemID))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s': item '%s' is missing from the inventory ItemDataTable"),
@@ -1318,7 +1380,7 @@ void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 		return;
 	}
 
-	Inventory->AddItem(ItemID, 1);
+	Inventory->AddItem(ItemID, Quantity);
 }
 
 bool ULCODialogueWidget::ConfirmActiveNode()
@@ -1429,11 +1491,15 @@ void ULCODialogueWidget::CompleteActiveConversation()
 			}
 		}
 	}
-	else if (ReportKeyword == FName(TEXT("K07")))
+	else if (bHasReportEvidence && ReportKeyword == FName(TEXT("K07")))
 	{
-		// The existing API blocks END 3 when K03 is owned and has no ending checkpoint UI.
-		// Keep this branch as a dialogue skeleton until that external contract is updated.
-		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Manager K07 report is not connected: END 3/checkpoint integration required"));
+		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		{
+			if (Story->CanReportToManager(ELCOStoryFlag::K07))
+			{
+				Story->ReportToManager(ELCOStoryFlag::K07);
+			}
+		}
 	}
 }
 
@@ -1961,8 +2027,8 @@ void ULCODialogueWidget::RefreshSeniorCleanerChoices()
 
 bool ULCODialogueWidget::IsConditionMet(FName Condition) const
 {
-	// Extended expressions are deliberately limited to SeniorCleaner.
-	if (ActiveDialogueID != FName(TEXT("SeniorCleaner"))) return IsSingleConditionMet(Condition);
+	static const TSet<FName> ExtendedConditionDialogueIDs = { TEXT("SeniorCleaner"), TEXT("Bartender") };
+	if (!ExtendedConditionDialogueIDs.Contains(ActiveDialogueID)) return IsSingleConditionMet(Condition);
 	if (Condition.IsNone()) return true;
 	TArray<FString> Terms;
 	Condition.ToString().ParseIntoArray(Terms, TEXT("&"), false);
@@ -1974,7 +2040,8 @@ bool ULCODialogueWidget::IsConditionMet(FName Condition) const
 		if (Term.IsEmpty() || Term.Contains(TEXT("!"))) return false;
 		const FName Token(*Term);
 		bool bMet = false;
-		if (Token == FName(TEXT("NOTEBOOK_CONFISCATED")) || Term.StartsWith(TEXT("SC_")))
+		if (ActiveDialogueID == FName(TEXT("SeniorCleaner"))
+			&& (Token == FName(TEXT("NOTEBOOK_CONFISCATED")) || Term.StartsWith(TEXT("SC_"))))
 		{
 			const ULCODialogueSubsystem* Dialogue = GetOwningLocalPlayer() ? GetOwningLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
 			bMet = Dialogue && Dialogue->HasSeniorCleanerState(Token);
@@ -1999,8 +2066,9 @@ bool ULCODialogueWidget::IsSingleConditionMet(FName Condition) const
 	{
 		if (Story->IsCurrentObjective(Condition)) return true;
 
-		// 선배 통화: 상태 플래그도 조건으로 사용 (예: PhotoQuest_ReadyToReport)
-		if (ActiveDialogueID == FName(TEXT("WorkSenior")) && Story->HasStateFlag(Condition)) return true;
+		// 선배 통화 / 바텐더: 상태 플래그도 조건으로 사용.
+		if ((ActiveDialogueID == FName(TEXT("WorkSenior")) || ActiveDialogueID == FName(TEXT("Bartender")))
+			&& Story->HasStateFlag(Condition)) return true;
 	}
 
 	if (UsesActOneNotebookConditions())

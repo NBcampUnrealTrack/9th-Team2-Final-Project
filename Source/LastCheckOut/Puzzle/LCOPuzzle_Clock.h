@@ -9,6 +9,7 @@ class APlayerController;
 class ULCOInteractComponent;
 class USoundBase;
 class USoundAttenuation;
+class USoundClass;
 class UAudioComponent;
 
 // 괘종시계 퍼즐
@@ -197,17 +198,30 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.05", Units = "s"))
 	float SolvedSoundInterval = 1.5f;
 
-	// 초침 소리: 게임 내내 시계 위치에서 반복 재생 (사운드 자체의 Looping 설정과 상관없이 끝나면 다시 재생). 비워두면 재생 안 함
+	// 초침 소리: 퍼즐을 풀고 정답 종소리가 모두 끝난 뒤부터 시계 위치에서 반복 재생 (시계가 다시 움직이기 시작한 느낌)
+	// 사운드 자체의 Looping 설정과 상관없이 끝나면 다시 재생. 이어하기로 해결 상태가 복원되면 바로 재생. 비워두면 재생 안 함
 	// 기본: SFX_Clock
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
 	TObjectPtr<USoundBase> TickingSound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.0"))
-	float TickingVolume = 0.6f;
+	float TickingVolume = 0.3f;
 
-	// 초침 소리 거리 감쇠 (가까이 가야 들리도록). 기본: ATT_SFX_Default
+	// 초침 소리의 사운드 클래스 (옵션의 효과음 볼륨 적용). 비워두면 사운드 에셋의 설정 사용. 기본: SC_SFX
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
+	TObjectPtr<USoundClass> TickingSoundClass;
+
+	// 초침 소리 거리 감쇠의 기본 설정. 기본: ATT_SFX_Default (아래 두 거리로 범위만 덮어씀)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
 	TObjectPtr<USoundAttenuation> TickingAttenuation;
+
+	// 이 거리 안에서는 최대 볼륨 (cm)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.0", Units = "cm"))
+	float TickingInnerRadius = 100.f;
+
+	// 최대 볼륨 거리 바깥으로 이만큼 가면 안 들림 (cm). 0이면 감쇠 설정의 값 그대로
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound", meta = (ClampMin = "0.0", Units = "cm"))
+	float TickingFalloffDistance = 500.f;
 
 	// 초침 소리 재생용
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|Sound")
@@ -227,6 +241,9 @@ protected:
 
 private:
 	void PlayHandTurnSound();
+
+	// 초침 소리 반복 재생 시작 (해결 시 / 해결 상태 복원 시)
+	void StartTickingSound();
 
 	// 초침 소리가 끝나면 다시 재생 (반복)
 	UFUNCTION()
@@ -311,4 +328,7 @@ private:
 
 	FTimerHandle ChimeTimerHandle;
 	int32 RemainingChimes = 0;
+
+	// 종소리가 끝난 뒤 초침 소리 시작
+	FTimerHandle TickingStartTimerHandle;
 };

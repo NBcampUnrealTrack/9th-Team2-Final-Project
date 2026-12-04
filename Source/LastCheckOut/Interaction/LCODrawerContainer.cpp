@@ -6,9 +6,16 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Item/LCOFieldItem.h"
+#include "UObject/ConstructorHelpers.h"
 
 ALCODrawerContainer::ALCODrawerContainer()
 {
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultHollowHitboxMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (DefaultHollowHitboxMesh.Succeeded())
+	{
+		HollowHitboxMesh = DefaultHollowHitboxMesh.Object;
+	}
+
 	DrawerOpenPrompt = NSLOCTEXT("LCOInteraction", "DrawerOpenPrompt", "서랍 열기");
 	DrawerClosePrompt = NSLOCTEXT("LCOInteraction", "DrawerClosePrompt", "서랍 닫기");
 	ContentsPrompt = NSLOCTEXT("LCOInteraction", "DrawerContentsPrompt", "살펴보기");
@@ -16,6 +23,24 @@ ALCODrawerContainer::ALCODrawerContainer()
 
 void ALCODrawerContainer::BeginPlay()
 {
+	// 쿡된 레벨에서는 OnConstruction이 실행되지 않아 판정 박스가 없을 수 있다.
+	const UPrimitiveComponent* DrawerMesh = FindDrawerMesh();
+	const TInlineComponentArray<ULCOInteractComponent*> ExistingHitboxes(this);
+	const TCHAR* PartNames[] = { TEXT("HollowFloor"), TEXT("HollowWallMinX"), TEXT("HollowWallMaxX"), TEXT("HollowWallMinY"), TEXT("HollowWallMaxY") };
+	for (const TCHAR* PartName : PartNames)
+	{
+		const bool bHasPart = ExistingHitboxes.ContainsByPredicate([DrawerMesh, PartName](const ULCOInteractComponent* Component)
+		{
+			return IsValid(Component) && Component->IsRegistered() && Component->GetStaticMesh()
+				&& Component->GetAttachParent() == DrawerMesh && Component->GetFName().GetPlainNameString() == PartName;
+		});
+		if (!bHasPart)
+		{
+			BuildHollowCollision();
+			break;
+		}
+	}
+
 	// Super에서도 BP BeginPlay / OnInitialized가 실행되므로 닫힌 위치에서 먼저 붙인다.
 	AttachFieldItemsToDrawer();
 
@@ -64,9 +89,10 @@ void ALCODrawerContainer::BuildHollowCollision()
 	}
 
 	const UStaticMesh* Mesh = DrawerMesh->GetStaticMesh();
-	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* CubeMesh = HollowHitboxMesh.Get();
 	if (!Mesh || !CubeMesh)
 	{
+		DrawerMesh->SetCollisionEnabled(OriginalCollision);
 		return;
 	}
 
@@ -102,15 +128,44 @@ void ALCODrawerContainer::BuildHollowCollision()
 
 	// 기본 Cube 메시는 한 변 100cm, 피벗이 가운데
 	const FVector CubeSize = CubeMesh->GetBoundingBox().GetSize();
+	if (CubeSize.X <= KINDA_SMALL_NUMBER || CubeSize.Y <= KINDA_SMALL_NUMBER || CubeSize.Z <= KINDA_SMALL_NUMBER)
+	{
+		DrawerMesh->SetCollisionEnabled(OriginalCollision);
+		return;
+	}
+
+	const TInlineComponentArray<ULCOInteractComponent*> ExistingHitboxes(this);
 	for (const FHollowPart& Part : Parts)
 	{
+		ULCOInteractComponent* Hitbox = nullptr;
+		for (ULCOInteractComponent* ExistingHitbox : ExistingHitboxes)
+		{
+			if (IsValid(ExistingHitbox) && ExistingHitbox->GetAttachParent() == DrawerMesh
+				&& ExistingHitbox->GetFName().GetPlainNameString() == Part.Name)
+			{
+				Hitbox = ExistingHitbox;
+				break;
+			}
+		}
+
 		// 생성 방식을 UserConstructionScript로 두면 OnConstruction을 다시 돌 때 엔진이 이전 박스를 지운다
-		ULCOInteractComponent* Hitbox = NewObject<ULCOInteractComponent>(this, MakeUniqueObjectName(this, ULCOInteractComponent::StaticClass(), FName(Part.Name)), RF_Transient | RF_TextExportTransient);
+		if (!Hitbox)
+		{
+			Hitbox = NewObject<ULCOInteractComponent>(this, MakeUniqueObjectName(this, ULCOInteractComponent::StaticClass(), FName(Part.Name)), RF_Transient | RF_TextExportTransient);
+		}
+		if (!Hitbox)
+		{
+			DrawerMesh->SetCollisionEnabled(OriginalCollision);
+			return;
+		}
 		Hitbox->CreationMethod = EComponentCreationMethod::UserConstructionScript;
 		Hitbox->SetHitboxOnly(true);
 		Hitbox->SetStaticMesh(CubeMesh);
 		Hitbox->SetMobility(DrawerMesh->Mobility);
-		Hitbox->SetupAttachment(DrawerMesh);
+		if (!Hitbox->IsRegistered())
+		{
+			Hitbox->SetupAttachment(DrawerMesh);
+		}
 		Hitbox->SetRelativeLocation(Part.Center);
 		Hitbox->SetRelativeScale3D(Part.Size / CubeSize);
 
@@ -126,7 +181,15 @@ void ALCODrawerContainer::BuildHollowCollision()
 		Hitbox->SetCastShadow(false);
 		Hitbox->SetCanEverAffectNavigation(false);
 
-		Hitbox->RegisterComponent();
+		if (!Hitbox->IsRegistered())
+		{
+			Hitbox->RegisterComponent();
+		}
+		if (!Hitbox->IsRegistered())
+		{
+			DrawerMesh->SetCollisionEnabled(OriginalCollision);
+			return;
+		}
 	}
 
 	// 꽉 찬 서랍 메시 충돌은 끔 (외곽선 / 상호작용 대상 역할은 그대로)

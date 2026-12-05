@@ -1,6 +1,7 @@
 #include "LCOMainMenuPlayerController.h"
 
 #include "LCOMainMenuWidget.h"
+#include "UI/LCODialogueLogSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -11,6 +12,12 @@ void ALCOMainMenuPlayerController::BeginPlay()
 	if (!IsLocalController())
 	{
 		return;
+	}
+
+	// 메인 메뉴로 오면 대화 로그 비우기 (이어하기로 들어가도 이전 세션 대사는 남기지 않음)
+	if (ULCODialogueLogSubsystem* DialogueLog = ULCODialogueLogSubsystem::Get(this))
+	{
+		DialogueLog->Clear();
 	}
 
 	SetupMenuCamera();

@@ -6,6 +6,7 @@
 
 class UInputMappingContext;
 class UInputAction;
+class ULCODialogueLogWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOMenuRequested);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOPuzzleExitRequested, AActor*, PuzzleActor);
@@ -50,6 +51,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Puzzle")
 	void EndPuzzleView();
 
+	// ---------- 대화 로그 ----------
+
+	// L 키 / 대화 중 로그 버튼: 로그 창 열기 / 닫기 (열 수 없는 상태면 무시)
+	UFUNCTION(BlueprintCallable, Category = "LCO|DialogueLog")
+	void ToggleDialogueLog();
+
+	// 로그 창이 열려 있으면 닫고 true (일시정지 메뉴가 ESC를 받았을 때 로그 창만 닫는 용도)
+	bool CloseDialogueLogIfOpen();
+
+	UFUNCTION(BlueprintPure, Category = "LCO|DialogueLog")
+	bool IsDialogueLogOpen() const;
+
 	// 퍼즐 액터가 사라지면 자동으로 false
 	UFUNCTION(BlueprintPure, Category = "LCO|Puzzle")
 	bool IsInPuzzleView() const { return CurrentPuzzleActor.IsValid(); }
@@ -65,6 +78,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	void RequestInventory();
 	void RequestNotebook();
@@ -90,11 +104,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> OptionsAction;
 
+	// 대화 로그 창 클래스 (비우면 C++ 기본 ULCODialogueLogWidget)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog")
+	TSubclassOf<ULCODialogueLogWidget> DialogueLogWidgetClass;
+
 private:
 	bool bInUIMode = false;
 
 	// SetUIMode(true)가 이동·시점 차단을 하나 걸어 둔 상태인지 (닫을 때 그 하나만 해제)
 	bool bUIModeInputBlocked = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCODialogueLogWidget> DialogueLogWidget;
 	// 현재 보고 있는 퍼즐 (없으면 퍼즐 보기 아님)
 	TWeakObjectPtr<AActor> CurrentPuzzleActor;
 };

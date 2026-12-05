@@ -1400,6 +1400,6 @@ bool ULCOGameSettingsSubsystem::IsKeyBlocked(const FKey& Key)
 		return true;
 	}
 
-	// ESC / O: 옵션(일시정지) 고정 키, Windows 키: 시스템 키
-	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::LeftCommand || Key == EKeys::RightCommand;
+	// ESC / O: 옵션(일시정지) 고정 키, L: 대화 로그 고정 키, Windows 키: 시스템 키
+	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::LeftCommand || Key == EKeys::RightCommand;
 }

@@ -2,6 +2,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "UI/LCODialogueLogWidget.h"
+#include "InputKeyEventArgs.h"
 
 void ALCOPlayerController::BeginPlay()
 {
@@ -55,6 +57,59 @@ void ALCOPlayerController::SetupInputComponent()
 	{
 		EIC->BindAction(OptionsAction, ETriggerEvent::Started, this, &ALCOPlayerController::RequestOptions);
 	}
+}
+
+bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// 대화 로그 (L): Enhanced Input 컴포넌트는 BindKey를 막아 두어 여기서 직접 처리
+	// 게임 입력으로 넘어온 키만 들어옴 (로그 창 / 대화창이 처리한 키는 오지 않음). 일시정지 중에도 불려서 포커스를 잃어도 L로 닫힘
+	// L은 키 설정에서 다른 동작에 지정할 수 없게 막음 (ULCOGameSettingsSubsystem::IsKeyBlocked)
+	if (Params.Key == EKeys::L && Params.Event == IE_Pressed)
+	{
+		ToggleDialogueLog();
+		return true;
+	}
+
+	return Super::InputKey(Params);
+}
+
+void ALCOPlayerController::ToggleDialogueLog()
+{
+	if (CloseDialogueLogIfOpen())
+	{
+		return;
+	}
+
+	if (!ULCODialogueLogWidget::CanOpenFor(this))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Dialogue log blocked in current state"));
+		return;
+	}
+
+	if (!DialogueLogWidget)
+	{
+		TSubclassOf<ULCODialogueLogWidget> WidgetClass = DialogueLogWidgetClass ? DialogueLogWidgetClass : TSubclassOf<ULCODialogueLogWidget>(ULCODialogueLogWidget::StaticClass());
+		DialogueLogWidget = CreateWidget<ULCODialogueLogWidget>(this, WidgetClass);
+	}
+	if (DialogueLogWidget)
+	{
+		DialogueLogWidget->OpenLog();
+	}
+}
+
+bool ALCOPlayerController::CloseDialogueLogIfOpen()
+{
+	if (DialogueLogWidget && DialogueLogWidget->IsLogOpen())
+	{
+		DialogueLogWidget->CloseLog();
+		return true;
+	}
+	return false;
+}
+
+bool ALCOPlayerController::IsDialogueLogOpen() const
+{
+	return DialogueLogWidget && DialogueLogWidget->IsLogOpen();
 }
 
 void ALCOPlayerController::SetUIMode(bool bEnable)

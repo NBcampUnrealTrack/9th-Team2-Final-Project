@@ -234,6 +234,12 @@ void ULCOPauseMenuWidget::CloseOtherMenus()
 		}
 	}
 
+	// 대화 로그 창 (보통은 ESC가 로그 창을 먼저 닫아서 여기까지 오지 않음)
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
+	{
+		LCOPC->CloseDialogueLogIfOpen();
+	}
+
 	// 퀵슬롯 휠: 취소로 닫음 (선택 실행 없음). 휠이 건 시점 고정·슬로우 모션도 같이 풀림
 	if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(PC->GetPawn()))
 	{
@@ -292,6 +298,15 @@ bool ULCOPauseMenuWidget::CloseOpenGameWindows()
 
 	bool bClosedAny = false;
 	TArray<UUserWidget*> FoundWidgets;
+
+	// 대화 로그 창: ESC는 로그 창만 닫고 일시정지 메뉴는 열지 않음 (로그 창이 포커스를 잃었을 때 ESC가 여기로 옴)
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
+	{
+		if (LCOPC->CloseDialogueLogIfOpen())
+		{
+			return true;
+		}
+	}
 
 	// 휴대폰 메뉴 (보고 대기 중이면 Esc 무시)
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOPhoneMenuWidget::StaticClass(), false);

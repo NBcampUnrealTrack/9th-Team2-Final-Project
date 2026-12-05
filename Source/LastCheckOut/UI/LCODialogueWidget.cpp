@@ -884,7 +884,7 @@ void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
 		return;
 	}
 
-	// 메뉴를 닫을 때 ALCOPlayerController::SetUIMode(false)가 이동·시점 차단을 전부 풀었으므로 이 대화 몫을 다시 건다
+	// SetUIMode(false)는 이제 메뉴 몫만 풀어서 대화 차단은 남아 있음. 혹시 다른 곳에서 차단이 전부 풀렸을 때만 이 대화 몫을 다시 건다
 	// (차단 플래그는 그대로라 대화가 끝날 때 RestoreGameInputMode가 한 번만 해제)
 	if (bDialogueInputModeApplied && InputModePlayerController.Get() == PC)
 	{

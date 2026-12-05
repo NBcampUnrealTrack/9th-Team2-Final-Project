@@ -69,16 +69,27 @@ void ALCOPlayerController::SetUIMode(bool bEnable)
 		SetInputMode(InputMode);
 		bShowMouseCursor = true;
 
-		SetIgnoreMoveInput(true);
-		SetIgnoreLookInput(true);
+		// 이동·시점 차단은 카운트 방식 → UI 모드 몫으로 한 번만 추가 (이미 걸려 있으면 중복으로 쌓지 않음)
+		if (!bUIModeInputBlocked)
+		{
+			SetIgnoreMoveInput(true);
+			SetIgnoreLookInput(true);
+			bUIModeInputBlocked = true;
+		}
 	}
 	else
 	{
 		SetInputMode(FInputModeGameOnly());
 		bShowMouseCursor = false;
 
-		ResetIgnoreMoveInput();
-		ResetIgnoreLookInput();
+		// UI 모드가 건 차단 한 번만 되돌림 → 메뉴를 열기 전의 차단 상태로 복귀
+		// (예전에는 Reset으로 전부 풀어서 택시 연출 / 대화 / 공포 연출 등이 건 차단까지 같이 풀렸음)
+		if (bUIModeInputBlocked)
+		{
+			SetIgnoreMoveInput(false);
+			SetIgnoreLookInput(false);
+			bUIModeInputBlocked = false;
+		}
 	}
 }
 

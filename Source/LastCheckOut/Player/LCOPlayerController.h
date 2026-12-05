@@ -92,6 +92,9 @@ protected:
 
 private:
 	bool bInUIMode = false;
+
+	// SetUIMode(true)가 이동·시점 차단을 하나 걸어 둔 상태인지 (닫을 때 그 하나만 해제)
+	bool bUIModeInputBlocked = false;
 	// 현재 보고 있는 퍼즐 (없으면 퍼즐 보기 아님)
 	TWeakObjectPtr<AActor> CurrentPuzzleActor;
 };

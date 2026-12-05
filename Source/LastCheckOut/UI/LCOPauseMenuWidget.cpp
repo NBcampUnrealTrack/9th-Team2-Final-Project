@@ -12,6 +12,8 @@
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCODialogueWidget.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCONotebookWidget.h"
 #include "UI/LCOPhoneMenuWidget.h"
@@ -229,6 +231,18 @@ void ULCOPauseMenuWidget::CloseOtherMenus()
 		if (Inventory && Inventory->GetOwningPlayer() == PC && Inventory->IsInViewport())
 		{
 			Inventory->CloseInventory();
+		}
+	}
+
+	// 퀵슬롯 휠: 취소로 닫음 (선택 실행 없음). 휠이 건 시점 고정·슬로우 모션도 같이 풀림
+	if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(PC->GetPawn()))
+	{
+		if (ULCOQuickSlotComponent* QuickSlot = PlayerCharacter->GetQuickSlot())
+		{
+			if (QuickSlot->IsWheelOpen())
+			{
+				QuickSlot->CancelWheel();
+			}
 		}
 	}
 

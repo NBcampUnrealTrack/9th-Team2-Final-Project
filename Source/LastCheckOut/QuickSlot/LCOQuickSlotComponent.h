@@ -87,7 +87,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool IsWheelOpen() const { return bWheelOpen; }
-	void CancelWheel();
 
 	// 휠을 취소로 닫음 (선택 실행 없음, 시점 고정·슬로우 해제). 일시정지 메뉴를 열 때 사용
 	void CancelWheel();

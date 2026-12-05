@@ -1174,8 +1174,3 @@ bool ULCOQuickSlotComponent::IsActionRestricted() const
 	const ALCOPlayerController* PC = Pawn ? Cast<ALCOPlayerController>(Pawn->GetController()) : nullptr;
 	return PC && PC->IsActionRestricted();
 }
-
-void ULCOQuickSlotComponent::CancelWheel()
-{
-	CloseWheel(false);
-}

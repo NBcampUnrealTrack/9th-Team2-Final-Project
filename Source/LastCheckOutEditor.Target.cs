@@ -11,5 +11,6 @@ public class LastCheckOutEditorTarget : TargetRules
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.Add("LastCheckOut");
+		ExtraModuleNames.Add("LastCheckOutEditor");
 	}
 }

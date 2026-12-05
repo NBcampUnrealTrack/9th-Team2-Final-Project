@@ -1,6 +1,7 @@
 #include "UI/LCOAudioSettingsSubsystem.h"
 
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundClass.h"
@@ -43,8 +44,7 @@ void ULCOAudioSettingsSubsystem::Deinitialize()
 		AudioDeviceRegistrationHandle.Reset();
 	}
 
-	SoundMixPushedWorldId = 0;
-	SoundMixPushedAudioDeviceId = Audio::FDeviceId(INDEX_NONE);
+	SoundMixPushedWorldIdByDevice.Reset();
 
 	Super::Deinitialize();
 }
@@ -107,35 +107,48 @@ void ULCOAudioSettingsSubsystem::ApplyAudioSettings()
 
 void ULCOAudioSettingsSubsystem::ApplyAudioSettingsForWorld(const UWorld* World)
 {
+	if (!ShouldHandleWorld(World))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Cannot apply audio settings: invalid game world World=%s"), *GetNameSafe(World));
+		return;
+	}
+
+	// 등록이 끝난 월드는 자기 장치를 돌려줌 (슬라이더 변경 등 평소 호출)
+	const FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
+	ApplyAudioSettingsToDevice(AudioDeviceHandle.GetAudioDevice(), AudioDeviceHandle.GetDeviceID(), World);
+}
+
+void ULCOAudioSettingsSubsystem::ApplyAudioSettingsToDevice(FAudioDevice* AudioDevice, Audio::FDeviceId AudioDeviceId, const UWorld* World)
+{
 	USoundMix* SoundMix = LoadSoundMix();
 	if (!SoundMix)
 	{
 		return;
 	}
 
-	if (!World)
+	if (!AudioDevice)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Cannot apply audio settings: no world"));
+		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Cannot apply audio settings: no audio device World=%s AudioDeviceId=%u"),
+			*GetNameSafe(World),
+			AudioDeviceId);
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] ApplyAudioSettings: World=%s Mix=%s Master=%.3f BGM=%.3f SFX=%.3f Voice=%.3f"),
+	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] ApplyAudioSettings: World=%s AudioDeviceId=%u Mix=%s Master=%.3f BGM=%.3f SFX=%.3f Voice=%.3f"),
 		*GetNameSafe(World),
+		AudioDeviceId,
 		*GetNameSafe(SoundMix),
 		MasterVolume,
 		BGMVolume,
 		SFXVolume,
 		VoiceVolume);
 
-	if (!EnsureSoundMixActive(World, SoundMix))
-	{
-		return;
-	}
+	EnsureSoundMixActive(AudioDevice, AudioDeviceId, World, SoundMix);
 
-	ApplyClassVolume(World, SoundMix, LoadSoundClass(LoadedMasterSoundClass, MasterSoundClass, TEXT("SC_Master"), bMissingMasterSoundClassWarningLogged), MasterVolume, TEXT("SC_Master"), true);
-	ApplyClassVolume(World, SoundMix, LoadSoundClass(LoadedBGMSoundClass, BGMSoundClass, TEXT("SC_BGM"), bMissingBGMSoundClassWarningLogged), BGMVolume, TEXT("SC_BGM"), false);
-	ApplyClassVolume(World, SoundMix, LoadSoundClass(LoadedSFXSoundClass, SFXSoundClass, TEXT("SC_SFX"), bMissingSFXSoundClassWarningLogged), SFXVolume, TEXT("SC_SFX"), false);
-	ApplyClassVolume(World, SoundMix, LoadSoundClass(LoadedVoiceSoundClass, VoiceSoundClass, TEXT("SC_Voice"), bMissingVoiceSoundClassWarningLogged), VoiceVolume, TEXT("SC_Voice"), false);
+	ApplyClassVolume(AudioDevice, SoundMix, LoadSoundClass(LoadedMasterSoundClass, MasterSoundClass, TEXT("SC_Master"), bMissingMasterSoundClassWarningLogged), MasterVolume, TEXT("SC_Master"), true);
+	ApplyClassVolume(AudioDevice, SoundMix, LoadSoundClass(LoadedBGMSoundClass, BGMSoundClass, TEXT("SC_BGM"), bMissingBGMSoundClassWarningLogged), BGMVolume, TEXT("SC_BGM"), false);
+	ApplyClassVolume(AudioDevice, SoundMix, LoadSoundClass(LoadedSFXSoundClass, SFXSoundClass, TEXT("SC_SFX"), bMissingSFXSoundClassWarningLogged), SFXVolume, TEXT("SC_SFX"), false);
+	ApplyClassVolume(AudioDevice, SoundMix, LoadSoundClass(LoadedVoiceSoundClass, VoiceSoundClass, TEXT("SC_Voice"), bMissingVoiceSoundClassWarningLogged), VoiceVolume, TEXT("SC_Voice"), false);
 }
 
 void ULCOAudioSettingsSubsystem::ResetToDefaults()
@@ -202,7 +215,12 @@ void ULCOAudioSettingsSubsystem::HandleWorldRegisteredToAudioDevice(const UWorld
 	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] WorldRegisteredToAudioDevice: World=%s AudioDeviceId=%u"),
 		*GetNameSafe(World),
 		AudioDeviceId);
-	ApplyAudioSettingsForWorld(World);
+
+	// 이 알림은 엔진이 월드에 장치를 넣기 전에 오므로 World->GetAudioDevice()를 쓰면 기본 장치(ID 1)가 나옴
+	// → 알림으로 받은 장치 ID로 직접 찾아서 적용 (PIE 장치 2, 3...에서도 바로 먹도록)
+	FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+	FAudioDevice* AudioDevice = DeviceManager ? DeviceManager->GetAudioDeviceRaw(AudioDeviceId) : nullptr;
+	ApplyAudioSettingsToDevice(AudioDevice, AudioDeviceId, World);
 }
 
 bool ULCOAudioSettingsSubsystem::ShouldHandleWorld(const UWorld* World) const
@@ -212,47 +230,29 @@ bool ULCOAudioSettingsSubsystem::ShouldHandleWorld(const UWorld* World) const
 		&& World->GetGameInstance() == GetGameInstance();
 }
 
-bool ULCOAudioSettingsSubsystem::EnsureSoundMixActive(const UWorld* World, USoundMix* SoundMix)
+void ULCOAudioSettingsSubsystem::EnsureSoundMixActive(FAudioDevice* AudioDevice, Audio::FDeviceId AudioDeviceId, const UWorld* World, USoundMix* SoundMix)
 {
-	if (!ShouldHandleWorld(World))
+	const uint32 WorldId = World ? World->GetUniqueID() : 0;
+	const uint32* PushedWorldId = SoundMixPushedWorldIdByDevice.Find(AudioDeviceId);
+	if (PushedWorldId && *PushedWorldId == WorldId)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Sound mix not pushed: invalid game world World=%s"), *GetNameSafe(World));
-		return false;
+		return;
 	}
 
-	const FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
-	const Audio::FDeviceId AudioDeviceId = AudioDeviceHandle.GetDeviceID();
-	FAudioDevice* AudioDevice = AudioDeviceHandle.GetAudioDevice();
-	if (!AudioDevice)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Sound mix not pushed: no audio device World=%s Mix=%s"),
-			*GetNameSafe(World),
-			*GetNameSafe(SoundMix));
-		return false;
-	}
-
-	const uint32 WorldId = World->GetUniqueID();
-	if (SoundMixPushedWorldId != WorldId || SoundMixPushedAudioDeviceId != AudioDeviceId)
-	{
-		UGameplayStatics::PushSoundMixModifier(World, SoundMix);
-		SoundMixPushedWorldId = WorldId;
-		SoundMixPushedAudioDeviceId = AudioDeviceId;
-		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Pushed sound mix: %s World=%s AudioDeviceId=%u"),
-			*GetNameSafe(SoundMix),
-			*GetNameSafe(World),
-			AudioDeviceId);
-	}
-
-	return true;
+	AudioDevice->PushSoundMixModifier(SoundMix);
+	SoundMixPushedWorldIdByDevice.Add(AudioDeviceId, WorldId);
+	UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Pushed sound mix: %s World=%s AudioDeviceId=%u"),
+		*GetNameSafe(SoundMix),
+		*GetNameSafe(World),
+		AudioDeviceId);
 }
 
-void ULCOAudioSettingsSubsystem::ApplyClassVolume(const UWorld* World, USoundMix* SoundMix, USoundClass* SoundClass, float Volume, const TCHAR* DebugName, bool bApplyToChildren)
+void ULCOAudioSettingsSubsystem::ApplyClassVolume(FAudioDevice* AudioDevice, USoundMix* SoundMix, USoundClass* SoundClass, float Volume, const TCHAR* DebugName, bool bApplyToChildren)
 {
-	if (!World || !SoundMix || !SoundClass)
+	if (!AudioDevice || !SoundMix || !SoundClass)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Skip override: %s World=%s Mix=%s Class=%s"),
+		UE_LOG(LogTemp, Warning, TEXT("[LCOAudioSettings] Skip override: %s Mix=%s Class=%s"),
 			DebugName,
-			*GetNameSafe(World),
 			*GetNameSafe(SoundMix),
 			*GetNameSafe(SoundClass));
 		return;
@@ -264,7 +264,7 @@ void ULCOAudioSettingsSubsystem::ApplyClassVolume(const UWorld* World, USoundMix
 		*GetNameSafe(SoundClass),
 		ClampedVolume,
 		bApplyToChildren ? TEXT("true") : TEXT("false"));
-	UGameplayStatics::SetSoundMixClassOverride(World, SoundMix, SoundClass, ClampedVolume, 1.0f, 0.0f, bApplyToChildren);
+	AudioDevice->SetSoundMixClassOverride(SoundMix, SoundClass, ClampedVolume, 1.0f, 0.0f, bApplyToChildren);
 }
 
 USoundMix* ULCOAudioSettingsSubsystem::LoadSoundMix()

@@ -50,8 +50,12 @@ private:
 	void HandleWorldRegisteredToAudioDevice(const UWorld* World, Audio::FDeviceId AudioDeviceId);
 	bool ShouldHandleWorld(const UWorld* World) const;
 	void ApplyAudioSettingsForWorld(const UWorld* World);
-	bool EnsureSoundMixActive(const UWorld* World, USoundMix* SoundMix);
-	void ApplyClassVolume(const UWorld* World, USoundMix* SoundMix, USoundClass* SoundClass, float Volume, const TCHAR* DebugName, bool bApplyToChildren);
+
+	// 지정한 오디오 장치에 직접 믹스 Push + 클래스별 음량 적용
+	// (월드 등록 알림 시점에는 World->GetAudioDevice()가 아직 기본 장치를 돌려주므로 장치 ID로 직접 찾아서 씀. PIE는 세션마다 장치가 따로)
+	void ApplyAudioSettingsToDevice(FAudioDevice* AudioDevice, Audio::FDeviceId AudioDeviceId, const UWorld* World);
+	void EnsureSoundMixActive(FAudioDevice* AudioDevice, Audio::FDeviceId AudioDeviceId, const UWorld* World, USoundMix* SoundMix);
+	void ApplyClassVolume(FAudioDevice* AudioDevice, USoundMix* SoundMix, USoundClass* SoundClass, float Volume, const TCHAR* DebugName, bool bApplyToChildren);
 	USoundMix* LoadSoundMix();
 	USoundClass* LoadSoundClass(TObjectPtr<USoundClass>& LoadedSoundClass, const TSoftObjectPtr<USoundClass>& SoundClass, const TCHAR* DebugName, bool& bMissingAssetWarningLogged);
 
@@ -85,8 +89,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundClass> LoadedVoiceSoundClass;
 
-	uint32 SoundMixPushedWorldId = 0;
-	Audio::FDeviceId SoundMixPushedAudioDeviceId = Audio::FDeviceId(INDEX_NONE);
+	// 장치별로 마지막에 믹스를 Push한 월드 (같은 장치·같은 월드면 다시 Push하지 않음)
+	TMap<Audio::FDeviceId, uint32> SoundMixPushedWorldIdByDevice;
 	FDelegateHandle AudioDeviceRegistrationHandle;
 
 	bool bMissingSoundMixWarningLogged = false;

@@ -13,6 +13,7 @@ class APlayerController;
 class ULCOGameSettingsSaveGame;
 class UInputMappingContext;
 class UEnhancedInputUserSettings;
+class UTextureCube;
 
 // 설정 값이 바뀌었을 때 (설정창 표시 갱신용)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOSettingsChanged);
@@ -107,6 +108,26 @@ struct FLCOGraphicsPreset
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	int32 StreamingPoolSize = -1;
 
+	// r.VT.PoolSizeScale (런타임에 즉시 적용)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float VirtualTexturePoolSizeScale = 1.f;
+
+	// r.HairStrands.Strands (런타임에 즉시 적용)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	bool bHairStrands = true;
+
+	// r.Shadow.Virtual.Enable
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	bool bVirtualShadowMaps = true;
+
+	// r.Shadow.CSM.MaxCascades (0 = 스케일러빌리티 값 유지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 CSMMaxCascades = 0;
+
+	// r.RayTracing.Enable
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	bool bRayTracing = true;
+
 	// r.MaxAnisotropy
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	int32 MaxAnisotropy = 8;
@@ -155,6 +176,14 @@ struct FLCOGraphicsPreset
 	// 창밖 풍경 큐브맵 전용 상한 (0 = 제한 없음). 패키징 게임 시작 시 적용한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	int32 WindowViewMaxSize = 0;
+
+	// 아이콘 전용 상한 (0 = 제한 없음). 패키징 게임 시작 시 적용된다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 IconMaxSize = 0;
+
+	// r.DistanceFields.BrickAtlasMaxSizeZ (0 = 변경 안 함). 패키징 게임 시작 시에만 적용한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 DistanceFieldAtlasMaxSizeZ = 0;
 };
 
 // 그래픽 / 게임플레이 설정의 저장·불러오기·적용 담당 (GameInstance 단위라 맵을 이동해도 유지)
@@ -417,9 +446,14 @@ private:
 
 	// 그룹 적용 후 세부 CVar 덮어쓰기
 	void ApplyPresetCVars(int32 Preset) const;
+	void RestoreCSMMaxCascadesOverride() const;
+	mutable TOptional<int32> CSMMaxCascadesBeforeOverride;
+	mutable TOptional<int32> MegaLightsBeforeRayTracingOverride;
 
 	// 패키징 게임 시작 시에만 활성 디바이스 프로파일에 텍스처 상한 적용.
 	void ApplyTextureSizeLimit(int32 Preset);
+	void ApplyWindowViewCubeSizeLimit(int32 Preset);
+	void ApplyDistanceFieldAtlasSizeOnStartup(int32 Preset);
 	void CaptureStartupRestartGraphics();
 	void SaveRestartGraphicsSettings(int32 Preset) const;
 	void ApplySuperLowestMotionBlur();
@@ -439,6 +473,10 @@ private:
 	TMap<FName, int32> StartupAppliedTextureGroupSizes;
 	int32 StartupTextureSizeLimit = 0;
 	int32 StartupWindowViewSizeLimit = 0;
+	int32 StartupIconSizeLimit = 0;
+	int32 StartupDistanceFieldAtlasMaxSizeZ = 0;
+	int32 DefaultDistanceFieldAtlasMaxSizeZ = 0;
+	bool bStartupDistanceFieldAtlasCaptured = false;
 	int32 StartupNanite = 1;
 	int32 StartupNanitePoolSizeMB = 0;
 	int32 DefaultNanitePoolSizeMB = 0;
@@ -453,6 +491,17 @@ private:
 	// 일반 상한 / 일반 예외 목록과 별도로 전용 상한만 적용하는 그룹.
 	UPROPERTY(Config)
 	FName WindowViewTextureGroup = TEXT("TEXTUREGROUP_Skybox");
+
+	// TextureCube는 그룹 LOD 상한을 무시하므로 시작 시 직접 밉을 제한한다.
+	UPROPERTY(Config)
+	TSoftObjectPtr<UTextureCube> WindowViewCubeTexture = TSoftObjectPtr<UTextureCube>(FSoftObjectPath(TEXT("/Game/HDRI/Outdoor_Tex_2K.Outdoor_Tex_2K")));
+
+	// 맵 이동 / GC 후 원본 크기로 다시 로드되지 않도록 유지한다.
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureCube> LoadedWindowViewCube;
+
+	UPROPERTY(Config)
+	FName IconTextureGroup = TEXT("TEXTUREGROUP_Project02");
 
 	// 제한 예외 텍스처 그룹 (UI, 증거물 / 문서 / 로고 = TEXTUREGROUP_Project01 "LCO Important")
 	UPROPERTY(Config)

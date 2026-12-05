@@ -21,6 +21,10 @@
 #include "Engine/TextureLODSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Engine/TextureCube.h"
+#include "TextureResource.h"
+#include "RenderingThread.h"
+#include "RHIGlobals.h"
 
 namespace
 {
@@ -237,6 +241,7 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettings()
 	}
 
 	// 적용 + GameUserSettings.ini 저장 (명령줄 옵션은 무시)
+	RestoreCSMMaxCascadesOverride();
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
 	ApplyPresetCVars(PendingGraphicsPreset);
@@ -294,6 +299,7 @@ void ULCOGameSettingsSubsystem::ApplyGraphicsSettingsForConfirm()
 	bMotionBlurBeforeGraphicsConfirm = IsMotionBlurEnabled();
 	bGraphicsConfirmChangedMotionBlur = PendingGraphicsPreset == 0 && bMotionBlurBeforeGraphicsConfirm;
 	EngineSettings->ApplyResolutionSettings(false);
+	RestoreCSMMaxCascadesOverride();
 	EngineSettings->ApplyNonResolutionSettings();
 	ApplyPresetCVars(PendingGraphicsPreset);
 	ApplySuperLowestMotionBlur();
@@ -354,6 +360,7 @@ void ULCOGameSettingsSubsystem::RevertAppliedGraphicsSettings()
 	ApplyPresetToEngineSettings(ConfirmedGraphicsPreset);
 	EngineSettings->SetVSyncEnabled(bConfirmedVSync);
 	EngineSettings->SetFrameRateLimit(ConfirmedFrameRateLimit);
+	RestoreCSMMaxCascadesOverride();
 	EngineSettings->ApplySettings(false);
 	EngineSettings->ConfirmVideoMode();
 	ApplyPresetCVars(ConfirmedGraphicsPreset);
@@ -456,10 +463,11 @@ namespace
 
 void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 {
-	// 창밖 풍경 그룹은 일반 텍스처 상한 대상에서 분리한다. ini에 중복 지정돼도 전용 상한만 사용한다.
+	// 창밖 풍경 / 아이콘 그룹은 일반 텍스처 상한 대상에서 분리한다. ini에 중복 지정돼도 전용 상한만 사용한다.
 	TextureSizeLimitGroups.RemoveAll([this](const FString& Group)
 	{
-		return FName(*Group) == WindowViewTextureGroup;
+		const FName GroupName(*Group);
+		return GroupName == WindowViewTextureGroup || GroupName == IconTextureGroup;
 	});
 
 	if (GraphicsPresets.Num() == NumGraphicsPresets)
@@ -482,6 +490,9 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 		Preset.WindowViewMaxSize = 2048;
 	}
 	GraphicsPresets[0].WindowViewMaxSize = 1024;
+	GraphicsPresets[0].IconMaxSize = 1024;
+	GraphicsPresets[0].VirtualTexturePoolSizeScale = 0.5f;
+	GraphicsPresets[0].DistanceFieldAtlasMaxSizeZ = 8;
 	FLCOGraphicsPreset SuperLowest = GraphicsPresets[0];
 	SuperLowest.ScreenPercentage = 60.f;
 	SuperLowest.GlobalIlluminationQuality = 0;
@@ -495,8 +506,13 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 	SuperLowest.NaniteStreamingPoolSizeMB = 128;
 	SuperLowest.SkylightIntensityMultiplier = 0.3f;
 	SuperLowest.WindowViewMaxSize = 512;
+	SuperLowest.IconMaxSize = 512;
 	SuperLowest.VSMLocalLodBias = 2;
 	SuperLowest.SkeletalMeshLODBias = 1;
+	SuperLowest.bHairStrands = false;
+	SuperLowest.bVirtualShadowMaps = false;
+	SuperLowest.CSMMaxCascades = 3;
+	SuperLowest.bRayTracing = false;
 	GraphicsPresets.Insert(SuperLowest, 0);
 }
 
@@ -528,8 +544,8 @@ void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
 		}
 		else
 		{
-			// 새 사용자: 기본값 (중간)
-			Preset = DefaultGraphicsPreset;
+			// 첫 실행에만 하드웨어 지원 여부로 기본 프리셋을 선택한다.
+			Preset = GRHISupportsRayTracing ? DefaultGraphicsPreset : 0;
 
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Graphics preset default: %d (%s)"), Preset, GetGraphicsPresetName(Preset));
@@ -542,18 +558,23 @@ void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
 	PendingGraphicsPreset = Preset;
 	ConfirmedGraphicsPreset = Preset;
 
+	// GameInstance 초기화 중 월드 로드 전에 적용한다. 런타임 프리셋 변경에는 적용하지 않는다.
+	ApplyDistanceFieldAtlasSizeOnStartup(Preset);
+
 	// 엔진 설정 버전 검사를 먼저 끝냄 (버전이 다르면 그룹을 전부 기본값으로 초기화하므로 프리셋보다 먼저)
 	EngineSettings->ValidateSettings();
 
 	// 그룹 + 해상도 적용 후 세부 CVar 덮어쓰기
 	ApplyPresetToEngineSettings(Preset);
+	RestoreCSMMaxCascadesOverride();
 	EngineSettings->ApplyNonResolutionSettings();
 	EngineSettings->SaveSettings();
 	ApplyPresetCVars(Preset);
 	ApplyTextureSizeLimit(Preset);
+	ApplyWindowViewCubeSizeLimit(Preset);
 	SaveRestartGraphicsSettings(Preset);
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup restart settings: TextureLimit=%d, WindowViewLimit=%d, Nanite=%d, NanitePool=%d MB, Editor=%s"),
-		StartupTextureSizeLimit, StartupWindowViewSizeLimit, StartupNanite, StartupNanitePoolSizeMB, GIsEditor ? TEXT("true (restart settings skipped)") : TEXT("false"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup restart settings: TextureLimit=%d, WindowViewLimit=%d, IconLimit=%d, Nanite=%d, NanitePool=%d MB, Editor=%s"),
+		StartupTextureSizeLimit, StartupWindowViewSizeLimit, StartupIconSizeLimit, StartupNanite, StartupNanitePoolSizeMB, GIsEditor ? TEXT("true (restart settings skipped)") : TEXT("false"));
 
 	LogAppliedGraphics(TEXT("Startup"));
 }
@@ -591,6 +612,41 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	SetPresetCVar(TEXT("r.ScreenPercentage"), Data->ScreenPercentage);
 	SetPresetCVar(TEXT("r.Streaming.Boost"), Data->StreamingBoost);
 	SetPresetCVar(TEXT("r.Streaming.PoolSize"), Data->StreamingPoolSize);
+	SetPresetCVar(TEXT("r.VT.PoolSizeScale"), Data->VirtualTexturePoolSizeScale);
+	SetPresetCVar(TEXT("r.HairStrands.Strands"), Data->bHairStrands ? 1 : 0);
+	// DefaultEngine.ini의 프로젝트 설정 우선순위가 있어도 선택한 프리셋을 반영한다.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
+	{
+		CVar->SetWithCurrentPriority(Data->bVirtualShadowMaps ? 1 : 0);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable")))
+	{
+		CVar->SetWithCurrentPriority(Data->bRayTracing ? 1 : 0);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.EnableForProject")))
+	{
+		if (!Data->bRayTracing)
+		{
+			// 반복 적용 시에도 비활성화하기 전의 프로젝트 값을 유지한다.
+			if (!MegaLightsBeforeRayTracingOverride.IsSet()) MegaLightsBeforeRayTracingOverride = CVar->GetInt();
+			CVar->SetWithCurrentPriority(0);
+		}
+		else if (MegaLightsBeforeRayTracingOverride.IsSet())
+		{
+			CVar->SetWithCurrentPriority(MegaLightsBeforeRayTracingOverride.GetValue());
+			MegaLightsBeforeRayTracingOverride.Reset();
+		}
+	}
+	// 모든 호출 경로에서 엔진의 스케일러빌리티 적용 이후에 덮어쓴다.
+	// 0인 프리셋으로 전환 / 취소하면 직전에 적용된 스케일러빌리티 값을 유지한다.
+	if (Data->CSMMaxCascades > 0)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.CSM.MaxCascades")))
+		{
+			if (!CSMMaxCascadesBeforeOverride.IsSet()) CSMMaxCascadesBeforeOverride = CVar->GetInt();
+			CVar->SetWithCurrentPriority(Data->CSMMaxCascades);
+		}
+	}
 	SetPresetCVar(TEXT("r.MaxAnisotropy"), Data->MaxAnisotropy);
 	SetPresetCVar(TEXT("foliage.DensityScale"), Data->FoliageDensityScale);
 	SetPresetCVar(TEXT("grass.DensityScale"), Data->GrassDensityScale);
@@ -622,6 +678,16 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	}
 }
 
+void ULCOGameSettingsSubsystem::RestoreCSMMaxCascadesOverride() const
+{
+	if (!CSMMaxCascadesBeforeOverride.IsSet()) return;
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.CSM.MaxCascades")))
+	{
+		CVar->SetWithCurrentPriority(CSMMaxCascadesBeforeOverride.GetValue());
+	}
+	CSMMaxCascadesBeforeOverride.Reset();
+}
+
 void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset)
 {
 	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
@@ -639,16 +705,19 @@ void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset)
 	}
 	StartupTextureSizeLimit = bApplyTextureSizeLimit ? FMath::Max(0, Data->MaxTextureSize) : 0;
 	StartupWindowViewSizeLimit = FMath::Max(0, Data->WindowViewMaxSize);
+	StartupIconSizeLimit = FMath::Max(0, Data->IconMaxSize);
 	for (int32 Index = 0; Index < TEXTUREGROUP_MAX; ++Index)
 	{
 		const TextureGroup GroupID = static_cast<TextureGroup>(Index);
 		const FString Name = StaticEnum<TextureGroup>()->GetNameStringByValue(Index);
 		const FName GroupName(*Name);
 		const bool bWindowViewGroup = GroupName == WindowViewTextureGroup;
-		// 전용 그룹은 일반 예외 목록과 무관하게 WindowViewMaxSize만 적용한다.
+		const bool bIconGroup = GroupName == IconTextureGroup;
+		// 전용 그룹은 일반 예외 목록과 무관하게 각각의 전용 상한만 적용한다.
 		// 다른 그룹의 UI / 중요 텍스처 예외는 그대로 유지한다.
-		if (!bWindowViewGroup && (!TextureSizeLimitGroups.Contains(Name) || TextureSizeLimitExemptGroups.Contains(Name))) continue;
-		const int32 SizeLimit = bWindowViewGroup ? StartupWindowViewSizeLimit : StartupTextureSizeLimit;
+		if (!bWindowViewGroup && !bIconGroup && (!TextureSizeLimitGroups.Contains(Name) || TextureSizeLimitExemptGroups.Contains(Name))) continue;
+		const int32 SizeLimit = bWindowViewGroup ? StartupWindowViewSizeLimit
+			: bIconGroup ? StartupIconSizeLimit : StartupTextureSizeLimit;
 		FTextureLODGroup& Group = LODSettings->GetTextureLODGroup(GroupID);
 		StartupBaseTextureGroupSizes.Add(FName(*Name), Group.MaxLODSize);
 		if (SizeLimit > 0)
@@ -661,6 +730,77 @@ void ULCOGameSettingsSubsystem::ApplyTextureSizeLimit(int32 Preset)
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup TextureSizeLimit: Profile=%s, Group=%s, MaxLODSize=%d (base=%d)"),
 			*Profile->GetName(), *Name, Group.MaxLODSize, StartupBaseTextureGroupSizes.FindChecked(FName(*Name)));
 	}
+}
+
+void ULCOGameSettingsSubsystem::ApplyWindowViewCubeSizeLimit(int32 Preset)
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (GIsEditor || !Data || Data->WindowViewMaxSize <= 0) return;
+
+	LoadedWindowViewCube = WindowViewCubeTexture.LoadSynchronous();
+	UTextureCube* Cube = LoadedWindowViewCube;
+	if (!Cube || FName(*StaticEnum<TextureGroup>()->GetNameStringByValue(Cube->LODGroup)) != WindowViewTextureGroup)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] WindowView cube missing or in an unexpected texture group: %s"),
+			*WindowViewCubeTexture.ToSoftObjectPath().ToString());
+		return;
+	}
+
+	FTexturePlatformData* PlatformData = Cube->GetPlatformData();
+	if (!PlatformData || PlatformData->Mips.IsEmpty()) return;
+
+	// UE 5.8 FTextureCubeResource는 LODBias / MaxLODSize를 사용하지 않고
+	// PlatformData의 크기와 전체 밉으로 RHI 리소스를 생성한다.
+	const int32 FirstMipTailIndex = PlatformData->Mips.Num() - FMath::Max(1, PlatformData->GetNumMipsInTail());
+	int32 FirstMip = 0;
+	while (FirstMip < FirstMipTailIndex
+		&& (PlatformData->Mips[FirstMip].SizeX > Data->WindowViewMaxSize
+			|| PlatformData->Mips[FirstMip].SizeY > Data->WindowViewMaxSize))
+	{
+		++FirstMip;
+	}
+	if (PlatformData->Mips[FirstMip].SizeX > Data->WindowViewMaxSize
+		|| PlatformData->Mips[FirstMip].SizeY > Data->WindowViewMaxSize)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] WindowView cube has no usable mip within limit %d: %s"),
+			Data->WindowViewMaxSize, *Cube->GetPathName());
+		return;
+	}
+	if (FirstMip == 0) return;
+
+	const int32 OriginalSize = PlatformData->SizeX;
+	// InitRHI가 참조하는 PlatformData를 바꾸기 전에 이전 리소스 해제를 완료한다.
+	Cube->ReleaseResource();
+	FlushRenderingCommands();
+	PlatformData->SizeX = PlatformData->Mips[FirstMip].SizeX;
+	PlatformData->SizeY = PlatformData->Mips[FirstMip].SizeY;
+	PlatformData->Mips.RemoveAt(0, FirstMip);
+	Cube->UpdateResource();
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup WindowView cube: %s, %d -> %d, dropped %d mips"),
+		*Cube->GetPathName(), OriginalSize, PlatformData->SizeX, FirstMip);
+}
+
+void ULCOGameSettingsSubsystem::ApplyDistanceFieldAtlasSizeOnStartup(int32 Preset)
+{
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (GIsEditor || !Data) return;
+
+	IConsoleVariable* AtlasSize = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields.BrickAtlasMaxSizeZ"));
+	if (!AtlasSize)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] CVar not found: r.DistanceFields.BrickAtlasMaxSizeZ"));
+		return;
+	}
+
+	DefaultDistanceFieldAtlasMaxSizeZ = AtlasSize->GetInt();
+	if (Data->DistanceFieldAtlasMaxSizeZ > 0)
+	{
+		AtlasSize->SetWithCurrentPriority(Data->DistanceFieldAtlasMaxSizeZ);
+	}
+	StartupDistanceFieldAtlasMaxSizeZ = AtlasSize->GetInt();
+	bStartupDistanceFieldAtlasCaptured = true;
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Startup DistanceFieldAtlasMaxSizeZ=%d (base=%d)"),
+		StartupDistanceFieldAtlasMaxSizeZ, DefaultDistanceFieldAtlasMaxSizeZ);
 }
 
 void ULCOGameSettingsSubsystem::CaptureStartupRestartGraphics()
@@ -689,12 +829,16 @@ bool ULCOGameSettingsSubsystem::RequiresGraphicsRestart() const
 {
 	const FLCOGraphicsPreset* Data = GetPresetData(PendingGraphicsPreset);
 	if (GIsEditor || !bStartupRestartGraphicsCaptured || !Data) return false;
+	const int32 DesiredAtlasSize = Data->DistanceFieldAtlasMaxSizeZ > 0
+		? Data->DistanceFieldAtlasMaxSizeZ : DefaultDistanceFieldAtlasMaxSizeZ;
+	if (bStartupDistanceFieldAtlasCaptured && StartupDistanceFieldAtlasMaxSizeZ != DesiredAtlasSize) return true;
 	const int32 DesiredPool = Data->NaniteStreamingPoolSizeMB > 0 ? Data->NaniteStreamingPoolSizeMB : DefaultNanitePoolSizeMB;
 	if (StartupNanite != (Data->bNanite ? 1 : 0) || StartupNanitePoolSizeMB != DesiredPool) return true;
 	const int32 DesiredLimit = bApplyTextureSizeLimit ? FMath::Max(0, Data->MaxTextureSize) : 0;
 	for (const auto& Pair : StartupBaseTextureGroupSizes)
 	{
-		const int32 GroupLimit = Pair.Key == WindowViewTextureGroup ? FMath::Max(0, Data->WindowViewMaxSize) : DesiredLimit;
+		const int32 GroupLimit = Pair.Key == WindowViewTextureGroup ? FMath::Max(0, Data->WindowViewMaxSize)
+			: Pair.Key == IconTextureGroup ? FMath::Max(0, Data->IconMaxSize) : DesiredLimit;
 		const int32 DesiredSize = GroupLimit > 0 ? FMath::Min(Pair.Value, GroupLimit) : Pair.Value;
 		if (StartupAppliedTextureGroupSizes.FindRef(Pair.Key) != DesiredSize) return true;
 	}

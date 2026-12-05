@@ -38,6 +38,16 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOCrouchStateChanged, bool, bIsC
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOFlashlightToggled, bool, bIsOn);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOViewfinderChanged, bool, bInViewfinder);
 
+// Save/carry format uses remaining time, independent of world time origin.
+USTRUCT()
+struct FLCOTimedBuffSaveEntry
+{
+	GENERATED_BODY()
+	UPROPERTY() FName SourceID;
+	UPROPERTY() float Amount = 0.f;
+	UPROPERTY() float RemainingTime = 0.f;
+};
+
 UENUM(BlueprintType)
 enum class ELCOViewMode : uint8
 {
@@ -225,9 +235,20 @@ public:
 	// ---------- 버프 (아이템 사용 시 InventoryComponent::UseItem에서 호출) ----------
 
 	// 일정 시간 이동속도 증가 (걷기 / 달리기 모두 +Amount)
-	// 이미 적용 중이면 수치와 시간을 새로 덮어씀 (중첩 X). Amount, Duration이 0 이하면 실패
+	// 같은 SourceID는 시간 갱신. 서로 다른 출처는 독립 만료되며 가장 큰 수치만 적용
 	UFUNCTION(BlueprintCallable, Category = "LCO|Buff")
-	bool ApplyMoveSpeedBuff(float Amount, float Duration);
+	bool ApplyMoveSpeedBuff(float Amount, float Duration, FName SourceID = NAME_None);
+	UFUNCTION(BlueprintCallable, Category = "LCO|Buff")
+	bool ApplyStaminaRegenBuff(float Multiplier, float Duration, FName SourceID);
+	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
+	bool IsStaminaRegenBuffActive() const;
+	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
+	float GetStaminaRegenBuffRemainingTime() const;
+	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
+	float GetStaminaRegenBuffEffectAlpha() const { return MaxStaminaBuffAlpha; }
+	float GetStaminaRegenBuffMultiplier() const;
+	TArray<FLCOTimedBuffSaveEntry> CaptureTimedBuffs(bool bRegen) const;
+	void RestoreTimedBuffs(const TArray<FLCOTimedBuffSaveEntry>& Move, const TArray<FLCOTimedBuffSaveEntry>& Regen);
 
 	// 일정 시간 최대 스태미나 증가 (+Amount, 늘어난 만큼 즉시 회복)
 	// 이미 적용 중이면 수치와 시간을 새로 덮어씀 (중첩 X). Amount, Duration이 0 이하면 실패
@@ -1168,7 +1189,16 @@ private:
 	// 최대 스태미나 버프 적용 전 원래 최대치
 	int32 BaseMaxStamina = 0;
 
-	FTimerHandle MoveSpeedBuffTimer;
+	struct FTimedBuffEntry
+	{
+		FName SourceID;
+		float Amount;
+		double EndTime;
+	};
+	TArray<FTimedBuffEntry> MoveSpeedBuffs;
+	TArray<FTimedBuffEntry> StaminaRegenBuffs;
+	void RefreshTimedBuffs();
+	static float GetBuffRemainingTime(const TArray<FTimedBuffEntry>& Buffs, double Now);
 	FTimerHandle MaxStaminaBuffTimer;
 	
 

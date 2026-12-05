@@ -71,6 +71,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetItemData(int32 InItemIndex, const FText& InTitle, bool bInIsNew);
+	void SetObjectiveStatus(bool bSubquest, bool bTracking);
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetSelected(bool bInSelected);
@@ -256,6 +257,8 @@ private:
 
 	// SetItemData로 받은 제목 (회색 처리 시 뒤에 "(완료)"를 붙였다 떼기 위해 보관)
 	FText BaseTitle;
+	bool bObjectiveSubquest = false;
+	bool bObjectiveTracking = false;
 
 	// 제목 + (회색이면) 완료 표시를 Txt_Title에 적용
 	void ApplyTitleText();

@@ -2,19 +2,24 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "RenderCommandFence.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "LCOLoadingSubsystem.generated.h"
 
 class IInputProcessor;
 class SWidget;
+class SLCOLoadingScreen;
+class FLCOLoadingRenderTracker;
 class UAudioComponent;
 class USoundBase;
 class UGameViewportClient;
 class UInputComponent;
 class ULCOLoadingOverlayWidget;
 struct FWorldContext;
+struct FLCOPreloadState;
+struct FLCOLoadingScreenState;
 
-// Broadcast after the loading screen is removed. bSuccess is false when loading failed or timed out (fail-open).
+// Broadcast when input is released and the cover begins fading. Readiness timeouts log and pass.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOLoadingFinished, bool, bSuccess);
 
 UCLASS()
@@ -29,6 +34,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Loading")
 	void RequestLevelTravel(FName LevelName);
 
+	UFUNCTION(BlueprintCallable, Category = "LCO|Loading")
+	void BeginTravel(TSoftObjectPtr<UWorld> Level, const FString& Options = TEXT(""));
+
 	// Read-only hook for UI and future gameplay clocks (e.g. buff duration). Does not pause the world.
 	UFUNCTION(BlueprintPure, Category = "LCO|Loading")
 	bool IsLoading() const { return bLoading; }
@@ -36,15 +44,31 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Loading")
 	bool DidLastLoadingFail() const { return bLastLoadingFailed; }
 
-	// Fired after screens are removed and player input is released (arrival events, intro dialogue, etc.).
+	// Fired when preparation ends and player input is released (arrival events, intro dialogue, etc.).
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Loading")
 	FOnLCOLoadingFinished OnLoadingFinished;
 
 private:
+	void BeginTravelInternal(TSoftObjectPtr<UWorld> Level, FName LevelName, const FString& Options);
 	void HandlePreLoadMap(const FWorldContext& WorldContext, const FString& MapName);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	bool TickLoading(float DeltaTime);
+	struct FCameraSnapshot
+	{
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		FString ViewTargetPath;
+		bool bValid = false;
+	};
+	bool CaptureCamera(UWorld* World, FCameraSnapshot& OutSnapshot) const;
+	void CompareCameras(const FCameraSnapshot& Before, const FCameraSnapshot& After, const TCHAR* Phase) const;
+	void TickRevealCameraMonitor(double Now);
+	void StartPreload();
+	bool TickPreload(double Now);
+	void HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaTime);
+	bool CheckPreparation(UWorld* World, double Now, int32 RenderedFrames);
+	void EnsureWorldRendering(UWorld* World);
 	bool InstallTravelGuard();
 	bool InstallOverlay(UWorld* World);
 	void BlockPlayerInput(UWorld* World);
@@ -64,6 +88,7 @@ private:
 	// - 로딩 시작 0.5초 페이드인, 정상 완료 1초 페이드아웃, 실패로 바로 닫힐 때 0.3초
 	// - 맵 이동 중에도 이어지도록 Persist로 재생, 연속 이동이면 새로 틀지 않고 그대로 이어 감
 	void StartLoadingBGM();
+	void LogLoadingBGMState(const TCHAR* Phase) const;
 	void FadeOutLoadingBGM(float FadeOutSeconds);
 	void StopLoadingBGMImmediately();
 	
@@ -76,17 +101,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> LoadingBGMComponent;
 
-	// 줄어드는 중에 다음 로딩이 시작되면 옮겨 두는 이전 소리 (스스로 멈출 때까지 참조 유지)
-	UPROPERTY(Transient)
-	TObjectPtr<UAudioComponent> FadingLoadingBGMComponent;
-
+	double LoadingBGMFadeReadyTime = 0.0;
 	bool bLoadingBGMFadingOut = false;
 	bool bMissingLoadingBGMWarningLogged = false;
 
 	static constexpr double MinimumLoadingScreenTime = 3.0;
-	static constexpr double PostCompletionHoldSeconds = 0.5;
-	static constexpr double PreparationTimeoutSeconds = 120.0;
-	static constexpr int32 RequiredZeroFrames = 3;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOLoadingOverlayWidget> OverlayWidget;
@@ -99,7 +118,9 @@ private:
 
 	TWeakObjectPtr<UWorld> ActiveWorld;
 	TWeakObjectPtr<UGameViewportClient> ScreenViewport;
-	TSharedPtr<SWidget> TravelGuard;
+	TSharedPtr<SLCOLoadingScreen> TravelGuard;
+	TSharedPtr<FLCOLoadingScreenState, ESPMode::ThreadSafe> ActiveScreenState;
+	TSharedPtr<FLCOLoadingScreenState, ESPMode::ThreadSafe> FadingScreenState;
 	TSharedPtr<SWidget> OverlayContent;
 	TSharedPtr<IInputProcessor> InputProcessor;
 	FTSTicker::FDelegateHandle LoadingTicker;
@@ -111,11 +132,40 @@ private:
 	// 로딩 화면 연출 기준 시각 (연속 로딩이면 처음 값을 이어 씀)
 	double ScreenStartTime = 0.0;
 	double PreparationStartTime = 0.0;
+	double OpenLevelIssuedTime = 0.0;
+	bool bFirstRenderLogged = false;
+	TSharedPtr<FLCOPreloadState> PreloadState;
+	TSharedPtr<FLCOPreloadState> FadingPreloadState;
+	TSet<FName> FailedPreloadPackages; // Session cache; deliberately survives map travel.
 	// Monotonic timestamp after all required readiness checks; negative means not ready.
 	double RequiredLoadingCompletedTime = -1.0;
 	uint64 LastCheckedFrame = MAX_uint64;
-	int32 ZeroShaderFrames = 0;
+	int32 RenderedFramesAtReady = 0;
+	bool bRevealStreamFlushed = false;
+	int32 RenderedFramesAtRevealFlush = 0;
+	double RevealFlushCompletedTime = 0.0;
+	FCameraSnapshot CoveredCamera;
+	FCameraSnapshot LastRevealCamera;
+	TWeakObjectPtr<UWorld> RevealMonitorWorld;
+	double RevealMonitorStartTime = 0.0;
+	double RevealMonitorEndTime = 0.0;
+	TSharedPtr<FLCOLoadingRenderTracker, ESPMode::ThreadSafe> RenderTracker;
 	int32 RemainingShaders = 0;
+	struct FPreparationCheck
+	{
+		bool bReportedComplete = false;
+		int32 StableFrames = 0;
+		int32 LastSampledFrame = -1;
+		bool bTimedOut = false;
+	};
+	FPreparationCheck ShaderCheck, LevelCheck, ResourceCheck, PSOCheck;
+	TSoftObjectPtr<UWorld> PendingLevel;
+	FString PendingOptions;
+	FName PendingLevelName;
+	FRenderCommandFence TravelPresentationFence;
+	bool bPresentationFenceStarted = false;
+	bool bTravelPending = false;
+	bool bManualMovie = false;
 	bool bLoading = false;
 	bool bLastLoadingFailed = false;
 };

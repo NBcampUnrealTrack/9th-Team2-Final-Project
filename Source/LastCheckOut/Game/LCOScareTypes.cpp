@@ -60,6 +60,31 @@ bool FLCOScareCondition::IsMet(const UObject* WorldContextObject) const
 		}
 	}
 
+	for (const FName& StateFlag : ForbiddenStateFlags)
+	{
+		if (Story->HasStateFlag(StateFlag))
+		{
+			return false;
+		}
+	}
+
+	if (!ForbiddenNotebookEntries.IsEmpty())
+	{
+		const ULCONotebookSubsystem* Notebook = GameInstance->GetSubsystem<ULCONotebookSubsystem>();
+		if (!Notebook)
+		{
+			return false;
+		}
+
+		for (const FName& EntryID : ForbiddenNotebookEntries)
+		{
+			if (Notebook->HasEntry(EntryID))
+			{
+				return false;
+			}
+		}
+	}
+
 	return true;
 }
 

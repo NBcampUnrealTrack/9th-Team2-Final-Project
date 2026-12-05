@@ -87,6 +87,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool IsWheelOpen() const { return bWheelOpen; }
+	void CancelWheel();
 
 	UInventoryComponent* GetInventory() const;
 	const FItemData* GetSlotItemData(int32 SlotIndex) const;
@@ -306,6 +307,7 @@ protected:
 	TArray<FName> SlotItemIDs;
 
 private:
+	bool IsActionRestricted() const;
 	// 컨트롤러 확보 → 입력 바인딩 + 위젯 생성
 	void TrySetupForController(AController* NewController);
 

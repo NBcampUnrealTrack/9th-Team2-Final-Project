@@ -63,6 +63,8 @@ struct FLCODialogueNode
 	FName SpeakerID = NAME_None;
 	FName TextKey = NAME_None;
 	FName NextNodeID = NAME_None;
+	FName AlternateCondition = NAME_None;
+	FName AlternateTargetNodeID = NAME_None;
 	bool bEndConversation = false;
 	// 이 대사가 나올 때 획득하는 증언 / 키워드 (CSV의 UnlockFlag 열, 예: T04). 비어 있으면 없음
 	FName UnlockFlag = NAME_None;
@@ -271,6 +273,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOPhoneOverlayWidget> PhoneOverlay;
 	bool bTutorialOpen = false;
+	bool bTutorialClosing = false;
 	bool bPhoneFDown = false;
 	bool bTutorialAwaitRelease = false;
 	bool bTutorialHolding = false;
@@ -298,6 +301,7 @@ private:
 	// Temporary UI adapter; keep inventory delivery here so it can move to gameplay later.
 	void HandleDefaultDialogueEvent(FName EventID);
 	void AdvanceDialogue(bool bPlayerConfirmed = true);
+	FName ResolveLineNextNodeID(const FLCODialogueNode& Node) const;
 	bool ConfirmActiveNode();
 	void HandleAutoAdvance();
 	void ClearAutoAdvanceTimer();

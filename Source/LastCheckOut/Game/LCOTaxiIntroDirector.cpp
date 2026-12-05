@@ -1,4 +1,5 @@
 #include "Game/LCOTaxiIntroDirector.h"
+#include "Core/LCOAudio.h"
 #include "Game/LCOGameMode.h"
 #include "Game/LCOTaxiScrollSegment.h"
 #include "Game/LCOArrivalCinematic.h"
@@ -245,7 +246,7 @@ void ALCOTaxiIntroDirector::PlayArrivalBGM_Implementation()
 		return;
 	}
 
-	ArrivalBGMComponent = UGameplayStatics::CreateSound2D(this, ArrivalBGM, ArrivalBGMVolume, 
+	ArrivalBGMComponent = LCOAudio::CreateGameplaySound2D(this, ArrivalBGM, ArrivalBGMVolume,
 		1.f, 0.f, nullptr, false, true);
 	
 	if (!ArrivalBGMComponent)
@@ -387,7 +388,7 @@ void ALCOTaxiIntroDirector::PlayTaxiDepartureSound_Implementation()
 
 	// Log Test
 	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] PlayTaxiDepartureSound: %s"), *TaxiDepartureSound->GetName());
-	UGameplayStatics::PlaySound2D(this, TaxiDepartureSound, DepartureSoundVolume);
+	LCOAudio::PlayGameplaySound2D(this, TaxiDepartureSound, DepartureSoundVolume);
 }
 
 void ALCOTaxiIntroDirector::LockPlayerInput()
@@ -750,7 +751,7 @@ void ALCOTaxiIntroDirector::StartDrivingEffects()
 	// 엔진 루프 사운드
 	if (EngineLoopSound)
 	{
-		EngineLoopComponent = UGameplayStatics::CreateSound2D(this, EngineLoopSound, EngineLoopVolume,
+		EngineLoopComponent = LCOAudio::CreateGameplaySound2D(this, EngineLoopSound, EngineLoopVolume,
 			1.f, 0.f, nullptr, false, true);
 		if (EngineLoopComponent)
 		{

@@ -14,7 +14,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UWorld;
 
-UCLASS()
+UCLASS(Config = Game)
 class LASTCHECKOUT_API ULCOSpeedBoostUISubsystem : public ULocalPlayerSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
@@ -59,9 +59,9 @@ private:
 	void UpdateSpeedBoostPostProcess(const FBuffPostProcessState& State);
 	FBuffPostProcessState ResolveBuffPostProcessState(float DeltaTime, const ALCOPlayerCharacter* Character);
 	float ResolveMoveSpeedContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bMoveSpeedBuffActive, float MoveSpeedAlpha);
-	float ResolveMaxStaminaContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bMaxStaminaBuffActive, float MaxStaminaAlpha);
+	float ResolveStaminaRegenContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bStaminaRegenBuffActive, float StaminaRegenAlpha);
 	float UpdateBrightnessAlpha(float DeltaTime, bool bAnyBuffActive);
-	FLinearColor ResolveTargetGlowColor(bool bMoveSpeedVisible, bool bMaxStaminaVisible) const;
+	FLinearColor ResolveTargetGlowColor(bool bMoveSpeedVisible, bool bStaminaRegenVisible) const;
 	bool EnsureSpeedBoostPostProcess(APlayerController* PlayerController);
 	UCameraComponent* FindActiveCameraComponent(APlayerController* PlayerController) const;
 	void RemoveSpeedBoostPostProcessBlendable();
@@ -91,8 +91,8 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|BuffPostProcess", meta = (ClampMin = "0.01"))
 	float MoveSpeedFullBrightnessBonus = 500.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|BuffPostProcess", meta = (ClampMin = "0.01"))
-	float MaxStaminaFullBrightnessBonus = 100.f;
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|BuffPostProcess", meta = (ClampMin = "1.01"))
+	float MaxRegenFullBrightnessMultiplier = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|BuffPostProcess", meta = (ClampMin = "0.01"))
 	float ColorInterpTime = 0.2f;
@@ -110,19 +110,19 @@ private:
 	float BrightnessTransitionTime = 1.f;
 
 	float RecordedMoveSpeedAmount = 0.f;
-	float RecordedMaxStaminaAmount = 0.f;
+	float RecordedStaminaRegenAmount = 0.f;
 	float CurrentEdgeBrightness = 0.f;
 	float CurrentBrightnessAlpha = 0.f;
 	float BrightnessTransitionStartAlpha = 0.f;
 	float BrightnessTransitionTargetAlpha = 0.f;
 	float BrightnessTransitionElapsed = 0.f;
 	float CurrentMoveSpeedContribution = 0.f;
-	float CurrentMaxStaminaContribution = 0.f;
+	float CurrentStaminaRegenContribution = 0.f;
 	FLinearColor CurrentGlowColor = FLinearColor::Black;
 	bool bWasMoveSpeedBuffActive = false;
-	bool bWasMaxStaminaBuffActive = false;
+	bool bWasStaminaRegenBuffActive = false;
 	bool bMoveSpeedFadingOutAfterBuffEnd = false;
-	bool bMaxStaminaFadingOutAfterBuffEnd = false;
+	bool bStaminaRegenFadingOutAfterBuffEnd = false;
 	bool bWarnedMaterialLoadFailure = false;
 	bool bWarnedNoActiveCamera = false;
 };

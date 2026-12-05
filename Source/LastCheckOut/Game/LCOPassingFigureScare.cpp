@@ -1,4 +1,5 @@
 #include "Game/LCOPassingFigureScare.h"
+#include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Animation/AnimationAsset.h"
 #include "Components/BoxComponent.h"
@@ -195,7 +196,7 @@ void ALCOPassingFigureScare::StartFigure()
 
 	if (StingerSound)
 	{
-		UGameplayStatics::PlaySound2D(this, StingerSound);
+		LCOAudio::PlayGameplaySound2D(this, StingerSound);
 	}
 
 	SetActorTickEnabled(true);

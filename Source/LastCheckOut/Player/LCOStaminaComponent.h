@@ -10,7 +10,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStaminaExhausted);
 
 // 플레이어 스태미나 (정수)
 // 달리는 동안 일정 간격마다 감소, 달리기를 멈추면 잠시 후 회복
-// 0이 되면 탈진 상태가 되고, RecoverThreshold 이상 회복될 때까지 달리기 불가
+// 0이 되면 탈진 상태가 되고, MaxStamina * RecoverThresholdPercent 이상 회복될 때까지 달리기 불가
 UCLASS(ClassGroup = (Player), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOStaminaComponent : public UActorComponent
 {
@@ -64,6 +64,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Stamina")
 	bool IsExhausted() const { return bExhausted; }
+	float GetRecoverThresholdPercent() const { return FMath::Clamp(RecoverThresholdPercent, 0.f, 1.f); }
 
 	// ---------- 이벤트 ----------
 
@@ -79,6 +80,9 @@ public:
 	// 영구 스태미나 자연 회복 배율 설정
 	UFUNCTION(BlueprintCallable, Category = "LCO|Stamina")
 	void SetPermanentRegenMultiplier(float Multiplier);
+	UFUNCTION(BlueprintCallable, Category = "LCO|Stamina")
+	void SetTimedRegenMultiplier(float Multiplier);
+	float GetTotalRegenMultiplier() const { return PermanentRegenMultiplier * TimedRegenMultiplier; }
 	
 	// 영구 스태미나 회복 배율 (기본 1.0). 맵 이동 / 이어하기 저장용
 	UFUNCTION(BlueprintPure, Category = "LCO|Stamina")
@@ -96,11 +100,18 @@ protected:
 
 	// 달리는 동안 간격마다 감소량 (기본: 초당 20 → 약 5초 달리기)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
-	int32 DrainPerTick = 2;
+	int32 DrainPerTick = 2; // 사용 안 함: BP 직렬화 호환용
 
 	// 회복 중 간격마다 회복량 (기본: 초당 10 → 10초에 완전 회복)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
-	int32 RegenPerTick = 1;
+	int32 RegenPerTick = 1; // 사용 안 함: BP 직렬화 호환용
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
+	float DrainPerSecond = 20.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
+	float RegenPerSecond = 15.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
+	float MaxDeltaTimeClamp = 0.25f;
 
 	// 소모를 멈춘 뒤 회복이 시작되기까지 대기 시간(초)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
@@ -108,7 +119,10 @@ protected:
 
 	// 탈진 후 다시 달릴 수 있게 되는 스태미나
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0"))
-	int32 RecoverThreshold = 20;
+	int32 RecoverThreshold = 20; // 사용 안 함 (BP serialization compatibility)
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RecoverThresholdPercent = 0.4f;
 
 private:
 	// 값 보정 + 탈진 판정 + 이벤트 호출을 한 곳에서 처리
@@ -127,4 +141,7 @@ private:
 
 	// 소수점 회복량 누적
 	float RegenAccumulator = 0.0f;
+	float DrainAccumulator = 0.f;
+	UPROPERTY(Transient)
+	float TimedRegenMultiplier = 1.f;
 };

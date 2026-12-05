@@ -19,6 +19,12 @@ class LASTCHECKOUT_API ALCOPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	// Independent of movement/look ignore counters. Each source owns only its restriction.
+	UFUNCTION(BlueprintCallable, Category = "LCO|Input")
+	void SetActionRestricted(bool bRestricted, UObject* Source);
+	UFUNCTION(BlueprintPure, Category = "LCO|Input")
+	bool IsActionRestricted() const;
+
 	// 메뉴를 열 때 true, 닫을 때 false로 호출
 	// true: 마우스 커서 표시 + 이동/시점 입력 차단 (메뉴 키는 계속 동작)
 	UFUNCTION(BlueprintCallable, Category = "LCO|UI")
@@ -91,6 +97,7 @@ protected:
 	TObjectPtr<UInputAction> OptionsAction;
 
 private:
+	TSet<TWeakObjectPtr<UObject>> ActionRestrictionSources;
 	bool bInUIMode = false;
 	// 현재 보고 있는 퍼즐 (없으면 퍼즐 보기 아님)
 	TWeakObjectPtr<AActor> CurrentPuzzleActor;

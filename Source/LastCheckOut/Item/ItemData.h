@@ -63,7 +63,7 @@ enum class EBuffType : uint8
     MaxStamina UMETA
     (
         DisplayName = "Max Stamina",
-        ToolTip = "최대 스태미나 증가"
+        ToolTip = "사용 안 함: 최대 스태미나 증가"
     ),
 
     SenseCharge UMETA
@@ -82,7 +82,8 @@ enum class EBuffType : uint8
     (
         DisplayName = "Permanent Move Speed",
         ToolTip = "영구 이동속도 증가"
-    )
+    ),
+    StaminaRegenBoost UMETA(DisplayName = "Stamina Regen Boost", ToolTip = "일정 시간 스태미나 회복 속도 배율")
 };
 
 // 아이템 하나에 적용할 개별 버프 효과 데이터

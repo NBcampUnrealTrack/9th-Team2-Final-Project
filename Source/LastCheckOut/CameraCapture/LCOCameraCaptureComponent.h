@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/EngineTypes.h"
 #include "LCOCameraCaptureComponent.generated.h"
 
 class UTexture2D;
@@ -61,6 +62,8 @@ public:
 	// 촬영 버튼 입력 시 호출
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
 	bool Capture();
+	// True while a capture synchronously registers its notebook entry.
+	bool IsProcessingCapture() const { return bProcessingCapture; }
 
 	// 조준 / 거리 판정 없이 바로 사진 등록 (연출용 자동 촬영. 예: 시골 청년 사진)
 	UFUNCTION(BlueprintCallable, Category="LCO|Camera")
@@ -101,6 +104,9 @@ public:
 		meta=(ClampMin="100.0"))
 	float MaxTraceDistance = 3000.0f;
 
+	UPROPERTY(EditAnywhere, Category = "LCO|Camera")
+	TEnumAsByte<ECollisionChannel> CaptureTraceChannel;
+
 	// 촬영 실패 이유별 독백 (UI.csv 키). 카메라 UI가 띄우는 실패(대상 없음 / 이미 찍음 / 대기)는 넣지 않기
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LCO|Camera")
 	TMap<ELCOCameraCaptureResult, FName> FailMonologueKeys;
@@ -123,6 +129,7 @@ public:
 	
 	// 다음 촬영이 가능한 월드 시간
 	float NextCaptureAllowedTime = 0.0f;
+	bool bProcessingCapture = false;
 
 	// ---------- 실사진 (촬영 성공 시 플레이어 화면을 캡처해 수첩 사진으로 사용) ----------
 

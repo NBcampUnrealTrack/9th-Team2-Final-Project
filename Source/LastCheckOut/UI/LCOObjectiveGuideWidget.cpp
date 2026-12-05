@@ -23,6 +23,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Game/LCOWaypointMarker.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -330,9 +331,10 @@ void ULCOObjectiveGuideWidget::RebuildKeycaps(FHintRow& Row, const TArray<FStrin
 	}
 }
 
-void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFirstInMap)
+void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFirstInMap, FName InObjectiveKey)
 {
 	Marker = InMarker;
+	ExplicitObjectiveKey = InObjectiveKey;
 	bStarted = true;
 	ObjectiveAlpha = 0.f;
 	SuppressAlpha = 0.f;
@@ -345,7 +347,7 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 	AppearSoundDelayRemaining = bFirstInMap ? FirstObjectiveSoundDelay : 0.f;
 
 	// 조작키 안내는 마커에서 켠 단계(도착 직후)에서만
-	const bool bMarkerWantsHints = !InMarker || InMarker->ShouldShowControlHints();
+	const bool bMarkerWantsHints = InMarker && InMarker->ShouldShowControlHints();
 	bControlsDisabled = HintRows.IsEmpty() || !bMarkerWantsHints;
 
 	if (ObjectiveText)
@@ -584,10 +586,14 @@ void ULCOObjectiveGuideWidget::RefreshTexts()
 	if (ObjectiveText)
 	{
 		const ALCOWaypointMarker* CurrentMarker = Marker.Get();
-		const FName TextKey = CurrentMarker && !CurrentMarker->GetObjectiveTextKey().IsNone()
-			? CurrentMarker->GetObjectiveTextKey()
-			: DefaultObjectiveTextKey;
-		ObjectiveText->SetText(GetUIText(TextKey));
+		const FName TextKey = !ExplicitObjectiveKey.IsNone() ? ExplicitObjectiveKey
+			: (CurrentMarker && !CurrentMarker->GetObjectiveTextKey().IsNone() ? CurrentMarker->GetObjectiveTextKey() : DefaultObjectiveTextKey);
+		FText Text = GetUIText(TextKey);
+		if (Text.IsEmpty() || Text.ToString() == TextKey.ToString())
+		{
+			Text = FText::FromName(TextKey);
+		}
+		ObjectiveText->SetText(Text);
 	}
 
 	for (int32 Index = 0; Index < HintRows.Num() && Index < ControlHints.Num(); ++Index)

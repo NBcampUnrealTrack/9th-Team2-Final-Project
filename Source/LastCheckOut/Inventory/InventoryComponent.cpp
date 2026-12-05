@@ -362,73 +362,31 @@ bool UInventoryComponent::UseItem(FName ItemID)
 			}
 
 			// 아이템에 등록된 모든 버프 효과를 순회
+			bool bAppliedAny = false;
 			for (const FItemBuffEffect& Effect : ItemData->BuffEffects)
 			{
-				// 버프 종류에 따라 서로 다른 효과 적용
 				switch (Effect.BuffType)
 				{
 				case EBuffType::MoveSpeed:
-
-					// 이동속도 증가 버프 적용
-					if (!Character->ApplyMoveSpeedBuff(
-						Effect.BuffAmount,
-						Effect.BuffDuration))
-					{
-						return false;
-					}
-
+					bAppliedAny |= Character->ApplyMoveSpeedBuff(Effect.BuffAmount, Effect.BuffDuration, ItemID);
 					break;
-
-				case EBuffType::MaxStamina:
-
-					// 최대 스태미나 증가 버프 적용
-					if (!Character->ApplyMaxStaminaBuff(
-						static_cast<int32>(Effect.BuffAmount),
-						Effect.BuffDuration))
-					{
-						return false;
-					}
-
+				case EBuffType::StaminaRegenBoost:
+					bAppliedAny |= Character->ApplyStaminaRegenBuff(Effect.BuffAmount, Effect.BuffDuration, ItemID);
 					break;
-				
+				case EBuffType::MaxStamina: // Legacy effect: skip without aborting other effects.
+					break;
 				case EBuffType::SenseCharge:
+					if (Character->GetCurrentSenseCharges() < Character->GetMaxSenseCharges() && FMath::FloorToInt(Effect.BuffAmount) > 0)
 					{
-						// 이미 직감 횟수가 최대라면 사용 불가
-						if (Character->GetCurrentSenseCharges()
-							>= Character->GetMaxSenseCharges())
-						{
-							return false;
-						}
-
-						// 회복량은 정수로 설정
-						const int32 Amount =
-							FMath::FloorToInt(Effect.BuffAmount);
-
-						if (Amount <= 0)
-						{
-							return false;
-						}
-
-						// 직감 사용 횟수 회복
-						Character->RestoreSenseCharges(Amount);
-
-						break;
+						Character->RestoreSenseCharges(FMath::FloorToInt(Effect.BuffAmount));
+						bAppliedAny = true;
 					}
-				
-				case EBuffType::None:
+					break;
 				default:
-
-					// 유효하지 않은 버프가 등록되어 있으면 사용 중단
-					return false;
+					break;
 				}
-				
 			}
-
-			// 모든 버프 적용이 끝나면 아이템 1개 소모
-			if (!RemoveItem(ItemID, 1))
-			{
-				return false;
-			}
+			if (!bAppliedAny || !RemoveItem(ItemID, 1)) return false;
 
 			return true;
 		}

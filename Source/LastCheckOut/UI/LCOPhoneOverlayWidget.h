@@ -57,7 +57,7 @@ private:
 };
 
 // Asset-free viewport layer: below dialogue for fades, above it for tutorial cards.
-UCLASS()
+UCLASS(Config = Game)
 class LASTCHECKOUT_API ULCOPhoneOverlayWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -68,6 +68,14 @@ public:
 	// 튜토리얼 카드: Camera / Sense / Notebook
 	// bPhoneCall: 선배 통화 중 카드면 헤더에 "선배와 통화 중" 표시 (단독 팝업이면 false)
 	void ConfigureTutorial(FName TutorialId, bool bPhoneCall = true);
+	void BeginTutorialFadeOut();
+	bool IsTutorialInputReady() const { return TutorialFadeState == ETutorialFadeState::Ready; }
+	bool IsTutorialFadeOutFinished() const { return TutorialFadeState == ETutorialFadeState::Finished; }
+
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|Tutorial", meta = (ClampMin = "0", Units = "s"))
+	float TutorialFadeInSeconds = 0.4f;
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|Tutorial", meta = (ClampMin = "0", Units = "s"))
+	float TutorialFadeOutSeconds = 0.25f;
 
 	// 단독 팝업용: 카드가 직접 F 홀드 입력을 받아 닫힘 (게임 일시정지 + UI 입력 모드는 LCOTutorialSubsystem이 처리)
 	// bWaitRelease: 열릴 때 F를 누르고 있었으면 한 번 뗀 뒤부터 홀드 인정
@@ -84,6 +92,12 @@ protected:
 	virtual FReply NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 private:
+	enum class ETutorialFadeState : uint8 { Inactive, FadingIn, Ready, FadingOut, Finished };
+	ETutorialFadeState TutorialFadeState = ETutorialFadeState::Inactive;
+	float TutorialFadeElapsed = 0.f;
+	float TutorialFadeOutStartOpacity = 1.f;
+	void UpdateTutorialFade(float DeltaTime);
+
 	FText ResolveUIText(const TCHAR* Key, const FText& Fallback) const;
 	FText ResolveKeyText(FName MappingName, const FKey& DefaultKey) const;
 

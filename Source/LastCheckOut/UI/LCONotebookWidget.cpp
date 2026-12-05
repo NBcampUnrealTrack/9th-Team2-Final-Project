@@ -20,6 +20,10 @@
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Game/LCOPhotoQuestSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
@@ -222,6 +226,8 @@ void ULCONotebookWidget::NativeOnInitialized()
 void ULCONotebookWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (ULocalPlayer* LP = GetOwningLocalPlayer())
+		if (ULCOObjectiveGuideSubsystem* Guide = LP->GetSubsystem<ULCOObjectiveGuideSubsystem>()) Guide->OnTrackedTrackChanged.AddUniqueDynamic(this, &ThisClass::HandleTrackedTrackChanged);
 
 	// 키보드 이동이 이 창 밖(뒤에 있는 다른 위젯·게임 화면)으로 나가지 않게 네 방향 모두 막음
 	// (Stop 경계: 다음 포커스 후보를 이 위젯 안쪽으로만 찾음. 안쪽에 더 갈 곳이 없으면 제자리)
@@ -243,6 +249,8 @@ void ULCONotebookWidget::NativeDestruct()
 		Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::HandleNotebookChanged);
 	}
 
+	if (ULocalPlayer* LP = GetOwningLocalPlayer())
+		if (ULCOObjectiveGuideSubsystem* Guide = LP->GetSubsystem<ULCOObjectiveGuideSubsystem>()) Guide->OnTrackedTrackChanged.RemoveDynamic(this, &ThisClass::HandleTrackedTrackChanged);
 	Super::NativeDestruct();
 }
 
@@ -778,6 +786,15 @@ void ULCONotebookWidget::SelectTabByPlayer(ELCONotebookTab NewTab)
 void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 {
 	CurrentTab = NewTab;
+	if (Panel_ObjectiveCategoryList) Panel_ObjectiveCategoryList->SetVisibility(ESlateVisibility::Collapsed);
+	bObjectiveCategoryFilterActive = false;
+	if (CurrentTab == ELCONotebookTab::Objective)
+	{
+		const ULocalPlayer* LP = GetOwningLocalPlayer();
+		const ULCOObjectiveGuideSubsystem* Guide = LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+		bObjectiveSubquestCategory = Guide && Guide->GetTrackedTrack() != ELCOObjectiveTrack::Main;
+		bPreferTrackedObjectiveSelection = true;
+	}
 	UpdateSearchInputVisibility();
 
 	if (CurrentTab == ELCONotebookTab::Map)
@@ -1330,6 +1347,8 @@ void ULCONotebookWidget::RebuildEntryList()
 	};
 
 	// 갱신 전 선택 항목 기억 (내용이 바뀌어도 같은 항목 유지)
+	const bool bSelectTrackedObjective = bPreferTrackedObjectiveSelection && CurrentTab == ELCONotebookTab::Objective;
+	bPreferTrackedObjectiveSelection = false;
 	const FName PrevSelectedID = CurrentEntries.IsValidIndex(SelectedEntryIndex)
 		? CurrentEntries[SelectedEntryIndex].EntryID
 		: NAME_None;
@@ -1345,6 +1364,18 @@ void ULCONotebookWidget::RebuildEntryList()
 	if (const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem())
 	{
 		CurrentEntries = Notebook->GetEntriesByCategory(TabCategory);
+	}
+
+	if (CurrentTab == ELCONotebookTab::Objective)
+	{
+		RebuildObjectiveCategoryList(CurrentEntries);
+		if (bObjectiveCategoryFilterActive)
+		{
+			CurrentEntries.RemoveAll([this](const FLCONotebookEntry& Entry)
+			{
+				return (Entry.ObjectiveTrack != ELCOObjectiveTrack::Main) != bObjectiveSubquestCategory;
+			});
+		}
 	}
 
 	// 태그 검색 (목표 탭 제외)
@@ -1454,11 +1485,42 @@ void ULCONotebookWidget::RebuildEntryList()
 		}
 	}
 
+	if (bSelectTrackedObjective)
+	{
+		const ULocalPlayer* LP = GetOwningLocalPlayer();
+		const ULCOObjectiveGuideSubsystem* Guide = LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+		if (Guide)
+		{
+			for (const FLCOActiveObjective& Objective : Guide->GetActiveObjectives())
+			{
+				if (Objective.Track != Guide->GetTrackedTrack()) continue;
+				const int32 TrackedIndex = CurrentEntries.IndexOfByPredicate([&Objective](const FLCONotebookEntry& Entry)
+				{
+					return Entry.EntryID == Objective.ObjectiveKey;
+				});
+				if (TrackedIndex != INDEX_NONE) IndexToSelect = TrackedIndex;
+				break;
+			}
+		}
+	}
 	SelectEntry(IndexToSelect);
+	RefreshObjectiveTrackingLabels();
 }
 
 void ULCONotebookWidget::HandleEntryClicked(int32 ItemIndex)
 {
+	if (CurrentTab == ELCONotebookTab::Objective && CurrentEntries.IsValidIndex(ItemIndex))
+	{
+		if (ULocalPlayer* LP = GetOwningLocalPlayer())
+		{
+			if (ULCOObjectiveGuideSubsystem* Guide = LP->GetSubsystem<ULCOObjectiveGuideSubsystem>())
+			{
+				const FName Key = CurrentEntries[ItemIndex].EntryID;
+				for (const FLCOActiveObjective& Active : Guide->GetActiveObjectives())
+					if (Active.ObjectiveKey == Key && !Guide->IsGuideObjectiveCompleted(Key)) { Guide->SetTrackedTrack(Active.Track); break; }
+			}
+		}
+	}
 	SelectEntry(ItemIndex);
 }
 
@@ -1481,6 +1543,7 @@ void ULCONotebookWidget::SelectEntry(int32 ItemIndex, bool bMarkRead)
 	}
 
 	FLCONotebookEntry& Entry = CurrentEntries[ItemIndex];
+	RefreshDetailChecklist(CurrentTab == ELCONotebookTab::Objective ? Entry.EntryID : NAME_None);
 
 	if (Txt_DetailTitle)
 	{
@@ -1556,6 +1619,7 @@ void ULCONotebookWidget::MarkEntryReadAt(int32 ItemIndex)
 
 void ULCONotebookWidget::ClearDetail()
 {
+	RefreshDetailChecklist(NAME_None);
 	SelectedEntryIndex = INDEX_NONE;
 
 	if (Txt_DetailTitle)
@@ -2297,22 +2361,24 @@ FText ULCONotebookWidget::GetUITextOrDefault(FName Key, const FText& DefaultText
 
 FText ULCONotebookWidget::GetEntryTitle(const FLCONotebookEntry& Entry) const
 {
+	const FText Fallback = Entry.Category == ELCONotebookCategory::Objective ? FText::FromName(Entry.EntryID) : Entry.Title;
 	const UGameInstance* GameInstance = GetGameInstance();
 	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
-		return Localization->GetNotebookEntryTitle(Entry.EntryID, Entry.Title);
+		return Localization->GetNotebookEntryTitle(Entry.EntryID, Fallback);
 	}
-	return Entry.Title;
+	return Fallback;
 }
 
 FText ULCONotebookWidget::GetEntryDescription(const FLCONotebookEntry& Entry) const
 {
+	const FText Fallback = Entry.Category == ELCONotebookCategory::Objective ? FText::FromName(Entry.EntryID) : Entry.Description;
 	const UGameInstance* GameInstance = GetGameInstance();
 	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
-		return Localization->GetNotebookEntryDescription(Entry.EntryID, Entry.Description);
+		return Localization->GetNotebookEntryDescription(Entry.EntryID, Fallback);
 	}
-	return Entry.Description;
+	return Fallback;
 }
 
 void ULCONotebookWidget::RefreshLocalizedEntries()
@@ -2383,6 +2449,12 @@ void ULCONotebookWidget::ApplyEntryTags(ULCONotebookListItemWidget* Item, const 
 
 bool ULCONotebookWidget::IsEntryDone(const FLCONotebookEntry& Entry) const
 {
+	if (Entry.Category == ELCONotebookCategory::Objective)
+	{
+		const ULocalPlayer* LP = GetOwningLocalPlayer();
+		const ULCOObjectiveGuideSubsystem* Guide = LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+		if (Guide && Guide->IsGuideObjectiveCompleted(Entry.EntryID)) return true;
+	}
 	const UGameInstance* GameInstance = GetGameInstance();
 	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
 	if (!Localization || Entry.EntryID.IsNone())
@@ -3232,6 +3304,19 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 
 	// 지도 탭: ←→ / A D 로 층 탭 이동 (층 탭이 2개 이상 보일 때만)
 	const int32 FloorStep = (Key == EKeys::Left || Key == EKeys::A) ? -1 : ((Key == EKeys::Right || Key == EKeys::D) ? 1 : 0);
+	const int32 CategoryStep = FloorStep != 0 ? FloorStep
+		: ((Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left) ? -1
+			: ((Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right) ? 1 : 0));
+	if (CategoryStep != 0 && CanStepObjectiveCategory())
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			const bool bCategoryHadFocus = HasFocusedItem(ObjectiveCategoryItemWidgets);
+			SelectObjectiveCategory(FMath::Clamp((bObjectiveSubquestCategory ? 1 : 0) + CategoryStep, 0, 1));
+			if (!bCategoryHadFocus) FocusInitialNextTick();
+		}
+		return FReply::Handled();
+	}
 	if (FloorStep != 0 && CanStepMapFloor())
 	{
 		if (!InKeyEvent.IsRepeat())
@@ -3575,4 +3660,129 @@ void ULCONotebookWidget::CancelReadDwell()
 		ReadDwellTickerHandle.Reset();
 	}
 	ReadDwellIndex = INDEX_NONE;
-}
+}
+
+void ULCONotebookWidget::HandleTrackedTrackChanged(ELCOObjectiveTrack Track)
+{
+	RefreshObjectiveTrackingLabels();
+}
+
+void ULCONotebookWidget::RefreshObjectiveTrackingLabels()
+{
+	if (CurrentTab != ELCONotebookTab::Objective) return;
+	const ULocalPlayer* LP = GetOwningLocalPlayer();
+	const ULCOObjectiveGuideSubsystem* Guide = LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+	if (!Guide) return;
+	const TArray<FLCOActiveObjective> Active = Guide->GetActiveObjectives();
+	for (int32 Index = 0; Index < CurrentEntries.Num(); ++Index)
+	{
+		if (!EntryItemWidgets.IsValidIndex(Index) || !EntryItemWidgets[Index]) continue;
+		const FLCONotebookEntry& Entry = CurrentEntries[Index];
+		bool bTracking = false;
+		for (const FLCOActiveObjective& Objective : Active)
+			if (Objective.ObjectiveKey == Entry.EntryID && Objective.Track == Guide->GetTrackedTrack()) bTracking = true;
+		EntryItemWidgets[Index]->SetObjectiveStatus(Entry.ObjectiveTrack != ELCOObjectiveTrack::Main && !bObjectiveCategoryFilterActive, bTracking);
+	}
+}
+
+void ULCONotebookWidget::RefreshDetailChecklist(FName ObjectiveKey)
+{
+	if (!VBox_DetailChecklist || !WidgetTree) return;
+	VBox_DetailChecklist->ClearChildren();
+	const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
+	if (!PhotoQuest) return;
+	for (const FLCOPhotoSpotChecklistEntry& Entry : PhotoQuest->GetSpotChecklist(ObjectiveKey))
+	{
+		UOverlay* Row = WidgetTree->ConstructWidget<UOverlay>();
+		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>();
+		if (Txt_DetailDescription) Text->SetFont(Txt_DetailDescription->GetFont());
+		const FName TextKey(*FString::Printf(TEXT("PHOTO_SPOT_%s"), *Entry.SpotID.ToString()));
+		Text->SetText(GetUIText(TextKey));
+		const FSlateColor Color = Entry.bCaptured ? FSlateColor(ChecklistDoneColor) : (Txt_DetailDescription ? Txt_DetailDescription->GetColorAndOpacity() : FSlateColor(FLinearColor::White));
+		Text->SetColorAndOpacity(Color);
+		UOverlaySlot* TextSlot = Row->AddChildToOverlay(Text);
+		TextSlot->SetHorizontalAlignment(HAlign_Left);
+		TextSlot->SetVerticalAlignment(VAlign_Center);
+		if (Entry.bCaptured)
+		{
+			UImage* Line = WidgetTree->ConstructWidget<UImage>();
+			Line->SetColorAndOpacity(ChecklistDoneColor);
+			FSlateBrush Brush;
+			Brush.DrawAs = ESlateBrushDrawType::Image;
+			Brush.ImageSize = FVector2D(1.f, 2.f);
+			Line->SetBrush(Brush);
+			UOverlaySlot* LineSlot = Row->AddChildToOverlay(Line);
+			LineSlot->SetHorizontalAlignment(HAlign_Fill);
+			LineSlot->SetVerticalAlignment(VAlign_Center);
+		}
+		UVerticalBoxSlot* ChecklistRowSlot = VBox_DetailChecklist->AddChildToVerticalBox(Row);
+		ChecklistRowSlot->SetHorizontalAlignment(HAlign_Left);
+		ChecklistRowSlot->SetPadding(FMargin(0.f, 3.f));
+	}
+	VBox_DetailChecklist->SetVisibility(VBox_DetailChecklist->GetChildrenCount() > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void ULCONotebookWidget::RebuildObjectiveCategoryList(const TArray<FLCONotebookEntry>& Objectives)
+{
+	bObjectiveCategoryFilterActive = false;
+	if (!Panel_ObjectiveCategoryList) return;
+	const bool bCategoryHadFocus = HasFocusedItem(ObjectiveCategoryItemWidgets);
+	Panel_ObjectiveCategoryList->ClearChildren();
+	ObjectiveCategoryItemWidgets.Reset();
+	const bool bHasSubquest = Objectives.ContainsByPredicate([](const FLCONotebookEntry& Entry)
+	{
+		return Entry.ObjectiveTrack != ELCOObjectiveTrack::Main;
+	});
+	Panel_ObjectiveCategoryList->SetVisibility(ESlateVisibility::Collapsed);
+	if (CurrentTab != ELCONotebookTab::Objective || !bHasSubquest)
+	{
+		bObjectiveSubquestCategory = false;
+		return;
+	}
+	TSubclassOf<ULCONotebookListItemWidget> CategoryClass = FloorItemWidgetClass.LoadSynchronous();
+	if (!CategoryClass) CategoryClass = ListItemWidgetClass;
+	if (!CategoryClass) return;
+	const FName LabelKeys[] = {TEXT("NOTEBOOK_OBJECTIVE_CAT_MAIN"), TEXT("NOTEBOOK_OBJECTIVE_CAT_SUBQUEST")};
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), CategoryClass);
+		if (!Item)
+		{
+			Panel_ObjectiveCategoryList->ClearChildren();
+			ObjectiveCategoryItemWidgets.Reset();
+			return;
+		}
+		Item->SetItemData(Index, GetUIText(LabelKeys[Index]), false);
+		Item->SetSelected(Index == (bObjectiveSubquestCategory ? 1 : 0));
+		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleObjectiveCategoryClicked);
+		Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleObjectiveCategoryClicked);
+		Panel_ObjectiveCategoryList->AddChild(Item);
+		ObjectiveCategoryItemWidgets.Add(Item);
+	}
+	bObjectiveCategoryFilterActive = true;
+	Panel_ObjectiveCategoryList->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (bCategoryHadFocus) ObjectiveCategoryItemWidgets[bObjectiveSubquestCategory ? 1 : 0]->FocusItem();
+}
+
+void ULCONotebookWidget::HandleObjectiveCategoryClicked(int32 CategoryIndex)
+{
+	SelectObjectiveCategory(CategoryIndex);
+}
+
+void ULCONotebookWidget::SelectObjectiveCategory(int32 CategoryIndex)
+{
+	if (!CanStepObjectiveCategory() || CategoryIndex < 0 || CategoryIndex > 1) return;
+	const bool bSubquest = CategoryIndex == 1;
+	if (bSubquest == bObjectiveSubquestCategory) return;
+	bObjectiveSubquestCategory = bSubquest;
+	bPreferTrackedObjectiveSelection = true;
+	SelectedEntryIndex = INDEX_NONE;
+	RebuildEntryList();
+}
+
+bool ULCONotebookWidget::CanStepObjectiveCategory() const
+{
+	return CurrentTab == ELCONotebookTab::Objective && BookAnimState == EBookAnimState::None
+		&& Panel_ObjectiveCategoryList && bObjectiveCategoryFilterActive
+		&& Panel_ObjectiveCategoryList->GetVisibility() != ESlateVisibility::Collapsed;
+}

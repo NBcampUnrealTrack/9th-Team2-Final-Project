@@ -1,4 +1,6 @@
 #include "UI/LCODialogueWidget.h"
+#include "UI/LCOTutorialSubsystem.h"
+#include "Core/LCOAudio.h"
 #include "UI/LCOPhoneOverlayWidget.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -343,11 +345,17 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	if (InKeyEvent.GetKey() == EKeys::F) bPhoneFDown = true;
 	if (IsPhoneProgressBlocked())
 	{
-		if (InKeyEvent.GetKey() == EKeys::F && bTutorialOpen
+		if (InKeyEvent.GetKey() == EKeys::F && bTutorialOpen && PhoneOverlay
+			&& PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing
 			&& !bTutorialNeedsFreshPress && !InKeyEvent.IsRepeat())
 		{
 			bTutorialHolding = true;
 			TutorialHeldSeconds = 0.f;
+		}
+		else if (InKeyEvent.GetKey() == EKeys::F && bTutorialOpen && PhoneOverlay
+			&& !PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing)
+		{
+			bTutorialNeedsFreshPress = true;
 		}
 		return FReply::Handled();
 	}
@@ -429,6 +437,7 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 	PhoneOverlay->SetHoldProgress(0.f);
 	PhoneOverlay->AddToViewport(ViewportZOrder + 1);
 	bTutorialOpen = true;
+	bTutorialClosing = false;
 	bTutorialNeedsFreshPress = bPhoneFDown;
 	bTutorialAdvancePending = true;
 	bTutorialHolding = false;
@@ -448,6 +457,7 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 	if (InKeyEvent.GetKey() == EKeys::F)
 	{
 		bPhoneFDown = false;
+		if (bTutorialClosing) return FReply::Handled();
 		bTutorialHolding = false;
 		bTutorialNeedsFreshPress = false;
 		TutorialHeldSeconds = 0.f;
@@ -514,7 +524,17 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			&& LastLineSpeakerID != SystemSpeakerID && LastLineSpeakerID != NarratorSpeakerID;
 		SpeakingNPC->SetSpeakingLine(bIsTypewriting && bNPCLine);
 	}
-	if (bTutorialOpen && bTutorialHolding)
+	if (bTutorialClosing && (!PhoneOverlay || PhoneOverlay->IsTutorialFadeOutFinished()))
+	{
+		if (PhoneOverlay) PhoneOverlay->RemoveFromParent();
+		PhoneOverlay = nullptr;
+		bTutorialClosing = false;
+		bTutorialOpen = false;
+		bTutorialAwaitRelease = true;
+		// A release during fade-out is remembered, but cannot advance the dialogue early.
+		if (!bPhoneFDown) ReleaseTutorialInput();
+	}
+	if (bTutorialOpen && !bTutorialClosing && PhoneOverlay && PhoneOverlay->IsTutorialInputReady() && bTutorialHolding)
 	{
 		if (!HasKeyboardFocus() || UGameplayStatics::IsGamePaused(this))
 		{
@@ -528,11 +548,9 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			if (PhoneOverlay) PhoneOverlay->SetHoldProgress(TutorialHeldSeconds / FMath::Max(0.01f, TutorialHoldSeconds));
 			if (TutorialHeldSeconds >= FMath::Max(0.01f, TutorialHoldSeconds))
 			{
-				if (PhoneOverlay) PhoneOverlay->RemoveFromParent();
-				PhoneOverlay = nullptr;
-				bTutorialOpen = false;
+				bTutorialClosing = true;
 				bTutorialHolding = false;
-				bTutorialAwaitRelease = true;
+				PhoneOverlay->BeginTutorialFadeOut();
 			}
 		}
 	}
@@ -555,6 +573,7 @@ void ULCODialogueWidget::ResetPhonePresentation()
 	if (PhoneOverlay) PhoneOverlay->RemoveFromParent();
 	PhoneOverlay = nullptr;
 	bTutorialOpen = false;
+	bTutorialClosing = false;
 	bPhoneFDown = false;
 	bTutorialAwaitRelease = false;
 	bTutorialHolding = false;
@@ -986,6 +1005,14 @@ bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCE
 			Node.SpeakerID = CsvCellAsName(CsvRow, ColumnIndices, TEXT("SpeakerID"));
 			Node.TextKey = CsvCellAsName(CsvRow, ColumnIndices, TEXT("TextKey"));
 			Node.NextNodeID = CsvCellAsName(CsvRow, ColumnIndices, TEXT("NextNodeID"));
+			Node.AlternateCondition = CsvCellAsName(CsvRow, ColumnIndices, TEXT("AlternateCondition"));
+			Node.AlternateTargetNodeID = CsvCellAsName(CsvRow, ColumnIndices, TEXT("AlternateTargetNodeID"));
+			if (Node.AlternateCondition.IsNone() != Node.AlternateTargetNodeID.IsNone())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Line node '%s' requires both AlternateCondition and AlternateTargetNodeID: %s"),
+					*NodeID.ToString(), *FlowPath);
+				return false;
+			}
 			Node.bEndConversation = CsvCellAsBool(CsvRow, ColumnIndices, TEXT("EndConversation"));
 			// 선택 열 (없는 CSV는 그대로 동작)
 			Node.UnlockFlag = CsvCellAsName(CsvRow, ColumnIndices, TEXT("UnlockFlag"));
@@ -1089,6 +1116,13 @@ bool ULCODialogueWidget::LoadFlowForDialogueID(FName DialogueID, bool bCheckNPCE
 				*Node.NodeID.ToString(),
 				*Node.NextNodeID.ToString(),
 				*FlowPath);
+		}
+
+		if (Node.RowType == RowTypeLine && !Node.AlternateTargetNodeID.IsNone()
+			&& !IsEndNode(Node.AlternateTargetNodeID) && !ActiveFlow.Nodes.Contains(Node.AlternateTargetNodeID))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Line node '%s' points to missing AlternateTargetNodeID '%s': %s"),
+				*Node.NodeID.ToString(), *Node.AlternateTargetNodeID.ToString(), *FlowPath);
 		}
 
 		if (Node.RowType == RowTypeChoice)
@@ -1300,6 +1334,21 @@ void ULCODialogueWidget::ShowCurrentLine()
 void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 {
 	const FString EventName = EventID.ToString();
+	const FString TutorialPrefix(TEXT("TUTORIAL_"));
+	if (EventName.StartsWith(TutorialPrefix, ESearchCase::CaseSensitive))
+	{
+		const FName TutorialId(*EventName.RightChop(TutorialPrefix.Len()).TrimStartAndEnd());
+		if (TutorialId.IsNone())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Event '%s' has no tutorial ID"), *EventName);
+			return;
+		}
+		if (ULCOTutorialSubsystem* Tutorial = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr)
+		{
+			Tutorial->RequestTutorial(TutorialId);
+		}
+		return;
+	}
 	const FString GivePrefix(TEXT("GIVE_"));
 	const FString TakePrefix(TEXT("TAKE_"));
 	const FString FlagPrefix(TEXT("FLAG_"));
@@ -1392,6 +1441,12 @@ bool ULCODialogueWidget::ConfirmActiveNode()
 	return NodeActivationSerial == ConfirmedSerial && !IsPhoneProgressBlocked();
 }
 
+FName ULCODialogueWidget::ResolveLineNextNodeID(const FLCODialogueNode& Node) const
+{
+	return !Node.AlternateCondition.IsNone() && IsConditionMet(Node.AlternateCondition)
+		? Node.AlternateTargetNodeID : Node.NextNodeID;
+}
+
 void ULCODialogueWidget::AdvanceDialogue(bool bPlayerConfirmed)
 {
 	if (IsPhoneProgressBlocked()) return;
@@ -1420,14 +1475,15 @@ void ULCODialogueWidget::AdvanceDialogue(bool bPlayerConfirmed)
 		return;
 	}
 
-	if (Node->bEndConversation || IsEndNode(Node->NextNodeID))
+	const FName NextNodeID = Node->bEndConversation ? NAME_None : ResolveLineNextNodeID(*Node);
+	if (Node->bEndConversation || IsEndNode(NextNodeID))
 	{
 		if (bPlayerConfirmed && !ConfirmActiveNode()) return;
 		CompleteActiveConversation();
 		return;
 	}
 
-	if (Node->NextNodeID.IsNone())
+	if (NextNodeID.IsNone())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] Line node '%s' has no NextNodeID and does not end conversation: %s"),
 			*ActiveNodeID.ToString(),
@@ -1436,7 +1492,6 @@ void ULCODialogueWidget::AdvanceDialogue(bool bPlayerConfirmed)
 		return;
 	}
 
-	const FName NextNodeID = Node->NextNodeID;
 	if (bPlayerConfirmed && !ConfirmActiveNode()) return;
 	StartNode(NextNodeID);
 }
@@ -1671,15 +1726,19 @@ void ULCODialogueWidget::HandleTypewriterCompleted()
 {
 	if (IsPhoneProgressBlocked()) return;
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
-	if (!Node || Node->bEndConversation || IsEndNode(Node->NextNodeID))
+	if (!Node || Node->bEndConversation)
 	{
 		return;
 	}
 
-	const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(Node->NextNodeID);
+	// Conditional lines resolve only on advance, so a preview cannot freeze or evaluate the branch early.
+	if (!Node->AlternateCondition.IsNone()) return;
+	const FName NextNodeID = ResolveLineNextNodeID(*Node);
+	if (IsEndNode(NextNodeID)) return;
+	const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(NextNodeID);
 	if (NextNode && NextNode->RowType == RowTypeChoice)
 	{
-		StartNode(Node->NextNodeID);
+		StartNode(NextNodeID);
 	}
 }
 
@@ -1734,7 +1793,9 @@ bool ULCODialogueWidget::TryStartNoQuestionsDialogue(const FLCODialogueNode& Nod
 	const FLCODialogueNode* ChoiceNode = Node.RowType == RowTypeChoice ? &Node : nullptr;
 	if (Node.RowType == RowTypeLine && Node.UnlockFlag.IsNone() && Node.ReportKeyword.IsNone() && Node.EventID.IsNone())
 	{
-		const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(Node.NextNodeID);
+		// Defer conditional destinations to AdvanceDialogue; the actual choice node checks this fallback on entry.
+		if (!Node.AlternateCondition.IsNone()) return false;
+		const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(ResolveLineNextNodeID(Node));
 		if (NextNode && NextNode->RowType == RowTypeChoice) ChoiceNode = NextNode;
 	}
 	if (!ChoiceNode || HasAvailableQuestions(*ChoiceNode)) return false;
@@ -2027,7 +2088,7 @@ void ULCODialogueWidget::RefreshSeniorCleanerChoices()
 
 bool ULCODialogueWidget::IsConditionMet(FName Condition) const
 {
-	static const TSet<FName> ExtendedConditionDialogueIDs = { TEXT("SeniorCleaner"), TEXT("Bartender") };
+	static const TSet<FName> ExtendedConditionDialogueIDs = { TEXT("SeniorCleaner"), TEXT("Bartender"), TEXT("WorkSenior") };
 	if (!ExtendedConditionDialogueIDs.Contains(ActiveDialogueID)) return IsSingleConditionMet(Condition);
 	if (Condition.IsNone()) return true;
 	TArray<FString> Terms;
@@ -2145,7 +2206,7 @@ void ULCODialogueWidget::PlayDialogueCharacterSound(const FString& RevealedChara
 	const float PitchMax = FMath::Max(VoiceSettings->PitchRandomMin, VoiceSettings->PitchRandomMax);
 	const float PitchMultiplier = VoiceSettings->BasePitch * FMath::FRandRange(PitchMin, PitchMax);
 
-	UGameplayStatics::PlaySound2D(this, VoiceSettings->Sound, VoiceSettings->VolumeMultiplier, PitchMultiplier);
+	LCOAudio::PlayGameplaySound2D(this, VoiceSettings->Sound, VoiceSettings->VolumeMultiplier, PitchMultiplier);
 	LastVoicePlaybackTime = CurrentTime;
 }
 

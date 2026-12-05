@@ -1,4 +1,5 @@
 #include "Game/LCOPhotoYouthDirector.h"
+#include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Game/LCOViewFocusComponent.h"
 #include "Game/LCOPhotoQuestSubsystem.h"
@@ -247,7 +248,7 @@ void ALCOPhotoYouthDirector::HandleDialogueNodeEntered(FName InDialogueID, FName
 {
 	if (Step == EStep::Talking && bSecondEncounter && InDialogueID == DialogueID && NodeID == ShutterNode && ShutterSound)
 	{
-		UGameplayStatics::PlaySound2D(this, ShutterSound);
+		LCOAudio::PlayGameplaySound2D(this, ShutterSound);
 	}
 }
 

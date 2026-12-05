@@ -1,4 +1,5 @@
 #include "UI/LCOLocationCaptionWidget.h"
+#include "Core/LCOAudio.h"
 #include "Components/TextBlock.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -62,7 +63,7 @@ void ULCOLocationCaptionWidget::ResumeTyping()
 void ULCOLocationCaptionWidget::TypeNextChar()
 {
 	UWorld* World = GetWorld();
-	if (!World)
+	if (!World || UGameplayStatics::IsGamePaused(this))
 	{
 		return;
 	}
@@ -104,7 +105,7 @@ void ULCOLocationCaptionWidget::TypeNextChar()
 		// 초침 소리 시작
 		if (ClockSound)
 		{
-			ClockAudio = UGameplayStatics::SpawnSound2D(this, ClockSound, ClockVolume);
+			ClockAudio = LCOAudio::SpawnGameplaySound2D(this, ClockSound, ClockVolume);
 		}
 		World->GetTimerManager().SetTimer(ClockTimerHandle, this, &ThisClass::TickClock, 1.f, true);
 	}
@@ -141,11 +142,12 @@ void ULCOLocationCaptionWidget::PlayTypingSound(TCHAR Character)
 	LastTypingSoundTime = Now;
 
 	const float Pitch = FMath::FRandRange(FMath::Min(TypingPitchMin, TypingPitchMax), FMath::Max(TypingPitchMin, TypingPitchMax));
-	UGameplayStatics::PlaySound2D(this, TypingSound, TypingVolume, Pitch);
+	LCOAudio::PlayGameplaySound2D(this, TypingSound, TypingVolume, Pitch);
 }
 
 void ULCOLocationCaptionWidget::TickClock()
 {
+	if (UGameplayStatics::IsGamePaused(this)) return;
 	ClockSeconds = (ClockSeconds + 1) % 86400;
 	if (UTextBlock* Text = GetLineText(ClockLineIndex))
 	{
@@ -167,6 +169,7 @@ void ULCOLocationCaptionWidget::BeginFadeOut()
 void ULCOLocationCaptionWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (UGameplayStatics::IsGamePaused(this)) return;
 
 	// 촬영 모드(뷰파인더)에서는 자막을 숨김
 	{

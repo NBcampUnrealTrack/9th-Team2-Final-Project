@@ -61,7 +61,8 @@ void ALCOFieldItem::BeginPlay()
 	// 목표 완료와 직접적인 챕터 변경에는 알림이 없어 미충족 동안만 폴링한다.
 	bPollPickupCondition = !Story || !PickupCondition.RequiredChapterID.IsNone()
 		|| !PickupCondition.RequiredCompletedObjectives.IsEmpty()
-		|| (!Notebook && !PickupCondition.RequiredNotebookEntries.IsEmpty());
+		|| (!Notebook && (!PickupCondition.RequiredNotebookEntries.IsEmpty()
+			|| !PickupCondition.ForbiddenNotebookEntries.IsEmpty()));
 	RefreshPickupCondition();
 }
 
@@ -90,7 +91,8 @@ bool ALCOFieldItem::HasPickupCondition() const
 {
 	return !PickupCondition.RequiredChapterID.IsNone() || !PickupCondition.RequiredCompletedObjectives.IsEmpty()
 		|| !PickupCondition.RequiredFlags.IsEmpty() || !PickupCondition.RequiredStateFlags.IsEmpty()
-		|| !PickupCondition.RequiredNotebookEntries.IsEmpty();
+		|| !PickupCondition.RequiredNotebookEntries.IsEmpty()
+		|| !PickupCondition.ForbiddenStateFlags.IsEmpty() || !PickupCondition.ForbiddenNotebookEntries.IsEmpty();
 }
 
 void ALCOFieldItem::RefreshPickupCondition()

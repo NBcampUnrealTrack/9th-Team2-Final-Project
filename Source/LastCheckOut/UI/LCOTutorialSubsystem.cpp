@@ -12,6 +12,8 @@
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCOPhoneOverlayWidget.h"
+#include "UI/LCOLoadingSubsystem.h"
+#include "Inventory/InventoryComponent.h"
 
 const FName ULCOTutorialSubsystem::CameraTutorialId(TEXT("Camera"));
 const FName ULCOTutorialSubsystem::NotebookTutorialId(TEXT("Notebook"));
@@ -27,26 +29,32 @@ void ULCOTutorialSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 
 	ULCONotebookSubsystem* Notebook = Collection.InitializeDependency<ULCONotebookSubsystem>();
-	ULCOStorySubsystem* Story = Collection.InitializeDependency<ULCOStorySubsystem>();
+	Collection.InitializeDependency<ULCOStorySubsystem>();
+	ULCOLoadingSubsystem* Loading = Collection.InitializeDependency<ULCOLoadingSubsystem>();
 
 	if (Notebook)
 	{
 		Notebook->OnNotebookEntryAdded.AddUniqueDynamic(this, &ThisClass::HandleNotebookEntryAdded);
 	}
-	if (Story)
-	{
-		Story->OnStoryFlagUnlocked.AddUniqueDynamic(this, &ThisClass::HandleStoryFlagUnlocked);
-	}
+	if (Loading) Loading->OnLoadingFinished.AddUniqueDynamic(this, &ThisClass::HandleLoadingFinished);
+	FWorldDelegates::OnWorldTickStart.AddUObject(this, &ThisClass::HandleWorldTickStart);
 }
 
 void ULCOTutorialSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldTickStart.RemoveAll(this);
+	if (UInventoryComponent* Inventory = BoundInventory.Get())
+		Inventory->OnItemAdded.RemoveDynamic(this, &ThisClass::HandleInventoryItemAdded);
+	if (ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>())
+		Notebook->OnNotebookEntryAdded.RemoveDynamic(this, &ThisClass::HandleNotebookEntryAdded);
+	if (ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>())
+		Loading->OnLoadingFinished.RemoveDynamic(this, &ThisClass::HandleLoadingFinished);
 	if (TickerHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
-	CloseCard();
+	CloseCard(true);
 	PendingTutorials.Empty();
 	Super::Deinitialize();
 }
@@ -73,20 +81,54 @@ void ULCOTutorialSubsystem::RequestTutorial(FName TutorialId)
 
 void ULCOTutorialSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
 {
-	CheckNotebookTutorial();
+	if (!NotebookTutorialTriggerEntry.IsNone() && Entry.EntryID == NotebookTutorialTriggerEntry)
+		RequestTutorial(NotebookTutorialId);
 }
 
-void ULCOTutorialSubsystem::HandleStoryFlagUnlocked(ELCOStoryFlag Flag)
+void ULCOTutorialSubsystem::HandleInventoryItemAdded(FName ItemID, int32 /*Quantity*/)
 {
+	if (!NotebookTutorialTriggerEntry.IsNone() && ItemID == NotebookTutorialTriggerEntry)
+		RequestTutorial(NotebookTutorialId);
+}
+
+void ULCOTutorialSubsystem::HandleWorldTickStart(UWorld* World, ELevelTick /*TickType*/, float /*DeltaTime*/)
+{
+	if (World && World->IsGameWorld() && World->GetGameInstance() == GetGameInstance()) BindInventory(World);
+}
+
+void ULCOTutorialSubsystem::BindInventory(UWorld* World)
+{
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC && PC->GetWorld() == World ? PC->GetPawn() : nullptr;
+	UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (Inventory == BoundInventory.Get()) return;
+	if (UInventoryComponent* Previous = BoundInventory.Get())
+		Previous->OnItemAdded.RemoveDynamic(this, &ThisClass::HandleInventoryItemAdded);
+	BoundInventory = Inventory;
+	if (Inventory)
+	{
+		Inventory->OnItemAdded.AddUniqueDynamic(this, &ThisClass::HandleInventoryItemAdded);
+		const ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
+		if (!Loading || !Loading->IsLoading()) CheckNotebookTutorial();
+	}
+}
+
+void ULCOTutorialSubsystem::HandleLoadingFinished(bool bSuccess)
+{
+	if (!bSuccess) return;
+	BindInventory(GetWorld());
 	CheckNotebookTutorial();
 }
 
 void ULCOTutorialSubsystem::CheckNotebookTutorial()
 {
-	if (HasShownTutorial(NotebookTutorialId)) return;
-
-	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
-	if (Story && Story->HasAvailableDeduction())
+	if (NotebookTutorialTriggerEntry.IsNone() || HasShownTutorial(NotebookTutorialId)) return;
+	const ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>();
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if ((Notebook && Notebook->HasEntry(NotebookTutorialTriggerEntry))
+		|| (Inventory && Inventory->HasItem(NotebookTutorialTriggerEntry)))
 	{
 		RequestTutorial(NotebookTutorialId);
 	}
@@ -126,7 +168,11 @@ bool ULCOTutorialSubsystem::Tick(float DeltaTime)
 	if (ActiveCard)
 	{
 		// 카드 위젯이 레벨 이동 등으로 사라졌으면 상태만 정리
-		if (bCloseRequested || !ActivePlayerController.IsValid() || !ActiveCard->IsInViewport())
+		if (!ActivePlayerController.IsValid() || !ActiveCard->IsInViewport())
+		{
+			CloseCard(true);
+		}
+		else if (bCloseRequested)
 		{
 			CloseCard();
 		}
@@ -144,6 +190,11 @@ bool ULCOTutorialSubsystem::Tick(float DeltaTime)
 	if (APlayerController* PC = GetReadyPlayerController())
 	{
 		const FName Id = PendingTutorials[0];
+		if (Id == NotebookTutorialId)
+		{
+			const ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
+			if (Loading && Loading->IsLoading()) return true;
+		}
 		PendingTutorials.RemoveAt(0);
 		ShowCard(PC, Id);
 	}
@@ -189,8 +240,14 @@ void ULCOTutorialSubsystem::HandleCardHoldComplete()
 	bCloseRequested = true;
 }
 
-void ULCOTutorialSubsystem::CloseCard()
+void ULCOTutorialSubsystem::CloseCard(bool bImmediate)
 {
+	if (ActiveCard && !bImmediate && ActiveCard->IsInViewport() && !ActiveCard->IsTutorialFadeOutFinished())
+	{
+		bCloseRequested = true;
+		ActiveCard->BeginTutorialFadeOut();
+		if (!ActiveCard->IsTutorialFadeOutFinished()) return;
+	}
 	if (ActiveCard)
 	{
 		ActiveCard->RemoveFromParent();

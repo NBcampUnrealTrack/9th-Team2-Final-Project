@@ -1,4 +1,5 @@
 #include "UI/LCOPauseMenuWidget.h"
+#include "UI/LCOLoadingSubsystem.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -479,7 +480,7 @@ void ULCOPauseMenuWidget::HandleMainMenuClicked()
 		LCOGameInstance->ResetStartMode();
 	}
 
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, MainMenuLevel);
+	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(MainMenuLevel, FString());
 }
 
 void ULCOPauseMenuWidget::HandleQuitClicked()

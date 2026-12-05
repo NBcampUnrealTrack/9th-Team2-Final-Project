@@ -1,4 +1,5 @@
 #include "QuickSlot/LCOQuickSlotComponent.h"
+#include "Core/LCOAudio.h"
 
 #include "UI/LCOQuickSlotWidget.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -459,6 +460,7 @@ void ULCOQuickSlotComponent::SetHUDHiddenByCutscene(bool bHidden)
 
 bool ULCOQuickSlotComponent::UseSlot(int32 SlotIndex)
 {
+	if (IsActionRestricted()) return false;
 	if (!IsValidSlotIndex(SlotIndex))
 	{
 		return false;
@@ -495,6 +497,7 @@ bool ULCOQuickSlotComponent::UseSlot(int32 SlotIndex)
 
 bool ULCOQuickSlotComponent::UseItemFromInventory(FName ItemID)
 {
+	if (IsActionRestricted()) return false;
 	UInventoryComponent* Inventory = GetInventory();
 	if (ItemID.IsNone() || !Inventory || !Inventory->UseItem(ItemID))
 	{
@@ -527,12 +530,13 @@ void ULCOQuickSlotComponent::PlayItemUseSound(FName ItemID) const
 	// 짧은 소리라 처음 한 번만 동기 로드 (이후에는 메모리에 있음)
 	if (USoundBase* Sound = SoundRef.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySound2D(this, Sound);
+		LCOAudio::PlayGameplaySound2D(this, Sound);
 	}
 }
 
 bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 {
+	if (IsActionRestricted()) return false;
 	// 맨손: 손에 든 것을 모두 내려놓음 (카메라 내림 + 손전등 / UV 라이트 끔)
 	if (WheelIndex == WheelBareHandIndex)
 	{
@@ -577,6 +581,7 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 
 void ULCOQuickSlotComponent::HandleWheelStarted()
 {
+	if (IsActionRestricted()) return;
 	if (bSuppressWheelUntilRelease)
 	{
 		return;
@@ -595,6 +600,7 @@ void ULCOQuickSlotComponent::HandleWheelStarted()
 
 void ULCOQuickSlotComponent::HandleWheelTriggered()
 {
+	if (IsActionRestricted()) return;
 	APlayerController* PC = CachedPC.Get();
 	if (bSuppressWheelUntilRelease || !bWheelOpen || !PC)
 	{
@@ -655,6 +661,12 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 
 void ULCOQuickSlotComponent::HandleWheelCompleted()
 {
+	if (IsActionRestricted())
+	{
+		bSuppressWheelUntilRelease = false;
+		CloseWheel(false);
+		return;
+	}
 	if (bSuppressWheelUntilRelease)
 	{
 		bSuppressWheelUntilRelease = false;
@@ -677,6 +689,7 @@ void ULCOQuickSlotComponent::HandleWheelCanceled()
 
 void ULCOQuickSlotComponent::OpenWheel()
 {
+	if (IsActionRestricted()) return;
 	APlayerController* PC = CachedPC.Get();
 	if (bWheelOpen || bWheelBlockedByCutscene || !PC || !WheelWidget)
 	{
@@ -762,6 +775,7 @@ void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 
 void ULCOQuickSlotComponent::SetCameraEquipped(bool bEquip)
 {
+	if (bEquip && IsActionRestricted()) return;
 	if (bEquip && IsCameraBlocked())
 	{
 		return;
@@ -809,6 +823,7 @@ void ULCOQuickSlotComponent::SetCameraBlocked(FName Reason, bool bBlocked)
 
 void ULCOQuickSlotComponent::HandleCapturePressed()
 {
+	if (IsActionRestricted()) return;
 	// 맨손 / 휠 열림 / 메뉴 열림 / 일시정지 중에는 무시
 	if (!bCameraEquipped || bWheelOpen)
 	{
@@ -861,6 +876,7 @@ bool ULCOQuickSlotComponent::IsFlashlightOn() const
 
 void ULCOQuickSlotComponent::ToggleLight()
 {
+	if (IsActionRestricted()) return;
 	// 켜져 있으면 끄기
 	if (IsAnyLightOn())
 	{
@@ -886,6 +902,7 @@ void ULCOQuickSlotComponent::ToggleLight()
 
 void ULCOQuickSlotComponent::SwitchLightMode()
 {
+	if (IsActionRestricted()) return;
 	if (!IsAnyLightOn() || !HasUVLight())
 	{
 		return;
@@ -917,6 +934,7 @@ void ULCOQuickSlotComponent::SwitchLightMode()
 
 void ULCOQuickSlotComponent::HandleLightModeInput()
 {
+	if (IsActionRestricted()) return;
 	// 휠이 열려 있을 때
 	if (bWheelOpen)
 	{
@@ -1115,7 +1133,7 @@ void ULCOQuickSlotComponent::PlayUVLightSound(bool bOn) const
 	// 짧은 소리라 처음 한 번만 동기 로드
 	if (USoundBase* Sound = UVLightSwitchSound.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySound2D(this, Sound, 1.f, bOn ? UVLightOnPitch : UVLightOffPitch);
+		LCOAudio::PlayGameplaySound2D(this, Sound, 1.f, bOn ? UVLightOnPitch : UVLightOffPitch);
 	}
 }
 
@@ -1142,4 +1160,16 @@ void ULCOQuickSlotComponent::CallUVLightSwitch(AActor* UVLight, bool bOn) const
 
 	FSwitchParams Params{ bOn };
 	UVLight->ProcessEvent(SwitchFunction, &Params);
+}
+
+bool ULCOQuickSlotComponent::IsActionRestricted() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const ALCOPlayerController* PC = Pawn ? Cast<ALCOPlayerController>(Pawn->GetController()) : nullptr;
+	return PC && PC->IsActionRestricted();
+}
+
+void ULCOQuickSlotComponent::CancelWheel()
+{
+	CloseWheel(false);
 }

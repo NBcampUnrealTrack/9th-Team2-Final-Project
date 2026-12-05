@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/LCOPlayerCharacter.h"
+#include "Player/LCOPlayerController.h"
 #include "TimerManager.h"
 #include "UI/LCOSenseWidget.h"
 #include "UI/LCOMonologueSubsystem.h"
@@ -319,6 +320,8 @@ void ULCOSenseUISubsystem::HandleSenseInputBindRetry()
 
 void ULCOSenseUISubsystem::HandleSenseInputStarted()
 {
+	if (const ALCOPlayerController* PC = Cast<ALCOPlayerController>(BoundPlayerController.Get()))
+		if (PC->IsActionRestricted()) return;
 	if (SenseWidget)
 	{
 		SenseWidget->NotifySenseInputStarted();

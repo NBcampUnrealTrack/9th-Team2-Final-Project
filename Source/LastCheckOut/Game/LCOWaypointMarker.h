@@ -8,6 +8,14 @@ class UBillboardComponent;
 
 // 이정표 목표가 끝나는 조건
 UENUM(BlueprintType)
+enum class ELCOObjectiveTrack : uint8
+{
+	Main,
+	Photo,
+	Bartender
+};
+
+UENUM(BlueprintType)
 enum class ELCOWaypointCompleteCondition : uint8
 {
 	// 조건 없음: 맵 이동 트리거로 맵을 떠날 때 달성 (bCompleteOnLeaveMap이 켜져 있을 때). 예: 호텔로 들어가자
@@ -42,6 +50,9 @@ class LASTCHECKOUT_API ALCOWaypointMarker : public AActor
 
 public:
 	ALCOWaypointMarker();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Waypoint")
+	ELCOObjectiveTrack Track = ELCOObjectiveTrack::Main;
 
 	virtual void PostLoad() override;
 

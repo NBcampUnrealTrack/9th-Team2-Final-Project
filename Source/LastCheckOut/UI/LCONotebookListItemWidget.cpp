@@ -265,9 +265,14 @@ void ULCONotebookListItemWidget::ApplyTitleText()
 		}
 	}
 
-	Txt_Title->SetText(Suffix.IsEmpty()
-		? BaseTitle
-		: FText::Format(FText::FromString(TEXT("{0} {1}")), BaseTitle, Suffix));
+	FText Title = BaseTitle;
+	const UGameInstance* GI = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Loc = GI ? GI->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		if (bObjectiveSubquest) Title = FText::Format(FText::FromString(TEXT("{0} {1}")), Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_SUBQUEST_TAG")), Title);
+		if (bObjectiveTracking && !bIsDone) Title = FText::Format(FText::FromString(TEXT("{0} ({1})")), Title, Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_TRACKING")));
+	}
+	Txt_Title->SetText(Suffix.IsEmpty() ? Title : FText::Format(FText::FromString(TEXT("{0} {1}")), Title, Suffix));
 
 	UpdateStrikeLine();
 }
@@ -344,7 +349,14 @@ void ULCONotebookListItemWidget::UpdateStrikeLine()
 	if (FSlateApplication::IsInitialized())
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		TitleWidth = FontMeasure->Measure(BaseTitle.ToString(), Txt_Title->GetFont()).X;
+		FString StrikeTitle = BaseTitle.ToString();
+		const UGameInstance* GI = GetGameInstance();
+		const ULCOLocalizationSubsystem* Loc = GI ? GI->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+		if (bObjectiveSubquest && Loc)
+		{
+			StrikeTitle = Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_SUBQUEST_TAG")).ToString() + TEXT(" ") + StrikeTitle;
+		}
+		TitleWidth = FontMeasure->Measure(StrikeTitle, Txt_Title->GetFont()).X;
 	}
 
 	FSlateBrush StrikeBrush;
@@ -427,4 +439,11 @@ void ULCONotebookListItemWidget::NotifyTagClicked(FName TagKey)
 void ULCONotebookListItemWidget::HandleItemClicked()
 {
 	OnItemClicked.Broadcast(ItemIndex);
+}
+
+void ULCONotebookListItemWidget::SetObjectiveStatus(bool bSubquest, bool bTracking)
+{
+	bObjectiveSubquest = bSubquest;
+	bObjectiveTracking = bTracking;
+	ApplyTitleText();
 }

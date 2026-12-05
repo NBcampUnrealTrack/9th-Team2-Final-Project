@@ -21,17 +21,26 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// 달리는 중: 감소
+	const float Dt = FMath::Clamp(DeltaTime, 0.f, FMath::Max(0.f, MaxDeltaTimeClamp));
 	if (bConsuming)
 	{
-		ApplyStamina(CurrentStamina - DrainPerTick);
+		RegenAccumulator = 0.f;
+		DrainAccumulator += DrainPerSecond * Dt;
+		const int32 DrainAmount = FMath::FloorToInt(DrainAccumulator);
+		if (DrainAmount > 0)
+		{
+			DrainAccumulator -= DrainAmount;
+			ApplyStamina(CurrentStamina - DrainAmount);
+		}
 		RegenDelayRemaining = RegenDelay;
 		return;
 	}
 
 	// 소모를 멈춘 직후: 대기
+	DrainAccumulator = 0.f;
 	if (RegenDelayRemaining > 0.f)
 	{
-		RegenDelayRemaining -= DeltaTime;
+		RegenDelayRemaining -= Dt;
 		return;
 	}
 
@@ -39,8 +48,7 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (CurrentStamina < MaxStamina)
 	{
 		RegenAccumulator +=
-			static_cast<float>(RegenPerTick)
-			* PermanentRegenMultiplier;
+			RegenPerSecond * GetTotalRegenMultiplier() * Dt;
 
 		const int32 RegenAmount =
 			FMath::FloorToInt(RegenAccumulator);
@@ -93,7 +101,7 @@ void ULCOStaminaComponent::SetMaxStamina(int32 NewMaxStamina, bool bFillToMax)
 	MaxStamina = FMath::Max(1, NewMaxStamina);
 	CurrentStamina = bFillToMax ? MaxStamina : FMath::Min(CurrentStamina, MaxStamina);
 
-	if (bExhausted && CurrentStamina >= RecoverThreshold)
+	if (bExhausted && CurrentStamina >= FMath::CeilToInt(MaxStamina * FMath::Clamp(RecoverThresholdPercent, 0.f, 1.f)))
 	{
 		bExhausted = false;
 	}
@@ -121,7 +129,6 @@ void ULCOStaminaComponent::ApplyStamina(int32 NewStamina)
 	}
 
 	CurrentStamina = Clamped;
-	BroadcastStaminaChanged();
 
 	// 0이 되면 탈진
 	if (CurrentStamina <= 0 && !bExhausted)
@@ -131,10 +138,11 @@ void ULCOStaminaComponent::ApplyStamina(int32 NewStamina)
 		OnStaminaExhausted.Broadcast();
 	}
 	// 탈진 후 일정량 이상 회복되면 해제
-	else if (bExhausted && CurrentStamina >= RecoverThreshold)
+	else if (bExhausted && CurrentStamina >= FMath::CeilToInt(MaxStamina * FMath::Clamp(RecoverThresholdPercent, 0.f, 1.f)))
 	{
 		bExhausted = false;
 	}
+	BroadcastStaminaChanged();
 }
 
 void ULCOStaminaComponent::BroadcastStaminaChanged()
@@ -145,4 +153,9 @@ void ULCOStaminaComponent::BroadcastStaminaChanged()
 void ULCOStaminaComponent::SetPermanentRegenMultiplier(float Multiplier)
 {
 	PermanentRegenMultiplier = FMath::Max(1.0f, Multiplier);
+}
+
+void ULCOStaminaComponent::SetTimedRegenMultiplier(float Multiplier)
+{
+	TimedRegenMultiplier = FMath::Max(1.f, Multiplier);
 }

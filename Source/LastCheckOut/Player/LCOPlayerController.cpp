@@ -1,4 +1,7 @@
 #include "Player/LCOPlayerController.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Player/LCOPlayerInteractionComponent.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -84,6 +87,7 @@ void ALCOPlayerController::SetUIMode(bool bEnable)
 
 void ALCOPlayerController::RequestInventory()
 {
+	if (IsActionRestricted()) return;
 	// 퍼즐 보기 중에는 무시
 	if (IsInPuzzleView())
 	{
@@ -97,6 +101,7 @@ void ALCOPlayerController::RequestInventory()
 
 void ALCOPlayerController::RequestNotebook()
 {
+	if (IsActionRestricted()) return;
 	// 퍼즐 보기 중에는 무시
 	if (IsInPuzzleView())
 	{
@@ -140,4 +145,36 @@ void ALCOPlayerController::EndPuzzleView()
 {
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Puzzle view end: %s"), *GetNameSafe(CurrentPuzzleActor.Get()));
 	CurrentPuzzleActor.Reset();
+}
+void ALCOPlayerController::SetActionRestricted(bool bRestricted, UObject* Source)
+{
+	if (!Source) return;
+	const bool bWasRestricted = IsActionRestricted();
+	for (auto It = ActionRestrictionSources.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid()) It.RemoveCurrent();
+	}
+	const TWeakObjectPtr<UObject> WeakSource(Source);
+	if (bRestricted) ActionRestrictionSources.Add(WeakSource);
+	else ActionRestrictionSources.Remove(WeakSource);
+	const bool bNowRestricted = IsActionRestricted();
+	if (bNowRestricted == bWasRestricted) return;
+	if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(GetPawn()))
+	{
+		if (bNowRestricted)
+		{
+			if (ULCOSenseComponent* Sense = PlayerCharacter->GetSenseComponent()) Sense->CancelSenseHold();
+			if (ULCOQuickSlotComponent* QuickSlot = PlayerCharacter->GetQuickSlot()) QuickSlot->CancelWheel();
+		}
+		if (ULCOPlayerInteractionComponent* Interaction = PlayerCharacter->GetInteraction()) Interaction->RefreshFocus();
+	}
+}
+
+bool ALCOPlayerController::IsActionRestricted() const
+{
+	for (const TWeakObjectPtr<UObject>& Source : ActionRestrictionSources)
+	{
+		if (Source.IsValid()) return true;
+	}
+	return false;
 }

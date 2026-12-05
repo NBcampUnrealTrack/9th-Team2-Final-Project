@@ -711,6 +711,9 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 
 void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall)
 {
+	TutorialFadeElapsed = 0.f;
+	TutorialFadeState = TutorialFadeInSeconds > 0.f ? ETutorialFadeState::FadingIn : ETutorialFadeState::Ready;
+	SetRenderOpacity(TutorialFadeInSeconds > 0.f ? 0.f : 1.f);
 	TakeWidget();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	if (!Background) return;
@@ -941,6 +944,10 @@ void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWait
 void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	const bool bWasReady = IsTutorialInputReady();
+	UpdateTutorialFade(InDeltaTime);
+	// Do not count a fade-completion frame toward a hold.
+	if (!bWasReady || !IsTutorialInputReady()) return;
 	if (!bStandalone || bStandaloneDone || !bStandaloneHolding) return;
 
 	// 일시정지 중에도 실제 시간 기준으로 진행 (위젯 틱은 일시정지와 무관)
@@ -957,6 +964,12 @@ void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 FReply ULCOPhoneOverlayWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (!bStandalone) return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (!IsTutorialInputReady())
+	{
+		if (InKeyEvent.GetKey() == EKeys::F && TutorialFadeState == ETutorialFadeState::FadingIn)
+			bStandaloneWaitRelease = true;
+		return FReply::Handled();
+	}
 	if (InKeyEvent.GetKey() == EKeys::F && !bStandaloneWaitRelease && !bStandaloneDone && !InKeyEvent.IsRepeat())
 	{
 		bStandaloneHolding = true;
@@ -968,6 +981,8 @@ FReply ULCOPhoneOverlayWidget::NativeOnKeyDown(const FGeometry& InGeometry, cons
 FReply ULCOPhoneOverlayWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (!bStandalone) return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
+	if (TutorialFadeState == ETutorialFadeState::FadingOut || TutorialFadeState == ETutorialFadeState::Finished)
+		return FReply::Handled();
 	if (InKeyEvent.GetKey() == EKeys::F)
 	{
 		bStandaloneWaitRelease = false;
@@ -988,4 +1003,40 @@ FReply ULCOPhoneOverlayWidget::NativeOnMouseButtonDown(const FGeometry& InGeomet
 void ULCOPhoneOverlayWidget::SetFadeOpacity(float Opacity)
 {
 	SetRenderOpacity(Opacity);
+}
+
+void ULCOPhoneOverlayWidget::BeginTutorialFadeOut()
+{
+	if (TutorialFadeState == ETutorialFadeState::Inactive || TutorialFadeState == ETutorialFadeState::FadingOut
+		|| TutorialFadeState == ETutorialFadeState::Finished) return;
+	TutorialFadeOutStartOpacity = GetRenderOpacity();
+	TutorialFadeElapsed = 0.f;
+	bStandaloneHolding = false;
+	bStandaloneDone = true;
+	TutorialFadeState = ETutorialFadeState::FadingOut;
+	if (TutorialFadeOutSeconds <= 0.f)
+	{
+		SetRenderOpacity(0.f);
+		TutorialFadeState = ETutorialFadeState::Finished;
+	}
+}
+
+void ULCOPhoneOverlayWidget::UpdateTutorialFade(float DeltaTime)
+{
+	if (TutorialFadeState != ETutorialFadeState::FadingIn && TutorialFadeState != ETutorialFadeState::FadingOut) return;
+	// Widget delta is real time and continues while gameplay is paused.
+	TutorialFadeElapsed += FMath::Max(0.f, DeltaTime);
+	const bool bFadingIn = TutorialFadeState == ETutorialFadeState::FadingIn;
+	const float Duration = bFadingIn ? TutorialFadeInSeconds : TutorialFadeOutSeconds;
+	const float Alpha = Duration > 0.f ? FMath::Clamp(TutorialFadeElapsed / Duration, 0.f, 1.f) : 1.f;
+	if (bFadingIn)
+	{
+		SetRenderOpacity(FMath::InterpEaseOut(0.f, 1.f, Alpha, 2.f));
+		if (Alpha >= 1.f) TutorialFadeState = ETutorialFadeState::Ready;
+	}
+	else
+	{
+		SetRenderOpacity(FMath::InterpEaseInOut(TutorialFadeOutStartOpacity, 0.f, Alpha, 2.f));
+		if (Alpha >= 1.f) TutorialFadeState = ETutorialFadeState::Finished;
+	}
 }

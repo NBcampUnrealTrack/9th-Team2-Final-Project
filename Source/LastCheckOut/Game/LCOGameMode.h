@@ -4,6 +4,7 @@
 #include "GameFramework/GameMode.h"
 #include "Story/LCOStoryTypes.h"
 #include "Game/LCOTimeOfDayTypes.h"
+#include "Player/LCOPlayerCharacter.h"
 #include "LCOGameMode.generated.h"
 
 class ULCOGameInstance;
@@ -187,6 +188,8 @@ private:
 	void ApplyPendingBuffsWhenLoaded();
 
 	FTimerHandle PendingBuffTimer;
+	TArray<FLCOTimedBuffSaveEntry> PendingMoveSpeedBuffs;
+	TArray<FLCOTimedBuffSaveEntry> PendingStaminaRegenBuffs;
 
 	// 로딩이 끝나면 적용할 버프 (남은 시간이 0이면 없음)
 	float PendingMoveSpeedBuffAmount = 0.f;

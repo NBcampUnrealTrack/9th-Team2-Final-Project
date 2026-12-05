@@ -17,6 +17,7 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "NPC/LCONPCBase.h"
 #include "Player/LCOPlayerCharacter.h"
+#include "Player/LCOPlayerController.h"
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Player/LCOStaminaComponent.h"
 #include "TimerManager.h"
@@ -439,7 +440,7 @@ void ULCOInteractionPromptSubsystem::UpdateStaminaBar(int32 CurrentStamina, int3
 	{
 		bStaminaExhausted = true;
 	}
-	else if (CurrentStamina >= 20)
+	else if (CurrentStamina >= FMath::CeilToInt(MaxStamina * GetDefault<ULCOStaminaComponent>()->GetRecoverThresholdPercent()))
 	{
 		bStaminaExhausted = false;
 	}
@@ -541,6 +542,8 @@ bool ULCOInteractionPromptSubsystem::ShouldCreateInteractionPromptForWorld(const
 
 bool ULCOInteractionPromptSubsystem::IsInteractionPromptSuppressed() const
 {
+	if (const ALCOPlayerController* PC = Cast<ALCOPlayerController>(BoundPlayerController.Get()))
+		if (PC->IsActionRestricted()) return true;
 	if (const UWorld* World = GetWorld())
 	{
 		if (World->IsPaused())

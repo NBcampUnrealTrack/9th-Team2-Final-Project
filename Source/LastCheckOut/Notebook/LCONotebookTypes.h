@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
+#include "Game/LCOWaypointMarker.h"
 #include "LCONotebookTypes.generated.h"
 
 class UTexture2D;
@@ -35,6 +36,9 @@ struct FLCONotebookEntry : public FTableRowBase
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook")
     ELCONotebookCategory Category = ELCONotebookCategory::Clue;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook")
+    ELCOObjectiveTrack ObjectiveTrack = ELCOObjectiveTrack::Main;
 
     // 목록 안 묶음 (단서·증언 탭에서 같은 GroupID끼리 머리말 아래로 묶임)
     // - 증언: 말한 사람 (예: Professor, Manager, Bellboy)

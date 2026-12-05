@@ -17,6 +17,14 @@ enum class ELCOPhotoSpotState : uint8
 	Finished		UMETA(DisplayName = "퀘스트 끝남")
 };
 
+USTRUCT(BlueprintType)
+struct FLCOPhotoSpotChecklistEntry
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly) FName SpotID;
+	UPROPERTY(BlueprintReadOnly) bool bCaptured = false;
+};
+
 // 1막 서브퀘스트 "보고서용 현장 사진" 진행 관리
 // - 수락 / 보고 여부는 상태 플래그로 저장 (StateFlag_Accepted / StateFlag_Reported)
 // - 몇 장 찍었는지는 수첩에 등록된 사진(스팟 ID)으로 계산 → 따로 저장하지 않음
@@ -85,6 +93,8 @@ public:
 
 	// 카메라가 퀘스트 스팟 촬영에 성공하면 호출 (진행도 자막 / 이벤트)
 	void HandleSpotCaptured(FName SpotID);
+	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
+	TArray<FLCOPhotoSpotChecklistEntry> GetSpotChecklist(FName ObjectiveKey) const;
 
 	// 청년 사진 자동 촬영 (두 번째 만남 연출 끝). 플레이어 카메라로 수첩 등록 → 본관 7/6
 	UFUNCTION(BlueprintCallable, Category = "LCO|PhotoQuest")
@@ -147,6 +157,9 @@ public:
 	FName RewardDialogueNode;
 
 private:
+	UFUNCTION()
+	void RefreshProgressFromNotebook();
+
 	UFUNCTION()
 	void HandleDialogueNodeEntered(FName DialogueID, FName NodeID);
 

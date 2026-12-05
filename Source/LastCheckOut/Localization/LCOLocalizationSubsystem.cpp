@@ -40,19 +40,61 @@ void ULCOLocalizationSubsystem::Deinitialize()
 
 namespace
 {
-	// 나눔 계열 프로젝트 글꼴 (한국어 / 영어 전용). Scale = 엔진 기본 글꼴로 바꿀 때 크기 보정 (나눔펜은 글자가 작아 많이 줄임)
+	// 나눔 계열 프로젝트 글꼴
+	// - Scale = 엔진 기본 글꼴(Roboto)로 바꿀 때 크기 보정 (나눔펜은 글자가 작아 많이 줄임)
+	// - SerifScale = 라틴 문자를 Noto Serif로 바꿀 때 크기 보정 (소문자 높이를 나눔명조와 비슷하게, 글줄 너비는 지금과 비슷하게)
+	// - bSerif = 명조 계열(Noto Serif로 라틴 문자를 바꿀 대상). 나눔펜(손글씨)은 아직 대응 글꼴이 없어 기존 방식 유지
 	struct FLCOProjectFontInfo
 	{
 		const TCHAR* Path;
 		float Scale;
+		float SerifScale;
 		bool bBold;
+		bool bSerif;
 	};
 	const FLCOProjectFontInfo LCOProjectFonts[] =
 	{
-		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"),         0.9f,  false },
-		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"), 0.9f,  true },
-		{ TEXT("/Game/UI/Common/Fonts/NanumPen_Font.NanumPen_Font"),                   0.75f, false },
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"),         0.9f,  0.85f, false, true },
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"), 0.9f,  0.82f, true,  true },
+		{ TEXT("/Game/UI/Common/Fonts/NanumPen_Font.NanumPen_Font"),                   0.75f, 1.f,   false, false },
 	};
+
+	// 라틴 문자 명조 글꼴 (Noto Serif, SIL Open Font License 1.1 — Fonts/NotoSerif/OFL.txt)
+	// 에셋이 아니라 프로젝트 폴더의 TTF를 직접 읽음 (패키지에는 LastCheckOut.Build.cs의 RuntimeDependencies로 같이 들어감)
+	const TCHAR* const LatinSerifFolder = TEXT("Fonts/NotoSerif");
+
+	// 파일이 없으면 false (그때는 예전처럼 Roboto 사용)
+	bool MakeLatinSerifTypeface(bool bBold, FTypeface& OutTypeface)
+	{
+		const FString FileName = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), LatinSerifFolder,
+			bBold ? TEXT("NotoSerif-Bold.ttf") : TEXT("NotoSerif-Regular.ttf")));
+		if (!IFileManager::Get().FileExists(*FileName))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Latin serif font not found: %s (falling back to engine font)"), *FileName);
+			return false;
+		}
+		OutTypeface = FTypeface();
+		OutTypeface.Fonts.Add(FTypefaceEntry(bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")), FileName, EFontHinting::AutoLight, EFontLoadingPolicy::LazyLoad));
+		return true;
+	}
+
+	// 라틴 문자 범위 (기본 라틴 ~ 라틴 확장 B, IPA·발음 구별 기호, 라틴 확장 추가, 일반 문장부호, 통화 기호, ™)
+	void AddFullLatinRanges(FCompositeSubFont& SubFont)
+	{
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x0000, 0x024F));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x0250, 0x036F));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x1E00, 0x1EFF));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x2000, 0x206F));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x20A0, 0x20CF));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x2122, 0x2122));
+	}
+
+	// 악센트가 있는 라틴 문자만 (é, ñ, ü ...)
+	void AddAccentLatinRanges(FCompositeSubFont& SubFont)
+	{
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x00C0, 0x024F));
+		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x1E00, 0x1EFF));
+	}
 
 	void FlushFontsAndRedraw()
 	{
@@ -91,7 +133,15 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		return;
 	}
 	const FCompositeFont& EngineComposite = EngineFont->GetInternalCompositeFont();
-	const bool bUseProjectFonts = (CurrentLanguage == KoreanLanguage || CurrentLanguage == EnglishLanguage);
+	const bool bKorean = (CurrentLanguage == KoreanLanguage);
+	const bool bEnglish = (CurrentLanguage == EnglishLanguage);
+	// 라틴 문자 언어: 영어도 포함 (악센트 글자만 다른 글꼴로 섞이지 않게 라틴 문자 전체를 Noto Serif로)
+	const bool bLatinLanguage = bEnglish
+		|| CurrentLanguage == SpanishLanguage
+		|| CurrentLanguage == FrenchLanguage
+		|| CurrentLanguage == GermanLanguage
+		|| CurrentLanguage == BrazilianPortugueseLanguage
+		|| CurrentLanguage == FinnishLanguage;
 
 	for (const FLCOProjectFontInfo& Info : LCOProjectFonts)
 	{
@@ -107,8 +157,35 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		const FCompositeFont& Original = OriginalProjectFonts[Font];
 		const FTypeface EngineTypeface = MakeEngineTypeface(EngineComposite, Info.bBold);
 
+		FTypeface SerifTypeface;
+		const bool bUseSerif = Info.bSerif && (bKorean || bLatinLanguage) && MakeLatinSerifTypeface(Info.bBold, SerifTypeface);
+		// 나눔펜이거나 Noto Serif 파일이 없을 때: 예전 방식 (한국어 / 영어만 나눔 유지, 나머지 언어는 엔진 글꼴)
+		const bool bUseProjectFonts = bKorean || bEnglish;
+
 		FCompositeFont Composite;
-		if (bUseProjectFonts)
+		if (bUseSerif)
+		{
+			// 명조 계열 + 한국어 / 라틴 문자 언어: 기본 글꼴은 나눔명조 그대로 (한글, 줄 높이, 글자 기준선은 나눔명조 기준 유지)
+			// - 라틴 문자 언어(en, es, fr, de, pt-BR, fi): 라틴 문자 전체를 Noto Serif로
+			// - 한국어: 악센트 라틴 문자(설정의 언어 이름 Español 등)만 Noto Serif로 (영문·숫자는 나눔명조 유지)
+			// - 그 밖(일본어 / 중국어 언어 이름 등) → 엔진 대체 글꼴
+			Composite = Original;
+			FCompositeSubFont SerifSubFont;
+			SerifSubFont.Typeface = SerifTypeface;
+			if (bLatinLanguage)
+			{
+				AddFullLatinRanges(SerifSubFont);
+			}
+			else
+			{
+				AddAccentLatinRanges(SerifSubFont);
+			}
+			SerifSubFont.ScalingFactor = Info.SerifScale;
+			Composite.SubTypefaces.Add(SerifSubFont);
+			Composite.FallbackTypeface.Typeface = EngineComposite.FallbackTypeface.Typeface;
+			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
+		}
+		else if (bUseProjectFonts)
 		{
 			// 한국어 / 영어: 나눔 글꼴 그대로. 나눔에 없는 글자(설정의 언어 이름 등)만 엔진 글꼴로
 			// - 악센트 라틴 문자(é, ñ, ü ...) → Roboto
@@ -125,7 +202,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		}
 		else
 		{
-			// 그 밖의 언어: 전부 엔진 글꼴 (크기는 나눔 글꼴과 비슷하게 줄임)
+			// 일본어 / 중국어 (그리고 나눔펜의 한국어·영어 외 언어): 전부 엔진 글꼴 (크기는 나눔 글꼴과 비슷하게 줄임)
 			// 모든 글자를 Roboto 서브 글꼴로 보내고, Roboto에 없는 글자(한자 / 가나 등)는 대체 글꼴로
 			Composite = EngineComposite;
 			Composite.DefaultTypeface = EngineTypeface;
@@ -168,6 +245,27 @@ FText ULCOLocalizationSubsystem::GetUIText(FName Key) const
 FText ULCOLocalizationSubsystem::GetDialogueText(FName Key) const
 {
 	return GetLocalizedText(DialogueTextRows, Key);
+}
+
+FText ULCOLocalizationSubsystem::GetDialogueLogText(FName Key) const
+{
+	return GetLocalizedText(DialogueLogTextRows, Key);
+}
+
+void ULCOLocalizationSubsystem::GetAllSpeakerNames(TArray<FText>& OutNames) const
+{
+	OutNames.Reset();
+	for (const TPair<FName, FLCOLocalizedTextRow>& Row : DialogueTextRows)
+	{
+		if (Row.Key.ToString().EndsWith(TEXT("_NAME"), ESearchCase::CaseSensitive))
+		{
+			const FText Name = GetLocalizedText(DialogueTextRows, Row.Key, false);
+			if (!Name.IsEmpty())
+			{
+				OutNames.Add(Name);
+			}
+		}
+	}
 }
 
 FText ULCOLocalizationSubsystem::GetItemText(FName ItemID) const
@@ -224,10 +322,13 @@ void ULCOLocalizationSubsystem::LoadLocalizationFiles()
 {
 	UITextRows.Empty();
 	DialogueTextRows.Empty();
+	DialogueLogTextRows.Empty();
 	ItemTextRows.Empty();
 
 	LoadCsvFile(TEXT("Localization/UI.csv"), UITextRows);
 	LoadDialogueCsvFiles();
+	// 대화 로그 문구 전용 (이름이 Dialogue_*.csv 패턴이 아니라 대사 표에 자동으로 섞이지 않음 → 여기서 직접 등록)
+	LoadCsvFile(TEXT("Localization/DialogueLog.csv"), DialogueLogTextRows);
 	LoadCsvFile(TEXT("Localization/Items.csv"), ItemTextRows);
 	LoadCsvFile(TEXT("Localization/Notebook.csv"), NotebookTextRows);
 	LoadNotebookTagsCsv(TEXT("Localization/NotebookTags.csv"));

@@ -12,12 +12,22 @@
 #include "Player/LCOPlayerController.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOContainerWidget.h"
+#include "UI/LCODialogueWidget.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCONotebookWidget.h"
 #include "UI/LCOPhoneMenuWidget.h"
 #include "UI/Settings/LCOSettingsWidget.h"
 #include "UI/LCOUIDebug.h"
 #include "Containers/Ticker.h"
+
+namespace
+{
+	// 화면 순서: 대화창(20), 휴대폰 메뉴/오버레이(19~21)보다 위, 독백·위치 자막(50) / 결말(100) / 튜토리얼 카드(900) / 로딩(최대)보다 아래
+	constexpr int32 PauseMenuZOrder = 30;
+	constexpr int32 PauseSettingsZOrder = 40;
+}
 
 void ULCOPauseMenuWidget::NativeOnInitialized()
 {
@@ -109,7 +119,7 @@ void ULCOPauseMenuWidget::OpenPauseMenu()
 	// 지난번에 설정창과 함께 닫혔으면 숨긴 내용을 되돌려 둠
 	RestoreMenuContent();
 
-	AddToViewport(5);
+	AddToViewport(PauseMenuZOrder);
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (ULCOInteractionPromptSubsystem* InteractionPromptSubsystem = LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>())
@@ -145,6 +155,22 @@ void ULCOPauseMenuWidget::ClosePauseMenu()
 	RemoveFromParent();
 	UGameplayStatics::SetGamePaused(this, false);
 	SetPlayerUIMode(false);
+
+	// 대화 중에 메뉴를 열었으면 SetPlayerUIMode(false)가 바꾼 입력 모드 / 커서 / 이동·시점 차단을 대화 기준으로 되돌림
+	// (대화가 없으면 아무것도 안 함 → 기존 동작 그대로)
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		TArray<UUserWidget*> DialogueWidgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, DialogueWidgets, ULCODialogueWidget::StaticClass(), false);
+		for (UUserWidget* Widget : DialogueWidgets)
+		{
+			ULCODialogueWidget* Dialogue = Cast<ULCODialogueWidget>(Widget);
+			if (Dialogue && Dialogue->GetOwningPlayer() == PC && Dialogue->IsInViewport() && Dialogue->IsDialogueActive())
+			{
+				Dialogue->ReapplyDialogueInputAfterMenu();
+			}
+		}
+	}
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (ULCOInteractionPromptSubsystem* InteractionPromptSubsystem = LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>())
@@ -209,6 +235,24 @@ void ULCOPauseMenuWidget::CloseOtherMenus()
 		}
 	}
 
+	// 대화 로그 창 (보통은 ESC가 로그 창을 먼저 닫아서 여기까지 오지 않음)
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
+	{
+		LCOPC->CloseDialogueLogIfOpen();
+	}
+
+	// 퀵슬롯 휠: 취소로 닫음 (선택 실행 없음). 휠이 건 시점 고정·슬로우 모션도 같이 풀림
+	if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(PC->GetPawn()))
+	{
+		if (ULCOQuickSlotComponent* QuickSlot = PlayerCharacter->GetQuickSlot())
+		{
+			if (QuickSlot->IsWheelOpen())
+			{
+				QuickSlot->CancelWheel();
+			}
+		}
+	}
+
 	// 수납장 UI: CloseContainer가 수납장 액터 닫기 + 입력 모드 복구까지 처리
 	FoundWidgets.Reset();
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOContainerWidget::StaticClass(), false);
@@ -255,6 +299,15 @@ bool ULCOPauseMenuWidget::CloseOpenGameWindows()
 
 	bool bClosedAny = false;
 	TArray<UUserWidget*> FoundWidgets;
+
+	// 대화 로그 창: ESC는 로그 창만 닫고 일시정지 메뉴는 열지 않음 (로그 창이 포커스를 잃었을 때 ESC가 여기로 옴)
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
+	{
+		if (LCOPC->CloseDialogueLogIfOpen())
+		{
+			return true;
+		}
+	}
 
 	// 휴대폰 메뉴 (보고 대기 중이면 Esc 무시)
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, FoundWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
@@ -448,8 +501,8 @@ void ULCOPauseMenuWidget::HandleSettingsClicked()
 			Settings->OnSettingsClosed.AddUniqueDynamic(this, &ThisClass::HandleSettingsClosed);
 		}
 
-		// 일시정지 메뉴보다 위에 표시
-		SettingsWidget->AddToViewport(10);
+		// 일시정지 메뉴보다 위에 표시 (대화창보다도 위)
+		SettingsWidget->AddToViewport(PauseSettingsZOrder);
 
 		// 뒤에 비쳐 보이지 않게, 키보드 포커스가 넘어오지 않게 메뉴 내용 숨김 (닫히면 HandleSettingsClosed에서 표시)
 		HideMenuContentForSettings();

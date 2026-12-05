@@ -728,6 +728,12 @@ void ULCOQuickSlotComponent::OpenWheel()
 	PlayUISound(WheelOpenSound);
 }
 
+void ULCOQuickSlotComponent::CancelWheel()
+{
+	// 휠은 키를 누를 때(Started)만 열리므로, 키를 누른 채 메뉴를 닫아도 다시 열리지 않음 (다시 누르면 열림)
+	CloseWheel(/*bUseSelected*/ false);
+}
+
 void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 {
 	if (!bWheelOpen)

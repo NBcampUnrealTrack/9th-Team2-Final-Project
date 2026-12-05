@@ -5,6 +5,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "UI/LCODialogueLogWidget.h"
+#include "InputKeyEventArgs.h"
 
 void ALCOPlayerController::BeginPlay()
 {
@@ -60,6 +62,59 @@ void ALCOPlayerController::SetupInputComponent()
 	}
 }
 
+bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// 대화 로그 (L): Enhanced Input 컴포넌트는 BindKey를 막아 두어 여기서 직접 처리
+	// 게임 입력으로 넘어온 키만 들어옴 (로그 창 / 대화창이 처리한 키는 오지 않음). 일시정지 중에도 불려서 포커스를 잃어도 L로 닫힘
+	// L은 키 설정에서 다른 동작에 지정할 수 없게 막음 (ULCOGameSettingsSubsystem::IsKeyBlocked)
+	if (Params.Key == EKeys::L && Params.Event == IE_Pressed)
+	{
+		ToggleDialogueLog();
+		return true;
+	}
+
+	return Super::InputKey(Params);
+}
+
+void ALCOPlayerController::ToggleDialogueLog()
+{
+	if (CloseDialogueLogIfOpen())
+	{
+		return;
+	}
+
+	if (!ULCODialogueLogWidget::CanOpenFor(this))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Dialogue log blocked in current state"));
+		return;
+	}
+
+	if (!DialogueLogWidget)
+	{
+		TSubclassOf<ULCODialogueLogWidget> WidgetClass = DialogueLogWidgetClass ? DialogueLogWidgetClass : TSubclassOf<ULCODialogueLogWidget>(ULCODialogueLogWidget::StaticClass());
+		DialogueLogWidget = CreateWidget<ULCODialogueLogWidget>(this, WidgetClass);
+	}
+	if (DialogueLogWidget)
+	{
+		DialogueLogWidget->OpenLog();
+	}
+}
+
+bool ALCOPlayerController::CloseDialogueLogIfOpen()
+{
+	if (DialogueLogWidget && DialogueLogWidget->IsLogOpen())
+	{
+		DialogueLogWidget->CloseLog();
+		return true;
+	}
+	return false;
+}
+
+bool ALCOPlayerController::IsDialogueLogOpen() const
+{
+	return DialogueLogWidget && DialogueLogWidget->IsLogOpen();
+}
+
 void ALCOPlayerController::SetUIMode(bool bEnable)
 {
 	bInUIMode = bEnable;
@@ -72,16 +127,27 @@ void ALCOPlayerController::SetUIMode(bool bEnable)
 		SetInputMode(InputMode);
 		bShowMouseCursor = true;
 
-		SetIgnoreMoveInput(true);
-		SetIgnoreLookInput(true);
+		// 이동·시점 차단은 카운트 방식 → UI 모드 몫으로 한 번만 추가 (이미 걸려 있으면 중복으로 쌓지 않음)
+		if (!bUIModeInputBlocked)
+		{
+			SetIgnoreMoveInput(true);
+			SetIgnoreLookInput(true);
+			bUIModeInputBlocked = true;
+		}
 	}
 	else
 	{
 		SetInputMode(FInputModeGameOnly());
 		bShowMouseCursor = false;
 
-		ResetIgnoreMoveInput();
-		ResetIgnoreLookInput();
+		// UI 모드가 건 차단 한 번만 되돌림 → 메뉴를 열기 전의 차단 상태로 복귀
+		// (예전에는 Reset으로 전부 풀어서 택시 연출 / 대화 / 공포 연출 등이 건 차단까지 같이 풀렸음)
+		if (bUIModeInputBlocked)
+		{
+			SetIgnoreMoveInput(false);
+			SetIgnoreLookInput(false);
+			bUIModeInputBlocked = false;
+		}
 	}
 }
 

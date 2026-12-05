@@ -1,4 +1,5 @@
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCODialogueLogSubsystem.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -81,7 +82,7 @@ bool ULCOMonologueSubsystem::ShowMonologueByKey(const UObject* WorldContextObjec
 		}
 	}
 
-	return Subsystem->Show(Text, Duration);
+	return Subsystem->Show(Text, Duration, TextKey);
 }
 
 bool ULCOMonologueSubsystem::ShowMonologueImmediate(const UObject* WorldContextObject, const FText& Text, float Duration)
@@ -104,7 +105,7 @@ void ULCOMonologueSubsystem::ClearMonologues(const UObject* WorldContextObject)
 	}
 }
 
-bool ULCOMonologueSubsystem::Show(const FText& Text, float Duration)
+bool ULCOMonologueSubsystem::Show(const FText& Text, float Duration, FName LogTextKey)
 {
 	if (Text.IsEmpty())
 	{
@@ -133,11 +134,17 @@ bool ULCOMonologueSubsystem::Show(const FText& Text, float Duration)
 	}
 	LastShownTimes.Add(Key, Now);
 
+	// 대화 로그 (중복 방지에 걸러지지 않고 실제로 띄우는 독백만)
+	if (ULCODialogueLogSubsystem* DialogueLog = GetLocalPlayer() ? ULCODialogueLogSubsystem::Get(GetLocalPlayer()->GetWorld()) : nullptr)
+	{
+		DialogueLog->AddMonologue(LogTextKey, Text);
+	}
+
 	Widget->EnqueueMonologue(Text, Duration);
 	return true;
 }
 
-bool ULCOMonologueSubsystem::ShowImmediate(const FText& Text, float Duration)
+bool ULCOMonologueSubsystem::ShowImmediate(const FText& Text, float Duration, FName LogTextKey)
 {
 	if (Text.IsEmpty())
 	{
@@ -152,6 +159,11 @@ bool ULCOMonologueSubsystem::ShowImmediate(const FText& Text, float Duration)
 
 	// 쿨다운 검사는 하지 않지만 표시 시각은 기록 (직후 같은 문장이 일반 Show로 들어오면 중복 방지)
 	LastShownTimes.Add(Text.ToString(), FPlatformTime::Seconds());
+
+	if (ULCODialogueLogSubsystem* DialogueLog = GetLocalPlayer() ? ULCODialogueLogSubsystem::Get(GetLocalPlayer()->GetWorld()) : nullptr)
+	{
+		DialogueLog->AddMonologue(LogTextKey, Text);
+	}
 
 	Widget->ShowImmediately(Text, Duration);
 	return true;

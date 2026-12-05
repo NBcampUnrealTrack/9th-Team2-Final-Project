@@ -37,6 +37,8 @@
 #include "UI/LCODialogueChoiceWidget.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
+#include "UI/LCODialogueLogSubsystem.h"
+#include "UI/LCODialogueLogButtonWidget.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace
@@ -326,6 +328,13 @@ void ULCODialogueWidget::NativeDestruct()
 FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey InputKey = InKeyEvent.GetKey();
+	// 일시정지(메뉴 열림) 중에는 ESC / O(메뉴 닫기)만 통과, 나머지 대화 입력(F, Enter, 선택지, Ctrl 빨리 넘기기)은 막음
+	if (IsInViewport() && IsDialogueActive() && UGameplayStatics::IsGamePaused(this)
+		&& InputKey != EKeys::Escape && InputKey != EKeys::O)
+	{
+		StopFastForward();
+		return FReply::Handled();
+	}
 	if (IsInViewport() && IsDialogueActive() && (InputKey == EKeys::LeftControl || InputKey == EKeys::RightControl))
 	{
 		const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
@@ -366,7 +375,7 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	const bool bChoiceInput = AreChoicesVisible()
 		&& (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::W || Key == EKeys::S
 			|| Key == EKeys::Enter || Key == EKeys::SpaceBar);
-	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::F || Key.IsMouseButton() || bChoiceInput;
+	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::F || Key.IsMouseButton() || bChoiceInput;
 	if (IsInViewport() && IsDialogueActive() && !bAllowedInput)
 	{
 		return FReply::Handled();
@@ -383,6 +392,8 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
+	// 일시정지 중에는 대화창 / 선택지 클릭 무시
+	if (IsDialogueActive() && UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
@@ -591,6 +602,7 @@ FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::F)
 	{
 		if (IsPhoneProgressBlocked() || InKeyEvent.IsRepeat()) return FReply::Handled();
+		if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 		if (bAutoAdvanceActive) return FReply::Handled();
 		if (bIsTypewriting)
 		{
@@ -609,6 +621,7 @@ FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
+	if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 	if (IsInViewport() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !ActiveNodeID.IsNone())
 	{
 		if (bAutoAdvanceActive) return FReply::Handled();
@@ -759,6 +772,7 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 	{
 		AddToViewport(ViewportZOrder);
 	}
+	ShowDialogueLogButton();
 
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
@@ -829,10 +843,13 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	bActiveDialogueIsPostT15 = false;
 	SetChoicesVisible(false);
 
+	// 로그 창 때문에 숨긴 상태로 닫히면 다음 대화가 안 보이지 않게 되돌림
+	SetHiddenByDialogueLog(false);
 	if (IsInViewport())
 	{
 		RemoveFromParent();
 	}
+	HideDialogueLogButton();
 
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
@@ -873,16 +890,61 @@ void ULCODialogueWidget::HandleLanguageChanged(FName NewLanguage)
 
 void ULCODialogueWidget::HandleOptionsRequested()
 {
-	if (IsInViewport())
+	// ESC / O는 일시정지 메뉴만 연다. 대화는 닫지 않고 메뉴 뒤에 그대로 둠
+	// (예전에는 여기서 CloseDialogue → 택시 대화 등이 미완료로 끝나 진행이 막히거나 대사·보류 이벤트가 사라졌음)
+	// 일시정지 중 대화 입력 차단: NativeOnKeyDown / 마우스 / 선택지에서 IsGamePaused 확인
+	// 메뉴를 닫은 뒤 입력 복구: ULCOPauseMenuWidget::ClosePauseMenu → ReapplyDialogueInputAfterMenu
+}
+
+void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
+{
+	if (!IsInViewport() || !IsDialogueActive())
 	{
-		TGuardValue<bool> ClosingFromOptionsGuard(bClosingFromOptionsRequest, true);
-		CloseDialogue(true);
+		return;
 	}
+
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC || !PC->IsLocalPlayerController())
+	{
+		return;
+	}
+
+	// SetUIMode(false)는 이제 메뉴 몫만 풀어서 대화 차단은 남아 있음. 혹시 다른 곳에서 차단이 전부 풀렸을 때만 이 대화 몫을 다시 건다
+	// (차단 플래그는 그대로라 대화가 끝날 때 RestoreGameInputMode가 한 번만 해제)
+	if (bDialogueInputModeApplied && InputModePlayerController.Get() == PC)
+	{
+		if (bMoveInputBlockedByThisWidget && !PC->IsMoveInputIgnored())
+		{
+			PC->SetIgnoreMoveInput(true);
+		}
+		if (bLookInputBlockedByThisWidget && !PC->IsLookInputIgnored())
+		{
+			PC->SetIgnoreLookInput(true);
+		}
+	}
+
+	// 입력 모드(GameAndUI + 대화 포커스)와 커서
+	ApplyDialogueInputMode();
+
+	// 선택지가 떠 있으면 첫 선택지, 아니면 대화창에 키보드 포커스 (F로 계속 진행)
+	if (AreChoicesVisible())
+	{
+		for (int32 Index = 0; Index < ChoicesPanel->GetChildrenCount(); ++Index)
+		{
+			if (ULCODialogueChoiceWidget* ChoiceWidget = Cast<ULCODialogueChoiceWidget>(ChoicesPanel->GetChildAt(Index)))
+			{
+				ChoiceWidget->FocusChoice(/*bPlaySound*/ false);
+				return;
+			}
+		}
+	}
+	SetKeyboardFocus();
 }
 
 void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 {
 	if (IsPhoneProgressBlocked()) return;
+	if (UGameplayStatics::IsGamePaused(this)) return; // 일시정지 메뉴가 열린 동안 선택 무시
 	const FLCODialogueNode* CurrentNode = ActiveFlow.Nodes.Find(ActiveNodeID);
 	if (CurrentNode && TryStartNotebookConfiscatedDialogue(*CurrentNode)) return;
 
@@ -911,6 +973,16 @@ void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 	}
 
 	if (!ConfirmActiveNode()) return;
+
+	// 대화 로그: 고른 선택지 한 줄 ("▶ 문장"은 로그 창에서 붙임)
+	if (Choice)
+	{
+		if (ULCODialogueLogSubsystem* DialogueLog = ULCODialogueLogSubsystem::Get(this))
+		{
+			DialogueLog->AddChoice(Choice->ChoiceTextKey);
+		}
+	}
+
 	if (IsEndNode(SelectedTarget))
 	{
 		CompleteActiveConversation();
@@ -1223,6 +1295,12 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 
 	if (Node->RowType == RowTypeLine)
 	{
+		// 대화 로그: 노드에 들어올 때 한 번만 기록 (언어 변경으로 ShowCurrentLine을 다시 불러도 중복 기록 안 함)
+		if (ULCODialogueLogSubsystem* DialogueLog = ULCODialogueLogSubsystem::Get(this))
+		{
+			DialogueLog->AddDialogueLine(Node->SpeakerID, Node->TextKey);
+		}
+
 		bAutoAdvanceActive = Node->AutoAdvanceSeconds > 0.f;
 		ShowCurrentLine();
 		if (NodeActivationSerial != EntrySerial) return;
@@ -2389,7 +2467,7 @@ FText ULCODialogueWidget::ResolveDialogueText(FName Key) const
 	return FText::FromName(Key);
 }
 
-FText ULCODialogueWidget::ReplaceDialogueKeyPlaceholders(const FText& LocalizedText) const
+FText ULCODialogueWidget::ReplaceDialogueKeyPlaceholders(const FText& LocalizedText)
 {
 	struct FKeyPlaceholder
 	{
@@ -2416,7 +2494,7 @@ FText ULCODialogueWidget::ReplaceDialogueKeyPlaceholders(const FText& LocalizedT
 	return bReplaced ? FText::FromString(DisplayString) : LocalizedText;
 }
 
-FString ULCODialogueWidget::ResolveDialogueKeyBinding(FName BindingName) const
+FString ULCODialogueWidget::ResolveDialogueKeyBinding(FName BindingName)
 {
 	// Future Enhanced Input lookup belongs here, using the owning local player's mappings.
 	// Keep these defaults as the fallback when no runtime mapping is available.
@@ -2424,6 +2502,54 @@ FString ULCODialogueWidget::ResolveDialogueKeyBinding(FName BindingName) const
 	if (BindingName == FName(TEXT("Sense"))) return TEXT("Tab");
 	if (BindingName == FName(TEXT("Notebook"))) return TEXT("J");
 	return BindingName.ToString();
+}
+
+void ULCODialogueWidget::SetHiddenByDialogueLog(bool bHidden)
+{
+	if (bHidden == bHiddenByDialogueLog)
+	{
+		return;
+	}
+	bHiddenByDialogueLog = bHidden;
+
+	if (bHidden)
+	{
+		VisibilityBeforeDialogueLog = GetVisibility();
+		SetVisibility(ESlateVisibility::Collapsed);
+		if (DialogueLogButton)
+		{
+			DialogueLogButton->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	else
+	{
+		SetVisibility(VisibilityBeforeDialogueLog);
+		if (DialogueLogButton)
+		{
+			DialogueLogButton->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+	}
+}
+
+void ULCODialogueWidget::ShowDialogueLogButton()
+{
+	if (!DialogueLogButton)
+	{
+		DialogueLogButton = CreateWidget<ULCODialogueLogButtonWidget>(GetOwningPlayer(), ULCODialogueLogButtonWidget::StaticClass());
+	}
+	if (DialogueLogButton && !DialogueLogButton->IsInViewport())
+	{
+		// 대화창(20) / 휴대폰 튜토리얼(21) 위, 로그 창(25) 아래
+		DialogueLogButton->AddToViewport(ViewportZOrder + 2);
+	}
+}
+
+void ULCODialogueWidget::HideDialogueLogButton()
+{
+	if (DialogueLogButton && DialogueLogButton->IsInViewport())
+	{
+		DialogueLogButton->RemoveFromParent();
+	}
 }
 
 FText ULCODialogueWidget::ResolveSpeakerName(FName SpeakerID) const

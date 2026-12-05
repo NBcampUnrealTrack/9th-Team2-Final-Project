@@ -39,6 +39,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetDialogueText(FName Key) const;
 
+	// DialogueLog.csv (대화 로그 창 / 로그 버튼 문구)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
+	FText GetDialogueLogText(FName Key) const;
+
+	// 대화 CSV의 모든 화자 이름("<SpeakerID>_NAME" 키)을 현재 언어로 (대화 로그 이름 칸 너비 계산용)
+	void GetAllSpeakerNames(TArray<FText>& OutNames) const;
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetItemText(FName ItemID) const;
 
@@ -96,8 +103,11 @@ private:
 	bool IsSupportedLanguage(FName LanguageCode) const;
 	bool LoadUtf8FileToString(const FString& FullPath, FString& OutContent) const;
 
-	// 한국어 / 영어 외 언어는 프로젝트 글꼴(나눔 계열)에 글자가 없어 깨지므로 엔진 기본 글꼴로 바꿔 씀
-	// 글꼴 에셋의 글꼴 구성만 메모리에서 바꾸고, 종료 / 한국어·영어로 돌아오면 원래대로 되돌림
+	// 언어별 글꼴 (글꼴 에셋의 글꼴 구성만 메모리에서 바꾸고, 종료하면 원래대로 되돌림)
+	// - 한국어: 나눔 계열 그대로 (악센트 라틴 문자만 Noto Serif)
+	// - 라틴 문자 언어(en, es, fr, de, pt-BR, fi): 명조 계열의 라틴 문자를 Noto Serif로 (한글은 나눔명조)
+	// - 일본어 / 중국어: 엔진 기본 글꼴
+	// - 나눔펜(손글씨)은 아직 라틴 대응 글꼴이 없어 예전 방식 (한국어·영어 나눔펜, 나머지 엔진 글꼴)
 	void ApplyFontForLanguage();
 	void RestoreProjectFonts();
 
@@ -109,6 +119,7 @@ private:
 
 	TMap<FName, FLCOLocalizedTextRow> UITextRows;
 	TMap<FName, FLCOLocalizedTextRow> DialogueTextRows;
+	TMap<FName, FLCOLocalizedTextRow> DialogueLogTextRows;
 	TMap<FName, FLCOLocalizedTextRow> ItemTextRows;
 	TMap<FName, FLCOLocalizedTextRow> NotebookTextRows;
 	TMap<FName, FLCONotebookTagRow> NotebookTagRows;

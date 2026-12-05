@@ -24,6 +24,7 @@
 #include "AI/Chasing/LCOChasingManager.h"
 #include "Game/LCOTimeOfDayPresetAsset.h"
 #include "Story/LCOStoryIDs.h"
+#include "UI/LCODialogueLogSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -166,6 +167,12 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 	if (ULCONotebookSubsystem* NotebookSubsystem = LCOGameInstance->GetNotebookSubsystem())
 	{
 		NotebookSubsystem->ClearAll();
+	}
+
+	// 1-0) 대화 로그 비우기 (세이브에 없는 세션 기록)
+	if (ULCODialogueLogSubsystem* DialogueLog = LCOGameInstance->GetSubsystem<ULCODialogueLogSubsystem>())
+	{
+		DialogueLog->Clear();
 	}
 
 	// 1-1) 이번 플레이 사진(Saved/Photos/_Session) 비우기 (기존 세이브 슬롯 사진은 다음 저장 때 교체)

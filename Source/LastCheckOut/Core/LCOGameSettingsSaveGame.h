@@ -34,7 +34,11 @@ public:
 	UPROPERTY()
 	bool bMotionBlur = true;
 
-	// 그래픽 품질 프리셋 0 최저 ~ 4 최고 (-1 = 아직 저장 안 됨 → 기존 품질에서 옮김)
+	// 누락된 구버전 필드는 0으로 읽어 인덱스를 한 번만 마이그레이션한다.
+	UPROPERTY()
+	int32 GraphicsPresetVersion = 0;
+
+	// 그래픽 품질 프리셋 0 슈퍼 최저 ~ 5 최고 (-1 = 아직 저장 안 됨)
 	UPROPERTY()
 	int32 GraphicsPreset = -1;
 };

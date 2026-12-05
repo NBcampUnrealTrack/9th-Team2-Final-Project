@@ -133,6 +133,7 @@ private:
 	void InitializeBrightness();
 	void RefreshBrightnessValueText();
 	void RevertUnappliedGraphicsSettings();
+	void ShowRestartRequiredNotice();
 	
 	bool bUpdatingControls = false;
 	bool bChangingSettings = false;

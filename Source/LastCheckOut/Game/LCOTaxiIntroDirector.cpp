@@ -687,9 +687,11 @@ void ALCOTaxiIntroDirector::HandleDialogueFinished(FName FinishedDialogueID, boo
 		return;
 	}
 
+	// 안전장치: 대화가 끝까지 가지 않고 닫혀도(다른 UI가 대화를 닫는 등) 택시에 갇히지 않게 그대로 다음 맵으로 진행
+	// (예전에는 여기서 return → 위에서 종료 알림 바인딩을 이미 해제했기 때문에 다시 시작할 방법이 없어 진행 불가)
 	if (!bCompletedNormally)
 	{
-		return;
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Dialogue closed before completion -> continue to next level anyway"));
 	}
 	bDialogueCompleted = true;
 

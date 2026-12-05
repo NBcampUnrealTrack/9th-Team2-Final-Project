@@ -324,6 +324,13 @@ void ULCODialogueWidget::NativeDestruct()
 FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey InputKey = InKeyEvent.GetKey();
+	// 일시정지(메뉴 열림) 중에는 ESC / O(메뉴 닫기)만 통과, 나머지 대화 입력(F, Enter, 선택지, Ctrl 빨리 넘기기)은 막음
+	if (IsInViewport() && IsDialogueActive() && UGameplayStatics::IsGamePaused(this)
+		&& InputKey != EKeys::Escape && InputKey != EKeys::O)
+	{
+		StopFastForward();
+		return FReply::Handled();
+	}
 	if (IsInViewport() && IsDialogueActive() && (InputKey == EKeys::LeftControl || InputKey == EKeys::RightControl))
 	{
 		const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
@@ -375,6 +382,8 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
+	// 일시정지 중에는 대화창 / 선택지 클릭 무시
+	if (IsDialogueActive() && UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
@@ -572,6 +581,7 @@ FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::F)
 	{
 		if (IsPhoneProgressBlocked() || InKeyEvent.IsRepeat()) return FReply::Handled();
+		if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 		if (bAutoAdvanceActive) return FReply::Handled();
 		if (bIsTypewriting)
 		{
@@ -590,6 +600,7 @@ FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
+	if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 	if (IsInViewport() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !ActiveNodeID.IsNone())
 	{
 		if (bAutoAdvanceActive) return FReply::Handled();
@@ -854,16 +865,61 @@ void ULCODialogueWidget::HandleLanguageChanged(FName NewLanguage)
 
 void ULCODialogueWidget::HandleOptionsRequested()
 {
-	if (IsInViewport())
+	// ESC / O는 일시정지 메뉴만 연다. 대화는 닫지 않고 메뉴 뒤에 그대로 둠
+	// (예전에는 여기서 CloseDialogue → 택시 대화 등이 미완료로 끝나 진행이 막히거나 대사·보류 이벤트가 사라졌음)
+	// 일시정지 중 대화 입력 차단: NativeOnKeyDown / 마우스 / 선택지에서 IsGamePaused 확인
+	// 메뉴를 닫은 뒤 입력 복구: ULCOPauseMenuWidget::ClosePauseMenu → ReapplyDialogueInputAfterMenu
+}
+
+void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
+{
+	if (!IsInViewport() || !IsDialogueActive())
 	{
-		TGuardValue<bool> ClosingFromOptionsGuard(bClosingFromOptionsRequest, true);
-		CloseDialogue(true);
+		return;
 	}
+
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC || !PC->IsLocalPlayerController())
+	{
+		return;
+	}
+
+	// 메뉴를 닫을 때 ALCOPlayerController::SetUIMode(false)가 이동·시점 차단을 전부 풀었으므로 이 대화 몫을 다시 건다
+	// (차단 플래그는 그대로라 대화가 끝날 때 RestoreGameInputMode가 한 번만 해제)
+	if (bDialogueInputModeApplied && InputModePlayerController.Get() == PC)
+	{
+		if (bMoveInputBlockedByThisWidget && !PC->IsMoveInputIgnored())
+		{
+			PC->SetIgnoreMoveInput(true);
+		}
+		if (bLookInputBlockedByThisWidget && !PC->IsLookInputIgnored())
+		{
+			PC->SetIgnoreLookInput(true);
+		}
+	}
+
+	// 입력 모드(GameAndUI + 대화 포커스)와 커서
+	ApplyDialogueInputMode();
+
+	// 선택지가 떠 있으면 첫 선택지, 아니면 대화창에 키보드 포커스 (F로 계속 진행)
+	if (AreChoicesVisible())
+	{
+		for (int32 Index = 0; Index < ChoicesPanel->GetChildrenCount(); ++Index)
+		{
+			if (ULCODialogueChoiceWidget* ChoiceWidget = Cast<ULCODialogueChoiceWidget>(ChoicesPanel->GetChildAt(Index)))
+			{
+				ChoiceWidget->FocusChoice(/*bPlaySound*/ false);
+				return;
+			}
+		}
+	}
+	SetKeyboardFocus();
 }
 
 void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 {
 	if (IsPhoneProgressBlocked()) return;
+	if (UGameplayStatics::IsGamePaused(this)) return; // 일시정지 메뉴가 열린 동안 선택 무시
 	const FLCODialogueNode* CurrentNode = ActiveFlow.Nodes.Find(ActiveNodeID);
 	if (CurrentNode && TryStartNotebookConfiscatedDialogue(*CurrentNode)) return;
 

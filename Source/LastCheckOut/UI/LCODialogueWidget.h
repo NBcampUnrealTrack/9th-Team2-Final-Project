@@ -104,6 +104,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
 	bool IsDialogueActive() const { return !ActiveDialogueID.IsNone(); }
 
+	// 일시정지 메뉴를 닫은 뒤 호출: 진행 중인 대화가 있으면 입력 모드 / 포커스 / 커서 / 이동·시점 차단을 다시 적용
+	void ReapplyDialogueInputAfterMenu();
+
 	void RefreshSeniorCleanerChoices();
 	void RefreshNotebookConfiscationState();
 

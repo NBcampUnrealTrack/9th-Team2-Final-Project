@@ -230,6 +230,12 @@ void ALCOArrivalCinematic::HandlePullBackFinished()
 
 void ALCOArrivalCinematic::HandleDialogueFinished(FName DialogueID, bool bCompletedNormally)
 {
+	// 안전장치: 대화가 끝까지 가지 않고 닫혀도 완료와 똑같이 다음 단계로 진행 (아래 분기는 bCompletedNormally를 보지 않음)
+	if (!bCompletedNormally && (DialogueID == TaxiDialogueID || DialogueID == EndDialogueID))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOArrivalCinematic] Dialogue %s closed before completion -> continue anyway"), *DialogueID.ToString());
+	}
+
 	if (DialogueID == TaxiDialogueID && bStarted && !bTaxiDialogueFinished)
 	{
 		bTaxiDialogueFinished = true;

@@ -159,6 +159,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
 	bool bSeatLockOnStart = false;
 
+	// 이 NPC가 앉을 의자. 지정하면 캡슐이 이 의자 하나와의 충돌만 계속 무시한다.
+	// 캡슐(반지름 34)이 의자와 겹쳐도 시작 때 밀려나거나 의자 위로 올라타지 않는다. 바닥 충돌과 중력은 그대로다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<AActor> SeatActor;
+
 	// 자세 값만 바꾸고 충돌/이동 잠금은 건드리지 않는다. (일어서기 몽타주 시작에서 자세만 먼저 바꿀 때)
 	void SetPostureOnly(ENPCPosture NewPosture) { Posture = NewPosture; }
 

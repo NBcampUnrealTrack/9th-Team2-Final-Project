@@ -49,7 +49,7 @@ void ALCONPCBase::SetSeatLock(bool bLocked)
 		if (Movement)
 		{
 			Movement->StopMovementImmediately();
-			Movement->SetMovementMode(MOVE_None);
+			Movement->SetMovementMode(MOVE_Flying); // MOVE_None은 루트 모션을 버려 발이 미끄러진다. Flying은 중력 없이 루트 모션을 적용한다.
 		}
 	}
 	else
@@ -131,6 +131,15 @@ ALCONPCBase::ALCONPCBase()
 void ALCONPCBase::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 앉을 의자와는 충돌하지 않게 한다. 의자와 겹쳐 배치해도 첫 틱에 밀려나거나 올라타지 않는다.
+	if (SeatActor)
+	{
+		if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+		{
+			Capsule->IgnoreActorWhenMoving(SeatActor, true);
+		}
+	}
 
 	// 의자에 겹쳐 놓은 NPC는 첫 틱에 밀려나기 전에 먼저 잠근다.
 	if (bSeatLockOnStart)

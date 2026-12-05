@@ -303,6 +303,15 @@ void ULCOBTTask_DoActivity::RunNextStep()
 
 	case ELCOActivityStepType::PlayMontage:
 	{
+		// 자세 조건이 맞지 않으면 건너뛴다. (이미 앉아 있는데 활동이 반복되어 앉기 몽타주가 다시 나오는 것 방지)
+		const bool bSitting = NPC->GetPosture() == ENPCPosture::Sitting;
+		if ((Step.PlayOnlyWhen == ELCOStepPostureCondition::Standing && bSitting) ||
+			(Step.PlayOnlyWhen == ELCOStepPostureCondition::Sitting && !bSitting))
+		{
+			ScheduleNextStep(0.f);
+			break;
+		}
+
 		float Length = 0.f;
 		if (Step.Montage)
 		{

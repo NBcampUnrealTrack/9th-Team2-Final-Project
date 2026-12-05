@@ -36,6 +36,15 @@ enum class ELCOFacePlayerMode : uint8
 	Mixed     // 머리를 먼저 돌리고, 많이 돌아가야 하면 몸이 따라 돈다. (가장 자연스럽다)
 };
 
+// 몽타주를 재생할 NPC 자세 조건
+UENUM(BlueprintType)
+enum class ELCOStepPostureCondition : uint8
+{
+	Any      UMETA(DisplayName = "항상"),
+	Standing UMETA(DisplayName = "서 있을 때만"),
+	Sitting  UMETA(DisplayName = "앉아 있을 때만")
+};
+
 USTRUCT(BlueprintType)
 struct FLCOActivityStep
 {
@@ -87,6 +96,12 @@ struct FLCOActivityStep
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
 		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
 	bool bLoopMontage = false;
+
+	// PlayMontage일 때 NPC 자세 조건. 조건에 맞지 않으면 재생하지 않고 바로 다음 동작으로 넘어간다.
+	// 앉기 몽타주는 Standing, 일어서기 몽타주는 Sitting으로 두면, 활동이 반복될 때 이미 앉아 있는데 다시 앉는 일이 없다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",
+		meta = (EditCondition = "Type == ELCOActivityStepType::PlayMontage"))
+	ELCOStepPostureCondition PlayOnlyWhen = ELCOStepPostureCondition::Any;
 
 	// GrabProp일 때 물건이 놓이는 위치. NPC 기준(앞 +X, 오른쪽 +Y)이고, Z는 발바닥 기준 높이(cm)이다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Activity",

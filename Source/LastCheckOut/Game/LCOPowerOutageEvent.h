@@ -41,6 +41,7 @@ struct FLCOOutagePickupDialogue
 // 정전 이벤트 (맵에 하나 배치)
 // 1) TriggerItem(손전등 등)을 주우면 LightsToTurnOff가 FlickerCount번 깜빡이다 꺼짐 (LampMeshes는 LampOffMaterial로)
 // 2) 꺼지는 순간: SwapHideActors 숨김 / SwapShowActors 표시, OutageLockedDoors 닫고 잠금, OutageOnlyActors 표시, 정전 대사
+//    - bLockDoorsOnPickup이면 문은 아이템을 줍는 순간 닫고 잠금, bCloseDoorsSilently면 애니메이션 · 소리 없이 닫힌 상태로 맞춤
 // 3) PowerPuzzle(배전반)이 해결되면 조명 · 형광등 복구, 잠갔던 문 잠금 해제, OutageOnlyActors 숨김 (교체한 액터는 그대로)
 // - SwapShowActors / OutageOnlyActors는 시작할 때 자동으로 숨김 (충돌 포함)
 // - 원래 잠겨 있던 문은 잠그지도 풀지도 않음
@@ -130,6 +131,14 @@ protected:
 	// 정전 중 잠글 문 (열려 있으면 닫고 잠금). 복구되면 잠금 해제
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage|Door")
 	TArray<TObjectPtr<ALCOOpenableBase>> OutageLockedDoors;
+
+	// 켜면 깜빡임을 기다리지 않고 TriggerItem을 줍는 순간 문을 닫고 잠금
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PowerOutage|Door")
+	bool bLockDoorsOnPickup = false;
+
+	// 켜면 닫히는 애니메이션 · 소리 없이 바로 닫힌 상태로 맞춤 (세이브 불러오기와 같은 방식)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|PowerOutage|Door")
+	bool bCloseDoorsSilently = false;
 
 	// 해결되면 전기 복구 (배전반 퍼즐)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage")

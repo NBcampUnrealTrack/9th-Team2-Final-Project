@@ -13,6 +13,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnNPCConversationEnded);
 class ALCOActivitySpot;
 class ALCOOpenableBase;
 class UBehaviorTree;
+class UAnimSequenceBase;
 
 // 이동 위에 상체만 덧씌우는 동작의 종류. 한 번에 하나만 적용된다.
 // 새 동작은 값을 추가하고 애님 블루프린트에서 해당 값에 에셋만 연결한다. (동작마다 bool을 늘리지 않는다)
@@ -163,6 +164,19 @@ public:
 	// 캡슐(반지름 34)이 의자와 겹쳐도 시작 때 밀려나거나 의자 위로 올라타지 않는다. 바닥 충돌과 중력은 그대로다.
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "NPC|Pose")
 	TObjectPtr<AActor> SeatActor;
+
+	// 켜면 처음부터 앉은 자세(Sitting)로 시작한다. 앉기 몽타주 없이 바로 앉은 idle이 나온다.
+	// 의자에 앉혀 둔 채 시작하는 NPC(교수 등)용. 일어서기 몽타주의 Standing 노티파이로 평소처럼 일어난다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	bool bStartSitting = false;
+
+	// 앉아 있을 때 애님 BP가 반복 재생할 모션. 비우면 ABP 기본값(Sit_Chair_Idle)을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> SitIdleAnim;
+
+	// 앉은 채 대화할 때 하체에 재생할 모션. 비우면 ABP 기본값(AS_Sit_03, 다리 꼬기)을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> SitTalkAnim;
 
 	// 자세 값만 바꾸고 충돌/이동 잠금은 건드리지 않는다. (일어서기 몽타주 시작에서 자세만 먼저 바꿀 때)
 	void SetPostureOnly(ENPCPosture NewPosture) { Posture = NewPosture; }

@@ -141,8 +141,13 @@ void ALCONPCBase::BeginPlay()
 		}
 	}
 
+	// 처음부터 앉아 있는 NPC는 자세와 잠금을 함께 건다. 앉기 몽타주 없이 앉은 idle로 시작한다.
+	if (bStartSitting)
+	{
+		SetPosture(ENPCPosture::Sitting);
+	}
 	// 의자에 겹쳐 놓은 NPC는 첫 틱에 밀려나기 전에 먼저 잠근다.
-	if (bSeatLockOnStart)
+	else if (bSeatLockOnStart)
 	{
 		SetSeatLock(true);
 	}

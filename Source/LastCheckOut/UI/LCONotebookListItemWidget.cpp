@@ -16,6 +16,8 @@
 #include "Components/WrapBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
+#include "UObject/Package.h"
 
 void ULCONotebookTagClickProxy::HandleClicked()
 {
@@ -191,12 +193,23 @@ void ULCONotebookListItemWidget::SetFittedTexture(UImage* Image, UTexture2D* Tex
 
 	Image->SetBrushFromTexture(Texture, /*bMatchSize=*/true);
 
-	const bool bSquareIcon = FMath::Abs(Texture->GetSizeX() - Texture->GetSizeY()) <= 1;
+	// 사진 / 아이콘 판단: 정사각 여부가 아니라 "카메라로 찍은 사진인지"로 판단
+	// (예전에는 정사각이 아니면 사진으로 보고 꽉 채워서, 거의 정사각인 증거 아이콘의 위아래가 잘렸음)
+	// 촬영 사진은 ULCOPhotoSubsystem이 런타임에 만든 임시 텍스처 → 서브시스템 목록 또는 임시 패키지로 확인
+	bool bCapturedPhoto = Texture->GetOutermost() == GetTransientPackage();
+	if (!bCapturedPhoto)
+	{
+		if (const ULCOPhotoSubsystem* PhotoSubsystem = ULCOPhotoSubsystem::Get(Image))
+		{
+			bCapturedPhoto = PhotoSubsystem->IsCapturedPhoto(Texture);
+		}
+	}
+
 	if (Box)
 	{
-		Box->SetStretch(bSquareIcon ? EStretch::ScaleToFit : EStretch::ScaleToFill);
+		Box->SetStretch(bCapturedPhoto ? EStretch::ScaleToFill : EStretch::ScaleToFit);
 	}
-	Image->SetRenderScale(FVector2D(bSquareIcon ? IconScale : 1.f));
+	Image->SetRenderScale(FVector2D(bCapturedPhoto ? 1.f : IconScale));
 }
 
 void ULCONotebookListItemWidget::SetPlaceholderIcon(UTexture2D* InIcon)

@@ -57,6 +57,22 @@ UTexture2D* ULCOPhotoSubsystem::GetEntryImage(const FLCONotebookEntry& Entry) co
 	return Photo ? Photo : Entry.Image.Get();
 }
 
+bool ULCOPhotoSubsystem::IsCapturedPhoto(const UTexture2D* Texture) const
+{
+	if (!Texture)
+	{
+		return false;
+	}
+	for (const TPair<FName, TObjectPtr<UTexture2D>>& Pair : Photos)
+	{
+		if (Pair.Value.Get() == Texture)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // ---------- 촬영 ----------
 
 UTexture2D* ULCOPhotoSubsystem::SavePhotoFromRenderTarget(FName CaptureID, UTextureRenderTarget2D* RenderTarget)

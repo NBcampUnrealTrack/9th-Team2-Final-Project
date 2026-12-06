@@ -1,5 +1,10 @@
 #include "LCOCameraCapturePointComponent.h"
 #include "Components/SphereComponent.h"
+#include "Engine/World.h"
+#if WITH_EDITOR
+#include "Components/ArrowComponent.h"
+#include "UObject/UnrealType.h"
+#endif
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/LCOTutorialSubsystem.h"
@@ -8,6 +13,68 @@ ULCOCameraCapturePointComponent::ULCOCameraCapturePointComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }
+
+bool ULCOCameraCapturePointComponent::IsViewDirectionValid(const FVector& CameraForward) const
+{
+	if (!bRequireViewDirection) return true;
+	const AActor* Owner = GetOwner();
+	const USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+	if (!Root) return true;
+
+	FVector RequiredForward = Root->GetForwardVector();
+	FVector ViewForward = CameraForward;
+	RequiredForward.Z = 0.0;
+	ViewForward.Z = 0.0;
+	if (!RequiredForward.Normalize() || !ViewForward.Normalize()) return true;
+
+	const double MinDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MaxViewAngle, 1.f, 180.f)));
+	return FVector::DotProduct(ViewForward, RequiredForward) >= MinDot;
+}
+
+#if WITH_EDITOR
+void ULCOCameraCapturePointComponent::OnRegister()
+{
+	Super::OnRegister();
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || IsTemplate() || Owner->IsTemplate() || !World || World->IsGameWorld()
+		|| !Owner->GetRootComponent()) return;
+
+	if (!IsValid(DirectionArrow))
+	{
+		DirectionArrow = NewObject<UArrowComponent>(Owner, NAME_None, RF_Transient | RF_TextExportTransient);
+		DirectionArrow->SetupAttachment(Owner->GetRootComponent());
+		DirectionArrow->SetRelativeRotation(FRotator::ZeroRotator);
+		DirectionArrow->SetUsingAbsoluteScale(true);
+		DirectionArrow->bIsEditorOnly = true;
+		DirectionArrow->SetHiddenInGame(true);
+		DirectionArrow->ArrowColor = FColor(255, 140, 0);
+		DirectionArrow->ArrowSize = 2.5f;
+		DirectionArrow->ArrowLength = 150.f;
+		DirectionArrow->SetVisibility(bRequireViewDirection);
+		DirectionArrow->RegisterComponent();
+	}
+	DirectionArrow->SetVisibility(bRequireViewDirection);
+}
+
+void ULCOCameraCapturePointComponent::OnUnregister()
+{
+	if (IsValid(DirectionArrow)) DirectionArrow->DestroyComponent();
+	DirectionArrow = nullptr;
+	Super::OnUnregister();
+}
+
+void ULCOCameraCapturePointComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Super may reconstruct this component; update the current arrow before that happens.
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bRequireViewDirection)
+		&& IsValid(DirectionArrow))
+	{
+		DirectionArrow->SetVisibility(bRequireViewDirection);
+	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
 
 // 현재 대상이 촬영 가능한 상태인지 확인한다.
 bool ULCOCameraCapturePointComponent::CanCapture() const

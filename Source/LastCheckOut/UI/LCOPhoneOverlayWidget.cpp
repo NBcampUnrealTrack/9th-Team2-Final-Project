@@ -574,21 +574,7 @@ FText ULCOPhoneOverlayWidget::ResolveUIText(const TCHAR* Key, const FText& Fallb
 FText ULCOPhoneOverlayWidget::ResolveKeyText(FName MappingName, const FKey& DefaultKey) const
 {
 	// 설정창에서 바꾼 키를 그대로 보여 줌
-	FKey Key = DefaultKey;
-	if (const UGameInstance* GameInstance = GetGameInstance())
-	{
-		if (const ULCOGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>())
-		{
-			for (const FLCOKeyMappingInfo& Info : Settings->GetKeyMappings())
-			{
-				if (Info.MappingName == MappingName && Info.CurrentKey.IsValid())
-				{
-					Key = Info.CurrentKey;
-					break;
-				}
-			}
-		}
-	}
+	const FKey Key = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, MappingName, DefaultKey);
 	if (Key == EKeys::LeftMouseButton) return ResolveUIText(TEXT("PHONE_TUT_KEY_LMB"), NSLOCTEXT("LCOPhoneTutorial", "KeyLMB", "좌클릭"));
 	if (Key == EKeys::RightMouseButton) return ResolveUIText(TEXT("PHONE_TUT_KEY_RMB"), NSLOCTEXT("LCOPhoneTutorial", "KeyRMB", "우클릭"));
 	return Key.GetDisplayName(false);
@@ -902,7 +888,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		HoldRing->SetPicto(ELCOTutorialPicto::HoldRing);
 		HoldSize->SetContent(HoldRing);
 		HoldKey->AddChildToOverlay(HoldSize);
-		if (UOverlaySlot* S = HoldKey->AddChildToOverlay(MakeText(FText::FromString(TEXT("F")), FontTitle, 12.f, 1.f)))
+		if (UOverlaySlot* S = HoldKey->AddChildToOverlay(MakeText(ResolveKeyText(TEXT("Interact"), EKeys::F), FontTitle, 12.f, 1.f)))
 		{
 			S->SetHorizontalAlignment(HAlign_Center);
 			S->SetVerticalAlignment(VAlign_Center);
@@ -966,11 +952,11 @@ FReply ULCOPhoneOverlayWidget::NativeOnKeyDown(const FGeometry& InGeometry, cons
 	if (!bStandalone) return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 	if (!IsTutorialInputReady())
 	{
-		if (InKeyEvent.GetKey() == EKeys::F && TutorialFadeState == ETutorialFadeState::FadingIn)
+		if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && TutorialFadeState == ETutorialFadeState::FadingIn)
 			bStandaloneWaitRelease = true;
 		return FReply::Handled();
 	}
-	if (InKeyEvent.GetKey() == EKeys::F && !bStandaloneWaitRelease && !bStandaloneDone && !InKeyEvent.IsRepeat())
+	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && !bStandaloneWaitRelease && !bStandaloneDone && !InKeyEvent.IsRepeat())
 	{
 		bStandaloneHolding = true;
 		StandaloneHeldSeconds = 0.f;
@@ -983,7 +969,7 @@ FReply ULCOPhoneOverlayWidget::NativeOnKeyUp(const FGeometry& InGeometry, const 
 	if (!bStandalone) return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
 	if (TutorialFadeState == ETutorialFadeState::FadingOut || TutorialFadeState == ETutorialFadeState::Finished)
 		return FReply::Handled();
-	if (InKeyEvent.GetKey() == EKeys::F)
+	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		bStandaloneWaitRelease = false;
 		bStandaloneHolding = false;

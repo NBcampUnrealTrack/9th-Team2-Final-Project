@@ -1,4 +1,5 @@
 #include "Game/LCOPhotoYouthDirector.h"
+#include "Player/LCOPlayerController.h"
 #include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Game/LCOViewFocusComponent.h"
@@ -78,8 +79,13 @@ void ALCOPhotoYouthDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	if (Step != EStep::None)
 	{
+		ViewFocus->StopFocus();
 		SetCameraBlocked(false);
 	}
+	if (ALCOPlayerController* LCOPC = ActionRestrictionController.Get()) LCOPC->SetActionRestricted(false, this);
+	ActionRestrictionController.Reset();
+	FTSTicker::GetCoreTicker().RemoveTicker(PreparationTicker);
+	PreparationTicker.Reset();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -111,30 +117,54 @@ void ALCOPhotoYouthDirector::StartEncounter(bool bSecond)
 	bSecondEncounter = bSecond;
 	Step = EStep::Prepare;
 	StepStartTime = GetWorld()->GetTimeSeconds();
+	PreparationStartTime = FPlatformTime::Seconds();
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(UGameplayStatics::GetPlayerController(this, 0)); LCOPC && LCOPC->IsLocalController())
+	{
+		ActionRestrictionController = LCOPC;
+		LCOPC->SetActionRestricted(true, this);
+	}
 
 	// 촬영 직후 바로 카메라 내림 + 사용 금지 + 이동·시점 잠금 (회전 없음)
 	SetCameraBlocked(true);
 	ViewFocus->StartFocus(nullptr, 0.f);
 
-	GetWorldTimerManager().SetTimer(StepTimer, this, &ThisClass::TickPrepare, 0.2f, true);
+	PreparationTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickPreparation), 0.2f);
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoYouth] Encounter prepare (Second = %s)"), bSecond ? TEXT("true") : TEXT("false"));
 }
 
+bool ALCOPhotoYouthDirector::TickPreparation(float /*DeltaTime*/)
+{
+	if (Step == EStep::Prepare) TickPrepare();
+	const bool bContinuePreparing = Step == EStep::Prepare;
+	if (!bContinuePreparing) PreparationTicker.Reset();
+	return bContinuePreparing;
+}
+
 void ALCOPhotoYouthDirector::TickPrepare()
 {
-	// 진행도 독백 / 다른 대화가 끝날 때까지 기다림
-	const float Elapsed = GetWorld()->GetTimeSeconds() - StepStartTime;
+	// A real-time ticker lets the menu deadline run while a notebook or log pauses world timers.
+	const double Elapsed = FPlatformTime::Seconds() - PreparationStartTime;
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController);
+	auto IsMenuOpen = [LCOPC]()
+	{
+		return LCOPC && (LCOPC->IsInUIMode() || LCOPC->IsDialogueLogOpen());
+	};
+	if (Elapsed >= MaxPrepareTime && IsMenuOpen())
+	{
+		ULCODialogueSubsystem::CloseMenusForDialogue(PlayerController);
+	}
+	// Never dismiss the pause/options menu to advance a forced event.
+	if (IsMenuOpen() || UGameplayStatics::IsGamePaused(this)) return;
+
 	const ULCODialogueSubsystem* Dialogue = GetDialogue();
 	const bool bDialogueOpen = Dialogue && Dialogue->IsDialogueActive();
 	const bool bMonologueBusy = ULCOMonologueSubsystem::IsMonologueBusy(this);
 	const bool bHasPlayer = UGameplayStatics::GetPlayerPawn(this, 0) != nullptr;
-
-	if (!bHasPlayer || bDialogueOpen || Elapsed < MinPrepareTime || (bMonologueBusy && Elapsed < MaxPrepareTime))
-	{
-		return;
-	}
+	if (!bHasPlayer || bDialogueOpen || Elapsed < MinPrepareTime || (bMonologueBusy && Elapsed < MaxPrepareTime)) return;
 
 	GetWorldTimerManager().ClearTimer(StepTimer);
 	BeginNarration();
@@ -271,6 +301,10 @@ void ALCOPhotoYouthDirector::HandleDialogueFinished(FName InDialogueID, bool bCo
 
 void ALCOPhotoYouthDirector::EndEncounter()
 {
+	if (ALCOPlayerController* LCOPC = ActionRestrictionController.Get()) LCOPC->SetActionRestricted(false, this);
+	ActionRestrictionController.Reset();
+	FTSTicker::GetCoreTicker().RemoveTicker(PreparationTicker);
+	PreparationTicker.Reset();
 	Step = EStep::None;
 	GetWorldTimerManager().ClearTimer(StepTimer);
 

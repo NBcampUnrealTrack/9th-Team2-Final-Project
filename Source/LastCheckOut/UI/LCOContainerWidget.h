@@ -55,9 +55,13 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	// 빈 배경 클릭은 여기서 소비 → 게임 화면으로 포커스가 빠지지 않음
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LCO|Container")
@@ -136,6 +140,7 @@ private:
 
 	// 꺼내기: 칸 수량 통째로, 꺼낸 뒤 같은 자리 칸에 포커스 (마지막이면 앞 칸)
 	void TakeAndRefocus(FName ItemID, int32 ListedQuantity);
+	void TakeSelectedItem();
 
 	void ShowItemDetail(FName ItemID);
 	void HideItemDetail();
@@ -153,6 +158,8 @@ private:
 	FTSTicker::FDelegateHandle SlotFocusTickerHandle;
 
 	FName SelectedItemID = NAME_None;
+	bool bWaitConfirmRelease = false;
+	FKey ConfirmReleaseKey;
 
 	UFUNCTION()
 	void HandleLanguageChanged(FName NewLanguage);

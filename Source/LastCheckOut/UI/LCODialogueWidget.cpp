@@ -1,4 +1,5 @@
 #include "UI/LCODialogueWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "UI/LCOTutorialSubsystem.h"
 #include "Core/LCOAudio.h"
 #include "UI/LCOPhoneOverlayWidget.h"
@@ -328,6 +329,7 @@ void ULCODialogueWidget::NativeDestruct()
 FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey InputKey = InKeyEvent.GetKey();
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())) return FReply::Handled();
 	// 일시정지(메뉴 열림) 중에는 ESC / O(메뉴 닫기)만 통과, 나머지 대화 입력(F, Enter, 선택지, Ctrl 빨리 넘기기)은 막음
 	if (IsInViewport() && IsDialogueActive() && UGameplayStatics::IsGamePaused(this)
 		&& InputKey != EKeys::Escape && InputKey != EKeys::O)
@@ -351,31 +353,33 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		}
 		return FReply::Handled();
 	}
-	if (InKeyEvent.GetKey() == EKeys::F) bPhoneFDown = true;
+	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey())) bPhoneFDown = true;
 	if (IsPhoneProgressBlocked())
 	{
-		if (InKeyEvent.GetKey() == EKeys::F && bTutorialOpen && PhoneOverlay
+		if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && bTutorialOpen && PhoneOverlay
 			&& PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing
 			&& !bTutorialNeedsFreshPress && !InKeyEvent.IsRepeat())
 		{
 			bTutorialHolding = true;
 			TutorialHeldSeconds = 0.f;
 		}
-		else if (InKeyEvent.GetKey() == EKeys::F && bTutorialOpen && PhoneOverlay
+		else if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && bTutorialOpen && PhoneOverlay
 			&& !PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing)
 		{
 			bTutorialNeedsFreshPress = true;
 		}
 		return FReply::Handled();
 	}
-	if (InputKey == EKeys::F && InKeyEvent.IsRepeat()) return FReply::Handled();
+	if ((ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InputKey) || InputKey == EKeys::Enter || InputKey == EKeys::SpaceBar) && InKeyEvent.IsRepeat()) return FReply::Handled();
 	// Only dialogue/options keys and mouse input may reach focused children or game input.
 	const FKey Key = InKeyEvent.GetKey();
 	// 선택지가 떠 있으면 선택지 이동(↑↓ / W S)과 선택(Enter / Space)도 허용
 	const bool bChoiceInput = AreChoicesVisible()
 		&& (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::W || Key == EKeys::S
-			|| Key == EKeys::Enter || Key == EKeys::SpaceBar);
-	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::F || Key.IsMouseButton() || bChoiceInput;
+			|| Key == EKeys::Enter || Key == EKeys::SpaceBar
+			|| Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down
+			|| Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down);
+	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::Enter || Key == EKeys::SpaceBar || ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key) || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key) || Key.IsMouseButton() || bChoiceInput;
 	if (IsInViewport() && IsDialogueActive() && !bAllowedInput)
 	{
 		return FReply::Handled();
@@ -391,6 +395,7 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())) return FReply::Handled();
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
 	// 일시정지 중에는 대화창 / 선택지 클릭 무시
 	if (IsDialogueActive() && UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
@@ -465,7 +470,7 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 		if (!bLeftControlHeld && !bRightControlHeld) StopFastForward();
 		return FReply::Handled();
 	}
-	if (InKeyEvent.GetKey() == EKeys::F)
+	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		bPhoneFDown = false;
 		if (bTutorialClosing) return FReply::Handled();
@@ -599,7 +604,7 @@ void ULCODialogueWidget::ResetPhonePresentation()
 
 FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::F)
+	if (IsInViewport() && (ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()) || InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::SpaceBar))
 	{
 		if (IsPhoneProgressBlocked() || InKeyEvent.IsRepeat()) return FReply::Handled();
 		if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
@@ -622,7 +627,7 @@ FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, 
 {
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
 	if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
-	if (IsInViewport() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !ActiveNodeID.IsNone())
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InMouseEvent.GetEffectingButton()) && !ActiveNodeID.IsNone())
 	{
 		if (bAutoAdvanceActive) return FReply::Handled();
 		if (bIsTypewriting)
@@ -685,6 +690,7 @@ bool ULCODialogueWidget::OpenNotebookConfiscatedDialogue(ALCONPCBase* InNPC, AAc
 
 bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInteractor, FName DialogueID, FName InitialNodeID, bool bPlayFirstConversation)
 {
+	ULCODialogueSubsystem::CloseMenusForDialogue(GetOwningPlayer());
 	ActiveNPC = InNPC;
 	Interactor = InInteractor;
 	ActiveDialogueID = DialogueID;
@@ -898,7 +904,7 @@ void ULCODialogueWidget::HandleOptionsRequested()
 
 void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
 {
-	if (!IsInViewport() || !IsDialogueActive())
+	if (bIsClosingDialogue || UGameplayStatics::IsGamePaused(this) || !IsInViewport() || !IsDialogueActive())
 	{
 		return;
 	}
@@ -908,6 +914,9 @@ void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
 	{
 		return;
 	}
+
+	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC);
+	if (LCOPC && (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView() || LCOPC->IsDialogueLogOpen())) return;
 
 	// SetUIMode(false)는 이제 메뉴 몫만 풀어서 대화 차단은 남아 있음. 혹시 다른 곳에서 차단이 전부 풀렸을 때만 이 대화 몫을 다시 건다
 	// (차단 플래그는 그대로라 대화가 끝날 때 RestoreGameInputMode가 한 번만 해제)
@@ -2406,7 +2415,7 @@ void ULCODialogueWidget::RestoreGameInputMode()
 			&& ShouldRestoreGameOnlyInputMode(PC))
 		{
 			UWidgetBlueprintLibrary::SetInputMode_GameOnly(PC);
-			PC->SetShowMouseCursor(bPreviousShowMouseCursor);
+			PC->SetShowMouseCursor(false);
 		}
 	}
 
@@ -2418,12 +2427,9 @@ void ULCODialogueWidget::RestoreGameInputMode()
 
 bool ULCODialogueWidget::ShouldRestoreGameOnlyInputMode(APlayerController* PC) const
 {
-	if (!PC || bPreviousShowMouseCursor)
-	{
-		return false;
-	}
-
-	return HasUserFocus(PC) || HasUserFocusedDescendants(PC);
+	if (!PC || UGameplayStatics::IsGamePaused(this)) return false;
+	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC);
+	return !(LCOPC && (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView() || LCOPC->IsDialogueLogOpen()));
 }
 
 bool ULCODialogueWidget::HasEvidenceToken(FName EvidenceID) const

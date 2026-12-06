@@ -1,4 +1,5 @@
 #include "UI/LCOInventoryWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
@@ -108,6 +109,11 @@ void ULCOInventoryWidget::NativeDestruct()
 
 FReply ULCOInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()))
+	{
+		if (!InKeyEvent.IsRepeat()) CloseInventory();
+		return FReply::Handled();
+	}
 	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::Tab)
 	{
 		// 길게 누른 반복 입력은 무시 (탭이 빠르게 넘어가지 않게), 그래도 소비해서 Slate 이동 / IA_Sense로 안 넘어가게
@@ -121,8 +127,23 @@ FReply ULCOInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
+FReply ULCOInventoryWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		CloseInventory();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 FReply ULCOInventoryWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		CloseInventory();
+		return FReply::Handled();
+	}
 	// 칸 / 버튼 클릭은 각 버튼이 먼저 처리하므로 여기에는 빈 배경 클릭만 옴
 	return FReply::Handled();
 }

@@ -70,6 +70,9 @@ public:
 	bool IsQuestSpot(FName SpotID) const;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
+	bool IsSpotCaptured(FName SpotID) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
 	ELCOPhotoSpotState GetSpotState(FName SpotID) const;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")

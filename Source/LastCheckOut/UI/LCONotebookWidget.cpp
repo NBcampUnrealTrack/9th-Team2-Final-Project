@@ -1,4 +1,5 @@
 #include "UI/LCONotebookWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "UI/LCONotebookListItemWidget.h"
 #include "Notebook/LCONotebookSubsystem.h"
@@ -3268,11 +3269,17 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	}
 
 	const FKey Key = InKeyEvent.GetKey();
+	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()))
+	{
+		if (!IsSearchInputFocused() && !InKeyEvent.IsRepeat()) CloseNotebookByPlayer();
+		if (!IsSearchInputFocused() || Key.IsGamepadKey()) return FReply::Handled();
+	}
 
 	// 여닫는 연출 중: 이동·선택·탭 키 무시 (J / Esc는 그대로 → 닫기)
 	if (BookAnimState != EBookAnimState::None)
 	{
 		const bool bMenuKey = Key == EKeys::Tab || Key == EKeys::Enter || Key == EKeys::SpaceBar
+			|| (!Key.IsMouseButton() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key))
 			|| Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right
 			|| Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D;
 		if (bMenuKey)
@@ -3341,8 +3348,23 @@ FReply ULCONotebookWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
+FReply ULCONotebookWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		if (!IsSearchInputFocused()) CloseNotebookByPlayer();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 FReply ULCONotebookWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		if (!IsSearchInputFocused()) CloseNotebookByPlayer();
+		return FReply::Handled();
+	}
 	// 빈 곳 클릭으로 포커스가 게임 화면으로 빠지면 방향키 조작이 끊기므로 여기서 받음 (인벤토리와 같음)
 	return FReply::Handled();
 }

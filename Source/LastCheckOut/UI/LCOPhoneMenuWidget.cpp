@@ -1,4 +1,5 @@
 #include "UI/LCOPhoneMenuWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
@@ -285,18 +286,18 @@ FReply ULCOPhoneMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 {
 	if (bMenuActive && IsSaveFeedbackActive())
 	{
-		if (InKeyEvent.GetKey() == EKeys::F)
+		if (ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()))
 		{
 			// 저장 중 입력과 길게 누른 키의 반복 입력은 결과 확인으로 사용하지 않는다.
 			if (bShowingSaveResult && !InKeyEvent.IsRepeat()) FinishSaveFeedback();
 			return FReply::Handled();
 		}
 		// 저장 결과는 F/클릭으로만 확인한다. 대기 중 Escape로 닫지 않는다.
-		if (InKeyEvent.GetKey() == EKeys::Escape) return FReply::Handled();
+		if (InKeyEvent.GetKey() == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())) return FReply::Handled();
 	}
-	if (bMenuActive && InKeyEvent.GetKey() == EKeys::Escape)
+	if (bMenuActive && (InKeyEvent.GetKey() == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())))
 	{
-		ClosePhoneMenu();
+		if (!InKeyEvent.IsRepeat()) ClosePhoneMenu();
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
@@ -304,7 +305,12 @@ FReply ULCOPhoneMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 
 FReply ULCOPhoneMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (bMenuActive && IsSaveFeedbackActive() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (bMenuActive && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		if (!IsSaveFeedbackActive()) ClosePhoneMenu();
+		return FReply::Handled();
+	}
+	if (bMenuActive && IsSaveFeedbackActive() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InMouseEvent.GetEffectingButton()))
 	{
 		if (bShowingSaveResult) FinishSaveFeedback();
 		// 저장 중에는 클릭을 소비한다. 저장 버튼을 선택한 MouseUp으로 결과를 닫지 않는다.
@@ -627,18 +633,13 @@ void ULCOPhoneMenuWidget::RestoreInput()
 	}
 
 	// 다른 UI가 입력을 가져갔다면 해당 입력 모드를 덮어쓰지 않는다.
-	TArray<UUserWidget*> Widgets;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Widgets, UUserWidget::StaticClass(), true);
-	const bool bAnotherWidgetHasFocus = Widgets.ContainsByPredicate([this, PC](const UUserWidget* Widget)
-	{
-		return Widget && Widget != this && Widget->GetOwningPlayer() == PC
-			&& (Widget->HasUserFocus(PC) || Widget->HasUserFocusedDescendants(PC));
-	});
 	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC);
-	if (!bAnotherWidgetHasFocus && !(LCOPC && LCOPC->IsInUIMode()) && !UGameplayStatics::IsGamePaused(this))
+	if (!(LCOPC && (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView() || LCOPC->IsDialogueLogOpen()))
+		&& !UGameplayStatics::IsGamePaused(this))
 	{
 		PC->SetInputMode(FInputModeGameOnly());
-		PC->SetShowMouseCursor(bPreviousShowMouseCursor);
+		PC->SetShowMouseCursor(false);
+		ULCODialogueSubsystem::ReapplyActiveDialogueInput(PC);
 	}
 }
 

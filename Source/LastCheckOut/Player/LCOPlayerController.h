@@ -20,11 +20,18 @@ class LASTCHECKOUT_API ALCOPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	ALCOPlayerController();
+
 	// Independent of movement/look ignore counters. Each source owns only its restriction.
 	UFUNCTION(BlueprintCallable, Category = "LCO|Input")
 	void SetActionRestricted(bool bRestricted, UObject* Source);
 	UFUNCTION(BlueprintPure, Category = "LCO|Input")
 	bool IsActionRestricted() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Input")
+	void SetDialogueLogBlocked(bool bBlocked, UObject* Source);
+	UFUNCTION(BlueprintPure, Category = "LCO|Input")
+	bool IsDialogueLogBlocked() const;
 
 	// 메뉴를 열 때 true, 닫을 때 false로 호출
 	// true: 마우스 커서 표시 + 이동/시점 입력 차단 (메뉴 키는 계속 동작)
@@ -89,6 +96,7 @@ protected:
 	void RequestInventory();
 	void RequestNotebook();
 	void RequestOptions();
+	void HandleCancel();
 
 	// 기본 입력 매핑 (BP에서 IMC 지정)
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
@@ -110,12 +118,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> OptionsAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> CancelAction;
+
 	// 대화 로그 창 클래스 (비우면 C++ 기본 ULCODialogueLogWidget)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog")
 	TSubclassOf<ULCODialogueLogWidget> DialogueLogWidgetClass;
 
 private:
 	TSet<TWeakObjectPtr<UObject>> ActionRestrictionSources;
+	TSet<TWeakObjectPtr<UObject>> DialogueLogBlockSources;
 	bool bInUIMode = false;
 
 	// SetUIMode(true)가 이동·시점 차단을 하나 걸어 둔 상태인지 (닫을 때 그 하나만 해제)

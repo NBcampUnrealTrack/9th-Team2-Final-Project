@@ -397,6 +397,18 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+void ULCOObjectiveGuideWidget::SetMarkerTarget(ALCOWaypointMarker* InMarker)
+{
+	Marker = InMarker;
+	bControlsDisabled = HintRows.IsEmpty() || !InMarker || !InMarker->ShouldShowControlHints();
+	if (ControlsPanel)
+	{
+		ControlsPanel->SetVisibility(bControlsDisabled ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	SetObjectiveDistance(-1.f);
+	UpdateMarker(0.f);
+}
+
 void ULCOObjectiveGuideWidget::SetSuppressed(bool bInSuppressed)
 {
 	bSuppressed = bInSuppressed;

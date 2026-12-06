@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "LCOCameraCapturePointComponent.generated.h"
 
+class UArrowComponent;
 class USphereComponent;
 class UPrimitiveComponent;
 struct FHitResult;
@@ -40,6 +41,17 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="LCO|Camera")
 	bool bHasBeenCaptured = false;
 
+	// Require the camera to look along the owner's root X+ direction, projected onto XY.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera|Direction")
+	bool bRequireViewDirection = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LCO|Camera|Direction",
+		meta=(EditCondition="bRequireViewDirection", ClampMin="1.0", ClampMax="180.0", Units="deg"))
+	float MaxViewAngle = 45.f;
+
+	UFUNCTION(BlueprintPure, Category="LCO|Camera")
+	bool IsViewDirectionValid(const FVector& CameraForward) const;
+
 	// 촬영 가능한 상태인지 확인
 	UFUNCTION(BlueprintPure, Category="LCO|Camera")
 	bool CanCapture() const;
@@ -61,7 +73,18 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+#if WITH_EDITOR
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 private:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<UArrowComponent> DirectionArrow;
+#endif
+
 	UFUNCTION()
 	void HandleTutorialTriggerOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);

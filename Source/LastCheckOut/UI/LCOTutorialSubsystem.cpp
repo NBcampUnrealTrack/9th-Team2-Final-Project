@@ -1,4 +1,5 @@
 #include "UI/LCOTutorialSubsystem.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -208,7 +209,9 @@ void ULCOTutorialSubsystem::ShowCard(APlayerController* PC, FName TutorialId)
 
 	Card->ConfigureTutorial(TutorialId, false);
 	// 상호작용(F)으로 증거를 줍다가 뜬 경우: F를 한 번 뗀 뒤부터 홀드 인정
-	const bool bFHeld = PC->IsInputKeyDown(EKeys::F);
+	const FKey InteractKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F);
+	const bool bFHeld = (InteractKey != EKeys::LeftMouseButton && PC->IsInputKeyDown(InteractKey))
+		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
 	Card->BeginStandaloneHold(HoldToCloseSeconds, bFHeld, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCardHoldComplete));
 	Card->AddToViewport(TutorialCardZOrder);
 

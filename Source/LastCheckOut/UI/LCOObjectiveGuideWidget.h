@@ -64,6 +64,9 @@ public:
 	// bFirstInMap: 맵 도착(로딩) 후 처음 뜨는 목표 → 갱신 소리를 FirstObjectiveSoundDelay만큼 늦게
 	void StartGuide(ALCOWaypointMarker* InMarker, bool bFirstInMap = false, FName InObjectiveKey = NAME_None);
 
+	// Retarget the current objective without restarting its appearance or sound.
+	void SetMarkerTarget(ALCOWaypointMarker* InMarker);
+
 	// 다른 UI 때문에 숨겨야 하는지 (서브시스템이 매 프레임 알려 줌)
 	void SetSuppressed(bool bInSuppressed);
 

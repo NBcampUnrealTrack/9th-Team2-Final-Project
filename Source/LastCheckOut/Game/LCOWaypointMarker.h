@@ -35,6 +35,9 @@ enum class ELCOWaypointCompleteCondition : uint8
 
 	// 대화 이벤트 CompleteValue를 받은 적이 있음 (수첩의 EVENT: 판정과 같은 기록)
 	DialogueEvent				UMETA(DisplayName = "Dialogue Event"),
+
+	// CompleteValue is a photo quest SpotID already registered in the notebook.
+	PhotoSpotCaptured			UMETA(DisplayName = "Photo Spot Captured"),
 };
 
 // 이정표 지점 (목표 위치 표시용)

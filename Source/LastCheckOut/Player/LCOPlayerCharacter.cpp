@@ -580,11 +580,9 @@ void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
 
 void ALCOPlayerCharacter::Interact()
 {
-	if (const ALCOPlayerController* ActionPC = Cast<ALCOPlayerController>(Controller))
-		if (ActionPC->IsActionRestricted()) return;
 	// 메뉴(아이템, 수첩, 옵션)가 열려 있으면 상호작용 막기
 	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
-	if (PC && PC->IsInUIMode())
+	if (PC && (PC->IsInUIMode() || PC->IsActionRestricted()))
 	{
 		return;
 	}

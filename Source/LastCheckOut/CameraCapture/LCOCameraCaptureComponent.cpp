@@ -34,7 +34,27 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
 {
     float Distance = 0.0f;
     ULCOCameraCapturePointComponent* CapturePoint = TraceCaptureTarget(Distance);
-    return (CapturePoint && Distance <= GetMaxDistanceFor(CapturePoint)) ? CapturePoint : nullptr;
+    return (CapturePoint && IsCaptureDirectionValid(CapturePoint)
+        && Distance <= GetMaxDistanceFor(CapturePoint)) ? CapturePoint : nullptr;
+}
+
+bool ULCOCameraCaptureComponent::GetCaptureViewPoint(FVector& OutLocation, FRotator& OutRotation) const
+{
+    const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+    const APlayerController* PC = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+    if (!PC) return false;
+    PC->GetPlayerViewPoint(OutLocation, OutRotation);
+    return true;
+}
+
+bool ULCOCameraCaptureComponent::IsCaptureDirectionValid(const ULCOCameraCapturePointComponent* CapturePoint) const
+{
+    if (!CapturePoint) return false;
+    if (!CapturePoint->bRequireViewDirection) return true;
+    FVector ViewLocation;
+    FRotator ViewRotation;
+    return GetCaptureViewPoint(ViewLocation, ViewRotation)
+        && CapturePoint->IsViewDirectionValid(ViewRotation.Vector());
 }
 
 ULCOCameraCapturePointComponent*
@@ -78,7 +98,7 @@ ULCOCameraCaptureComponent::TraceCaptureTarget(float& OutDistance) const
     FVector ViewLocation;
     FRotator ViewRotation;
 
-    PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+    if (!GetCaptureViewPoint(ViewLocation, ViewRotation)) return nullptr;
 
     // 카메라와 캐릭터 사이의 거리를 계산한다. (3인칭이면 카메라가 캐릭터 뒤에 있음)
     const float CameraToPawn =
@@ -162,7 +182,7 @@ float ULCOCameraCaptureComponent::GetMaxDistanceFor(const ULCOCameraCapturePoint
 ELCOCameraCaptureResult ULCOCameraCaptureComponent::CheckBeforeCapture(
     ULCOCameraCapturePointComponent* CapturePoint, float Distance) const
 {
-    if (!CapturePoint)
+    if (!CapturePoint || !IsCaptureDirectionValid(CapturePoint))
     {
         return ELCOCameraCaptureResult::NoTarget;
     }
@@ -225,7 +245,7 @@ ULCOCameraCaptureComponent::ValidateCapturePoint(
     OutRow = nullptr;
 
     // 1. 촬영 대상 확인
-    if (!CapturePoint)
+    if (!CapturePoint || !IsCaptureDirectionValid(CapturePoint))
     {
         return ELCOCameraCaptureResult::NoTarget;
     }

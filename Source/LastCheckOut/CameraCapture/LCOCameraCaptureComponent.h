@@ -145,6 +145,10 @@ public:
 
 
 protected:
+	// Shared camera source for target tracing and direction validation.
+	bool GetCaptureViewPoint(FVector& OutLocation, FRotator& OutRotation) const;
+	bool IsCaptureDirectionValid(const ULCOCameraCapturePointComponent* CapturePoint) const;
+
 	// 조준 중인 촬영 지점과 거리 (MaxTraceDistance까지 탐색, 거리 판정 없음)
 	ULCOCameraCapturePointComponent* TraceCaptureTarget(float& OutDistance) const;
 

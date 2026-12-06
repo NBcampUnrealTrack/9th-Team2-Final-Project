@@ -40,6 +40,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|ViewFocus")
 	bool bLockLook = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|ViewFocus")
+	bool bRestrictActions = true;
+
 	// 대상 쪽으로 시점 회전
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|ViewFocus")
 	bool bTurnToTarget = true;
@@ -64,6 +67,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	TWeakObjectPtr<APlayerController> LockedPlayerController;
 	FVector GetFocusLocation() const;
 	UCameraComponent* GetPlayerCamera(const APlayerController* PlayerController) const;
 

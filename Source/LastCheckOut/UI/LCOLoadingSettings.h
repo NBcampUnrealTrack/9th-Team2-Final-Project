@@ -28,16 +28,24 @@ public:
 	float MinCoverVisibleSeconds = 1.1f;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "0.0", Units = "s"))
-	float ShaderTimeoutSeconds = 120.0f;
+	float ShaderTimeoutSeconds = 20.0f;
+
+	/** Hard limit for all post-load preparation waits, including rendered-frame gates. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "0.0", Units = "s"))
+	float MaxPreparationSeconds = 15.f;
+
+	/** Short map names or long package names that only need a few rendered world frames. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation")
+	TArray<FName> MinimalPreparationMaps;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "0.0", Units = "s"))
-	float LevelStreamingTimeoutSeconds = 30.0f;
+	float LevelStreamingTimeoutSeconds = 15.0f;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "0.0", Units = "s"))
 	float ResourceStreamingTimeoutSeconds = 8.0f;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "0.0", Units = "s"))
-	float PSOTimeoutSeconds = 30.0f;
+	float PSOTimeoutSeconds = 10.0f;
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Preparation", meta = (ClampMin = "1"))
 	int32 MinRenderedFramesAfterLoad = 45;
 

@@ -1,4 +1,5 @@
 #include "LCOGameMode.h"
+#include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "LastCheckOut/Core/LCOGameInstance.h"
 #include "LastCheckOut/Story/LCOStorySubsystem.h"
@@ -635,6 +636,8 @@ void ALCOGameMode::ReachEnding(FName EndingID)
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
 	if (PlayerController)
 	{
+		if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController); LCOPC && LCOPC->IsLocalController())
+			LCOPC->SetActionRestricted(true, this);
 		PlayerController->SetIgnoreMoveInput(true);
 		PlayerController->SetIgnoreLookInput(true);
 	}

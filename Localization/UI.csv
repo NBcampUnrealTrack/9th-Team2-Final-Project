@@ -172,6 +172,7 @@ KEYBIND_MOVE,이동,Move,移動,移动,移動,Moverse,Se déplacer,Bewegen,Mover
 KEYBIND_SPRINT,달리기,Sprint,ダッシュ,冲刺,衝刺,Correr,Courir,Sprinten,Correr,Juokse
 KEYBIND_CROUCH,앉기,Crouch,しゃがむ,蹲下,蹲下,Agacharse,S'accroupir,Ducken,Agachar,Kyykisty
 KEYBIND_INTERACT,상호작용,Interact,インタラクト,互动,互動,Interactuar,Interagir,Interagieren,Interagir,Vuorovaikuta
+KEYBIND_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
 KEYBIND_SENSE,감각,Sense,感覚,感知,感知,Sentido,Sens,Sinn,Sentido,Aisti
 KEYBIND_CAPTURE,촬영,Take Photo,撮影,拍照,拍照,Tomar foto,Prendre une photo,Foto aufnehmen,Tirar foto,Ota kuva
 KEYBIND_TOGGLEVIEW,시점 전환,Toggle View,視点切替,切换视角,切換視角,Cambiar vista,Changer de vue,Ansicht wechseln,Alternar visão,Vaihda näkymää

@@ -223,7 +223,7 @@ namespace
 {
 constexpr int32 LoadingZOrder = MAX_int32;
 TAutoConsoleVariable<int32> CVarLCOLoadingPreload(
-	TEXT("LCO.Loading.Preload"), 1,
+	TEXT("LCO.Loading.Preload"), 0,
 	TEXT("Enable map dependency preloading before OpenLevel (0=off, 1=on)."), ECVF_Default);
 
 // Consume hardware/UI events only in this game's window. Do not change input mode,
@@ -323,6 +323,8 @@ void ULCOLoadingSubsystem::BeginTravelInternal(TSoftObjectPtr<UWorld> Level, FNa
 	PendingLevelName = LevelName;
 	PendingOptions = Options;
 	bTravelPending = true;
+	bTravelRequested = true;
+	PreparationStartTime = 0.0;
 	bPresentationFenceStarted = false;
 	BlockPlayerInput(GetWorld());
 	if (!InstallTravelGuard())
@@ -369,7 +371,7 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 	LastCheckedFrame = MAX_uint64;
 	RemainingShaders = 0;
 	LoadingStartTime = TravelStartTime;
-	PreparationStartTime = LoadingStartTime;
+	PreparationStartTime = 0.0;
 	RequiredLoadingCompletedTime = -1.0;
 	if (!bContinueScreen || ActiveTipText.IsEmpty())
 	{
@@ -439,16 +441,26 @@ void ULCOLoadingSubsystem::HandlePostLoadMapWithWorld(UWorld* LoadedWorld)
 	RevealMonitorWorld.Reset();
 	if (RenderTracker.IsValid()) RenderTracker->StopCounting();
 	RenderTracker.Reset();
-	EnsureWorldRendering(LoadedWorld);
 	PreparationStartTime = FPlatformTime::Seconds();
+	const FString MapPackage = LoadedWorld->GetOutermost()->GetName();
+	FString ShortMapName = FPackageName::GetShortName(MapPackage);
+	ShortMapName.RemoveFromStart(LoadedWorld->StreamingLevelsPrefix);
+	const bool bConfiguredMinimal = ULCOLoadingSettings::Get()->MinimalPreparationMaps.ContainsByPredicate(
+		[&MapPackage, &ShortMapName](FName Map)
+		{
+			return Map == FName(*MapPackage) || Map == FName(*ShortMapName);
+		});
+	bMinimalPreparation = !bTravelRequested || bConfiguredMinimal;
+	UE_LOG(LogLCOLoading, Log, TEXT("Preparation mode: map=%s minimal=%d requestedTravel=%d configuredMinimal=%d"),
+		*MapPackage, bMinimalPreparation, bTravelRequested, bConfiguredMinimal);
+	EnsureWorldRendering(LoadedWorld);
 	RequiredLoadingCompletedTime = -1.0;
 	RenderedFramesAtReady = 0;
 	ShaderCheck = {}; LevelCheck = {}; ResourceCheck = {}; PSOCheck = {};
 	BlockPlayerInput(LoadedWorld);
 	if (!InstallOverlay(LoadedWorld))
 	{
-		bLastLoadingFailed = true;
-		UE_LOG(LogLCOLoading, Error, TEXT("UMG handoff unavailable; retaining travel guard and retrying"));
+		UE_LOG(LogLCOLoading, Warning, TEXT("UMG handoff unavailable; retaining loading cover and retrying until preparation deadline"));
 	}
 }
 
@@ -491,6 +503,14 @@ bool ULCOLoadingSubsystem::InstallOverlay(UWorld* World)
 		Viewport->RemoveViewportWidgetContent(TravelGuard.ToSharedRef());
 		TravelGuard.Reset();
 	}
+	if (bManualMovie)
+	{
+		// The UMG host already owns the same tip, start time and shared screen state.
+		// Clear this first so MoviePlayer engine ticks cannot re-enter preparation during StopMovie.
+		bManualMovie = false;
+		UE_LOG(LogLCOLoading, Log, TEXT("Stopping MoviePlayer: UMG overlay installed; continuing preparation through viewport rendering"));
+		GetMoviePlayer()->StopMovie();
+	}
 	return true;
 }
 
@@ -516,7 +536,8 @@ int32 ULCOLoadingSubsystem::GetRemainingShaders() const
 void ULCOLoadingSubsystem::HandleWorldTickEnd(UWorld* World, ELevelTick /*TickType*/, float DeltaTime)
 {
 	// MoviePlayer's engine-tick loop does not tick FTSTicker. Keep readiness live there too.
-	if (bManualMovie && World == ActiveWorld.Get()) TickLoading(DeltaTime);
+	if (bLoading && bManualMovie && World && World == ActiveWorld.Get()
+		&& GetMoviePlayer()->IsMovieCurrentlyPlaying()) TickLoading(DeltaTime);
 }
 
 void ULCOLoadingSubsystem::EnsureWorldRendering(UWorld* World)
@@ -550,6 +571,48 @@ void ULCOLoadingSubsystem::EnsureWorldRendering(UWorld* World)
 		RenderTracker = FSceneViewExtensions::NewExtension<FLCOLoadingRenderTracker>(World, Viewport->Viewport);
 		UE_LOG(LogLCOLoading, Log, TEXT("Tracking rendered game-world frames behind loading cover"));
 	}
+}
+
+bool ULCOLoadingSubsystem::CheckPreparationDeadline(double Now)
+{
+	const ULCOLoadingSettings* Settings = ULCOLoadingSettings::Get();
+	if (PreparationStartTime <= 0.0 || Now - PreparationStartTime < FMath::Max(0.f, Settings->MaxPreparationSeconds)) return false;
+
+	const int32 Frames = RenderTracker.IsValid() ? RenderTracker->GetRenderedFrames() : 0;
+	TArray<FString> Pending;
+	if (!ActiveWorld.IsValid()) Pending.Add(TEXT("World"));
+	if (!OverlayContent.IsValid() || !OverlayContent->GetParentWidget().IsValid()
+		|| ScreenViewport.Get() != GetGameInstance()->GetGameViewportClient()) Pending.Add(TEXT("UMG overlay"));
+	if (bManualMovie) Pending.Add(TEXT("MoviePlayer handoff"));
+	if (bMinimalPreparation)
+	{
+		if (Frames < 3) Pending.Add(TEXT("MinimalRenderedFrames(3)"));
+	}
+	else
+	{
+		auto AddCheck = [&Pending](const FPreparationCheck& State, const TCHAR* Name)
+		{
+			if (!State.bReportedComplete && !State.bTimedOut) Pending.Add(Name);
+		};
+		AddCheck(ShaderCheck, TEXT("Shaders"));
+		AddCheck(LevelCheck, TEXT("Level/WorldPartition streaming"));
+		AddCheck(ResourceCheck, TEXT("Texture/mesh streaming"));
+		AddCheck(PSOCheck, TEXT("PSO precache"));
+		if (Frames < FMath::Max(1, Settings->MinRenderedFramesAfterLoad)) Pending.Add(TEXT("MinRenderedFramesAfterLoad"));
+		if (RequiredLoadingCompletedTime < 0.0
+			|| Frames - RenderedFramesAtReady < FMath::Max(1, Settings->PostReadySettleFrames)) Pending.Add(TEXT("PostReadySettleFrames"));
+		if (RequiredLoadingCompletedTime < 0.0
+			|| Now < RequiredLoadingCompletedTime + FMath::Max(0.f, Settings->PostReadySettleSeconds)) Pending.Add(TEXT("PostReadySettleSeconds"));
+		if (Settings->bRevealStreamFlush && !bRevealStreamFlushed) Pending.Add(TEXT("RevealStreamFlush"));
+		if (bRevealStreamFlushed && Frames - RenderedFramesAtRevealFlush < 3) Pending.Add(TEXT("RevealPostFlushFrames(3)"));
+	}
+	if (Now < LoadingStartTime + MinimumLoadingScreenTime) Pending.Add(TEXT("MinimumLoadingScreenTime"));
+	const FString PendingNames = Pending.IsEmpty() ? TEXT("Final reveal") : FString::Join(Pending, TEXT(", "));
+	UE_LOG(LogLCOLoading, Warning, TEXT("Preparation hard timeout at post-load +%.3fs (limit %.2fs), rendered frames=%d; remaining=[%s]; forcing finish"),
+		Now - PreparationStartTime, Settings->MaxPreparationSeconds, Frames, *PendingNames);
+	// Readiness timeouts pass through the existing successful fade and input release path.
+	FinishLoading(!bLastLoadingFailed, TEXT("Preparation hard timeout; remaining checks bypassed"));
+	return true;
 }
 
 bool ULCOLoadingSubsystem::CheckPreparation(UWorld* World, double Now, int32 RenderedFrames)
@@ -966,16 +1029,15 @@ bool ULCOLoadingSubsystem::TickLoading(float /*DeltaTime*/)
 		else UGameplayStatics::OpenLevelBySoftObjectPtr(GetGameInstance(), PendingLevel, true, PendingOptions);
 		return true;
 	}
+	// Run before all preparation early returns, including overlay retry and frame deduplication.
+	if (CheckPreparationDeadline(Now)) return true;
 	UWorld* World = ActiveWorld.Get();
 	if (!World) return true;
 	const bool bViewportChanged = ScreenViewport.Get() != GetGameInstance()->GetGameViewportClient();
 	if (!OverlayContent.IsValid() || !OverlayContent->GetParentWidget().IsValid() || bViewportChanged)
 	{
-		if (!InstallOverlay(World) && !TravelGuard.IsValid() && !GetMoviePlayer()->IsMovieCurrentlyPlaying())
-		{
-			FinishLoading(false, TEXT("Loading viewport unavailable"));
-			return true;
-		}
+		// Keep retrying under the existing cover; the hard deadline also bounds a missing viewport.
+		if (!InstallOverlay(World)) return true;
 	}
 	BlockPlayerInput(World);
 	EnsureWorldRendering(World);
@@ -994,6 +1056,17 @@ bool ULCOLoadingSubsystem::TickLoading(float /*DeltaTime*/)
 	{
 		UE_LOG(LogLCOLoading, Log, TEXT("Covered camera at rendered frame %d: target=%s location=%s rotation=%s"),
 			RenderedFrames, *CoveredCamera.ViewTargetPath, *CoveredCamera.Location.ToString(), *CoveredCamera.Rotation.ToString());
+	}
+	if (bMinimalPreparation)
+	{
+		// No shader, streaming, PSO, settle or reveal-flush waits for startup/menu worlds.
+		if (RenderedFrames >= 3 && Now >= LoadingStartTime + MinimumLoadingScreenTime)
+		{
+			UE_LOG(LogLCOLoading, Log, TEXT("Minimal preparation complete after %d rendered world frames, post-load +%.3fs"),
+				RenderedFrames, Now - PreparationStartTime);
+			FinishLoading(!bLastLoadingFailed, TEXT("Minimal preparation rendered-frame minimum satisfied"));
+		}
+		return true;
 	}
 	const ULCOLoadingSettings* Settings = ULCOLoadingSettings::Get();
 	if (!CheckPreparation(World, Now, RenderedFrames))
@@ -1284,13 +1357,16 @@ void ULCOLoadingSubsystem::FinishLoading(bool bSuccess, const TCHAR* Reason)
 	}
 	bLoading = false;
 	bTravelPending = false;
+	bTravelRequested = false;
+	bMinimalPreparation = false;
 	PendingLevel.Reset();
 	PendingLevelName = NAME_None;
 	PendingOptions.Reset();
 	if (bManualMovie)
 	{
-		GetMoviePlayer()->StopMovie();
 		bManualMovie = false;
+		UE_LOG(LogLCOLoading, Log, TEXT("Stopping MoviePlayer: loading finished (%s)"), Reason);
+		GetMoviePlayer()->StopMovie();
 	}
 	// 정상 완료면 서서히 사라지게, 실패 / 종료면 바로 지움
 	if (bWasLoading && bSuccess)
@@ -1455,7 +1531,7 @@ void ULCOLoadingSubsystem::StopLoadingBGMImmediately()
 void ULCOLoadingSubsystem::ShowLoadingScreen(const FText& TipText)
 {
 	FLoadingScreenAttributes Attributes;
-	// One end-to-end minimum. Manual MoviePlayer playback keeps engine preparation alive.
+	// One end-to-end minimum. Manual playback covers LoadMap until the UMG handoff.
 	Attributes.MinimumLoadingScreenDisplayTime = 0.0f;
 	bManualMovie = GetWorld() && GetWorld()->WorldType != EWorldType::PIE && IsMoviePlayerEnabled();
 	Attributes.bAutoCompleteWhenLoadingCompletes = !bManualMovie;

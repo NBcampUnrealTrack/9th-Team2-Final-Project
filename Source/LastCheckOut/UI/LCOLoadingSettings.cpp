@@ -5,6 +5,8 @@ ULCOLoadingSettings::ULCOLoadingSettings()
 	CategoryName = TEXT("Game");
 	SectionName = TEXT("LCO Loading");
 
+	MinimalPreparationMaps = { FName(TEXT("MainMenu_Test")) };
+
 	PreloadExcludedWorlds = {
 		FName(TEXT("/Game/Map/Test/Test_Hotel")),
 		FName(TEXT("/Game/Map/Test/Test_OutdoorSetting")),

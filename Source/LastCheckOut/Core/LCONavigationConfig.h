@@ -15,9 +15,13 @@ class LASTCHECKOUT_API FLCONavigationConfig : public FNavigationConfig
 public:
 	FLCONavigationConfig();
 
+	static void SetInteractAcceptKey(const FKey& Key);
+	virtual EUINavigationAction GetNavigationActionFromKey(const FKeyEvent& InKeyEvent) const override;
+
 	virtual EUINavigation GetNavigationDirectionFromKey(const FKeyEvent& InKeyEvent) const override;
 
 private:
+	static FKey InteractAcceptKey;
 	static bool IsWASDKey(const FKey& Key);
 	static bool IsTextInputFocused(uint32 UserIndex);
 };

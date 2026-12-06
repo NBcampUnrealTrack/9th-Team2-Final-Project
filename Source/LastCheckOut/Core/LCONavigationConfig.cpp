@@ -3,6 +3,28 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 
+FKey FLCONavigationConfig::InteractAcceptKey = EKeys::F;
+
+void FLCONavigationConfig::SetInteractAcceptKey(const FKey& Key)
+{
+	// Mouse buttons continue through pointer events; retain F as the navigation fallback.
+	InteractAcceptKey = Key.IsValid() && !Key.IsMouseButton() ? Key : EKeys::F;
+}
+
+EUINavigationAction FLCONavigationConfig::GetNavigationActionFromKey(const FKeyEvent& InKeyEvent) const
+{
+	if (InKeyEvent.GetKey() == InteractAcceptKey)
+	{
+		if (InKeyEvent.IsRepeat()) return EUINavigationAction::Invalid;
+		if (!InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown() && !InKeyEvent.IsCommandDown()
+			&& !IsTextInputFocused(InKeyEvent.GetUserIndex()))
+		{
+			return EUINavigationAction::Accept;
+		}
+	}
+	return FNavigationConfig::GetNavigationActionFromKey(InKeyEvent);
+}
+
 FLCONavigationConfig::FLCONavigationConfig()
 {
 	// 엔진 기본 표(방향키, 게임패드)는 그대로 두고 WASD만 추가

@@ -123,6 +123,7 @@ protected:
 	// 검색창에 포커스가 있을 때 검색창이 안 쓴 키(J, O, I 등)를 게임 입력으로 넘기지 않음
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	// 빈 곳을 클릭해도 키보드 포커스가 게임 화면으로 빠지지 않게
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	// 버튼 포커스 테두리 (Img_Focus_*) 갱신 (포커스가 바뀔 때만 불림, Tick 없음)
 	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;

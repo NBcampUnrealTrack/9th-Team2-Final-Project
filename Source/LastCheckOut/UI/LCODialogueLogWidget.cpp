@@ -1,4 +1,5 @@
 #include "UI/LCODialogueLogWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -78,7 +79,7 @@ bool ULCODialogueLogWidget::CanOpenFor(APlayerController* PlayerController)
 	// 인벤토리 / 수첩 / 퍼즐 등 다른 UI 창이 열려 있으면 열지 않음 (대화는 UI 모드를 쓰지 않으므로 대화 중에는 열림)
 	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController))
 	{
-		if (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView())
+		if (LCOPC->IsDialogueLogBlocked() || LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView())
 		{
 			return false;
 		}
@@ -274,7 +275,7 @@ FReply ULCODialogueLogWidget::NativeOnKeyDown(const FGeometry& InGeometry, const
 	const FKey Key = InKeyEvent.GetKey();
 
 	// L / ESC: 로그 창만 닫음 (여기서 처리하므로 ESC가 일시정지 메뉴로 넘어가지 않음)
-	if (Key == EKeys::L || Key == EKeys::Escape)
+	if (Key == EKeys::L || Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		if (!InKeyEvent.IsRepeat())
 		{
@@ -319,8 +320,23 @@ FReply ULCODialogueLogWidget::NativeOnKeyDown(const FGeometry& InGeometry, const
 	return FReply::Handled();
 }
 
+FReply ULCODialogueLogWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		CloseLog();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 FReply ULCODialogueLogWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		CloseLog();
+		return FReply::Handled();
+	}
 	// 창 밖 / 빈 곳 클릭이 뒤의 대화창으로 넘어가지 않게 먹고, 키보드 포커스는 로그 창에 유지
 	SetKeyboardFocus();
 	return FReply::Handled();

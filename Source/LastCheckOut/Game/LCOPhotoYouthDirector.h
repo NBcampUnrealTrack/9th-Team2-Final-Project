@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Containers/Ticker.h"
 #include "LCOPhotoYouthDirector.generated.h"
+
+class ALCOPlayerController;
 
 class ALCONPCBase;
 class APawn;
@@ -110,6 +113,7 @@ private:
 
 	void StartEncounter(bool bSecond);
 	void TickPrepare();
+	bool TickPreparation(float DeltaTime);
 	void BeginNarration();
 	void BeginTurn();
 	void TickTurn();
@@ -136,6 +140,9 @@ private:
 	float StepStartTime = 0.f;
 	float HideStartTime = 0.f;
 
+	FTSTicker::FDelegateHandle PreparationTicker;
+	double PreparationStartTime = 0.0;
+	TWeakObjectPtr<ALCOPlayerController> ActionRestrictionController;
 	FTimerHandle StepTimer;
 	FTimerHandle HideTimer;
 };

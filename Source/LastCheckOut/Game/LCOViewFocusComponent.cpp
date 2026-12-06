@@ -1,4 +1,5 @@
 #include "Game/LCOViewFocusComponent.h"
+#include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -27,6 +28,12 @@ void ULCOViewFocusComponent::StartFocus(AActor* Target, float Duration)
 	// 이미 연출 중이면 대상 / 시간만 갱신
 	if (!bFocusing)
 	{
+		LockedPlayerController = PlayerController;
+		if (bRestrictActions)
+		{
+			if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController); LCOPC && LCOPC->IsLocalController())
+				LCOPC->SetActionRestricted(true, this);
+		}
 		if (bLockMovement)
 		{
 			PlayerController->SetIgnoreMoveInput(true);
@@ -72,8 +79,11 @@ void ULCOViewFocusComponent::StartFocus(AActor* Target, float Duration)
 
 void ULCOViewFocusComponent::StopFocus()
 {
+	APlayerController* PlayerController = LockedPlayerController.Get();
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController)) LCOPC->SetActionRestricted(false, this);
 	if (!bFocusing)
 	{
+		LockedPlayerController.Reset();
 		return;
 	}
 	bFocusing = false;
@@ -87,7 +97,7 @@ void ULCOViewFocusComponent::StopFocus()
 	}
 
 	// 시야각은 플레이어 쪽에서 원래 값으로 서서히 돌아감
-	if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0))
+	if (PlayerController)
 	{
 		if (bMovementLocked)
 		{
@@ -100,6 +110,7 @@ void ULCOViewFocusComponent::StopFocus()
 	}
 	bMovementLocked = false;
 	bLookLocked = false;
+	LockedPlayerController.Reset();
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOViewFocus] %s: Stop"), *GetNameSafe(GetOwner()));
@@ -109,7 +120,7 @@ void ULCOViewFocusComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	APlayerController* PlayerController = LockedPlayerController.Get();
 	if (!bFocusing || !PlayerController)
 	{
 		return;

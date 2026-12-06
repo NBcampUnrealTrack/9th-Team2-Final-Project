@@ -68,6 +68,7 @@ private:
 	bool TickPreload(double Now);
 	void HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaTime);
 	bool CheckPreparation(UWorld* World, double Now, int32 RenderedFrames);
+	bool CheckPreparationDeadline(double Now);
 	void EnsureWorldRendering(UWorld* World);
 	bool InstallTravelGuard();
 	bool InstallOverlay(UWorld* World);
@@ -166,6 +167,8 @@ private:
 	bool bPresentationFenceStarted = false;
 	bool bTravelPending = false;
 	bool bManualMovie = false;
+	bool bTravelRequested = false;
+	bool bMinimalPreparation = false;
 	bool bLoading = false;
 	bool bLastLoadingFailed = false;
 };

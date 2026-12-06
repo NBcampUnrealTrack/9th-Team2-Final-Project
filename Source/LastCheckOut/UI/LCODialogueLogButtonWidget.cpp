@@ -34,6 +34,23 @@ void ULCODialogueLogButtonWidget::NativeConstruct()
 
 	// 화면에 올라갈 때마다(대화를 열 때마다) 현재 언어로 다시 읽음
 	HandleLanguageChanged(NAME_None);
+	RefreshLogAvailability();
+}
+
+void ULCODialogueLogButtonWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	RefreshLogAvailability();
+}
+
+void ULCODialogueLogButtonWidget::RefreshLogAvailability()
+{
+	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer());
+	if (LogButton)
+	{
+		// Keep the host ticking so an expired weak block source restores the button automatically.
+		LogButton->SetVisibility(LCOPC && LCOPC->IsDialogueLogBlocked() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
 }
 
 void ULCODialogueLogButtonWidget::BuildWidgetTree()

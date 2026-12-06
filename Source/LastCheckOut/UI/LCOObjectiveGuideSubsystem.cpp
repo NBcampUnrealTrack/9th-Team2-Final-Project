@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/LCOWaypointMarker.h"
+#include "Game/LCOPhotoQuestSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/PlatformTime.h"
@@ -339,6 +340,12 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 		return Notebook && Notebook->HasReceivedDialogueEvent(Value);
 	}
 
+	case ELCOWaypointCompleteCondition::PhotoSpotCaptured:
+	{
+		const ULCOPhotoQuestSubsystem* PhotoQuest = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOPhotoQuestSubsystem>() : nullptr;
+		return PhotoQuest && PhotoQuest->IsSpotCaptured(Value);
+	}
+
 	case ELCOWaypointCompleteCondition::None:
 	default:
 		return false;
@@ -367,6 +374,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	const int32 PreviousCompletedCount = CompletedGuideObjectives.Num();
 	const FName PreviousTrackedKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
 	TMap<ELCOObjectiveTrack, TWeakObjectPtr<ALCOWaypointMarker>> SelectedMarkers;
+	TSet<ELCOObjectiveTrack> DefinitionTracks;
 	bWaitingForPawn = false;
 
 	// Resolve each track independently. Completing an untracked objective has no HUD animation.
@@ -406,6 +414,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 			break;
 		}
 
+		if (bHasDefinitions) DefinitionTracks.Add(Track);
 		bool bHasMapMarkers = false;
 		for (const TWeakObjectPtr<ALCOWaypointMarker>& Ptr : WorldMarkers)
 		{
@@ -418,7 +427,13 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 			// Definitions own progression; matching map markers only supply a location.
 			if (bHasDefinitions)
 			{
-				if (Key == SelectedKey) SelectedMarkers.Add(Track, Marker);
+				if (Key != SelectedKey) continue;
+				bool bNeedsPawn = false;
+				if (Marker->GetCompleteCondition() != ELCOWaypointCompleteCondition::None
+					&& IsCompleteConditionMet(Marker, bNeedsPawn)) continue;
+				if (bNeedsPawn) { bWaitingForPawn = true; break; }
+				const ALCOWaypointMarker* Selected = SelectedMarkers.FindRef(Track).Get();
+				if (!Selected || Marker->GetOrder() < Selected->GetOrder()) SelectedMarkers.Add(Track, Marker);
 				continue;
 			}
 			bool bNeedsPawn = false;
@@ -461,6 +476,12 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	if (bActiveCompleted) return;
 	const FName KeyToShow = CurrentObjectiveKeys.FindRef(TrackedTrack);
 	ALCOWaypointMarker* MarkerToShow = SelectedMarkers.FindRef(TrackedTrack).Get();
+	if (GuideWidget && DisplayedObjectiveKey == KeyToShow && ActiveMarker.Get() != MarkerToShow
+		&& DefinitionTracks.Contains(TrackedTrack))
+	{
+		ActiveMarker = MarkerToShow;
+		GuideWidget->SetMarkerTarget(MarkerToShow);
+	}
 	if (GuideWidget && (DisplayedObjectiveKey != KeyToShow || ActiveMarker.Get() != MarkerToShow)) RemoveGuideWidget();
 	if (!GuideWidget && !KeyToShow.IsNone()) ShowMarker(MarkerToShow, KeyToShow);
 }

@@ -334,6 +334,11 @@ ELCOPhotoSpotState ULCOPhotoQuestSubsystem::GetSpotState(FName SpotID) const
 	return ELCOPhotoSpotState::Allowed;
 }
 
+bool ULCOPhotoQuestSubsystem::IsSpotCaptured(FName SpotID) const
+{
+	return HasNotebookEntry(SpotID);
+}
+
 int32 ULCOPhotoQuestSubsystem::GetOutdoorCount() const
 {
 	return CountCaptured(OutdoorSpotIDs);
@@ -463,7 +468,7 @@ int32 ULCOPhotoQuestSubsystem::CountCaptured(const TArray<FName>& SpotIDs) const
 	int32 Count = 0;
 	for (const FName& SpotID : SpotIDs)
 	{
-		if (HasNotebookEntry(SpotID))
+		if (IsSpotCaptured(SpotID))
 		{
 			++Count;
 		}

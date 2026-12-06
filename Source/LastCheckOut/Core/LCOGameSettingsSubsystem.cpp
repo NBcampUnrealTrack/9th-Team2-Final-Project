@@ -1,4 +1,5 @@
 #include "Core/LCOGameSettingsSubsystem.h"
+#include "Core/LCONavigationConfig.h"
 #include "LastCheckOut.h"
 #include "Core/LCOGameSettingsSaveGame.h"
 #include "Player/LCOPlayerCharacter.h"
@@ -47,6 +48,7 @@ namespace
 			TEXT("Sprint"),
 			TEXT("Crouch"),
 			TEXT("Interact"),
+			TEXT("Cancel"),
 			TEXT("Sense"),
 			TEXT("Capture"),
 			TEXT("ToggleView"),
@@ -96,6 +98,8 @@ void ULCOGameSettingsSubsystem::HandleGameModePostLogin(AGameModeBase* GameMode,
 		return;
 	}
 
+	// The local player is now available, including when starting directly in the main menu.
+	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
 	ApplyCameraShakeSetting(NewPlayer);
 
 	// 이후 캐릭터가 바뀔 때(리스폰 등)도 헤드밥 규칙 적용
@@ -1213,6 +1217,7 @@ void ULCOGameSettingsSubsystem::LoadSettings()
 			Settings->LookSensitivity, Settings->bInvertLookY ? TEXT("true") : TEXT("false"),
 			Settings->bCameraShakeEnabled ? TEXT("true") : TEXT("false"), Settings->Brightness);
 	}
+	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
 }
 
 void ULCOGameSettingsSubsystem::SaveSettings() const
@@ -1251,12 +1256,61 @@ bool ULCOGameSettingsSubsystem::RegisterKeyMappingContext(UInputMappingContext* 
 
 	if (InputSettings->IsMappingContextRegistered(MappingContext))
 	{
+		FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
 		return true;
 	}
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] RegisterKeyMappingContext: %s"), *MappingContext->GetName());
-	return InputSettings->RegisterInputMappingContext(MappingContext);
+	const bool bRegistered = InputSettings->RegisterInputMappingContext(MappingContext);
+	if (bRegistered) FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
+	return bRegistered;
+}
+
+FKey ULCOGameSettingsSubsystem::GetBoundKey(FName MappingName, FKey Fallback) const
+{
+	if (const UEnhancedInputUserSettings* InputUserSettings = GetInputUserSettings())
+	{
+		if (const FPlayerKeyMapping* Mapping = InputUserSettings->FindCurrentMappingForSlot(MappingName, EPlayerMappableKeySlot::First))
+		{
+			if (Mapping->GetCurrentKey().IsValid()) return Mapping->GetCurrentKey();
+		}
+	}
+	return Fallback;
+}
+
+bool ULCOGameSettingsSubsystem::IsConfirmKey(const FKey& Key) const
+{
+	return Key == GetBoundKey(TEXT("Interact"), EKeys::F) || Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+}
+
+bool ULCOGameSettingsSubsystem::IsCancelKey(const FKey& Key) const
+{
+	return Key == GetBoundKey(TEXT("Cancel"), EKeys::RightMouseButton) || Key == EKeys::Gamepad_FaceButton_Right;
+}
+
+FKey ULCOGameSettingsSubsystem::GetBoundKeyForWorld(const UObject* WorldContextObject, FName MappingName, FKey Fallback)
+{
+	const UGameInstance* GI = UGameplayStatics::GetGameInstance(WorldContextObject);
+	const ULCOGameSettingsSubsystem* GameSettingsSubsystem = GI ? GI->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr;
+	return GameSettingsSubsystem ? GameSettingsSubsystem->GetBoundKey(MappingName, Fallback) : Fallback;
+}
+
+bool ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
+{
+	return Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F)
+		|| Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+}
+
+bool ULCOGameSettingsSubsystem::IsCancelKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
+{
+	return Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Cancel"), EKeys::RightMouseButton)
+		|| Key == EKeys::Gamepad_FaceButton_Right;
+}
+
+bool ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
+{
+	return Key != EKeys::LeftMouseButton && IsConfirmKeyForWorld(WorldContextObject, Key);
 }
 
 TArray<FLCOKeyMappingInfo> ULCOGameSettingsSubsystem::GetKeyMappings() const
@@ -1365,6 +1419,7 @@ ELCOKeyRemapResult ULCOGameSettingsSubsystem::RemapKey(FName MappingName, FKey N
 		*MappingName.ToString(), *OldKey.ToString(), *NewKey.ToString(), *OutSwappedMappingName.ToString());
 
 	OnKeyMappingChanged.Broadcast(MappingName, OutSwappedMappingName);
+	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
 	return OutSwappedMappingName.IsNone() ? ELCOKeyRemapResult::Success : ELCOKeyRemapResult::Swapped;
 }
 
@@ -1385,6 +1440,7 @@ void ULCOGameSettingsSubsystem::ResetKeysToDefault()
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetKeysToDefault"));
 
 	OnKeyMappingChanged.Broadcast(NAME_None, NAME_None);
+	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
 }
 
 bool ULCOGameSettingsSubsystem::IsKeyBlocked(const FKey& Key)

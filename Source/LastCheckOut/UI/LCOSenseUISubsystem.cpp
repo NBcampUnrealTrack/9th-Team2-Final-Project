@@ -20,7 +20,7 @@
 
 ULCOSenseUISubsystem::ULCOSenseUISubsystem()
 {
-	SenseInputAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Characters/Input/IA_Sense.IA_Sense")));
+	SenseInputAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Characters/Player/Input/IA_Sense.IA_Sense")));
 	ExcludedMapNames.Add(TEXT("MainMenu_Test"));
 	ExcludedMapNames.Add(TEXT("PauseMenu_Test"));
 }

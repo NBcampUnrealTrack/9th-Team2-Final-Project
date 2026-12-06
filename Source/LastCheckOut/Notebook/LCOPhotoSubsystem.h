@@ -57,6 +57,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Photo")
 	UTexture2D* GetEntryImage(const FLCONotebookEntry& Entry) const;
 
+	// 카메라로 실제 촬영한(또는 세이브에서 불러온) 사진 텍스처인지 (데이터 테이블의 아이콘 / 이미지 에셋이면 false)
+	bool IsCapturedPhoto(const UTexture2D* Texture) const;
+
 	// ---------- 촬영 ----------
 
 	// 지금 화면(UI 제외)을 OutputSize로 잘라 줄여 PNG(_Session/<CaptureID>.png) 저장 + 텍스처 등록

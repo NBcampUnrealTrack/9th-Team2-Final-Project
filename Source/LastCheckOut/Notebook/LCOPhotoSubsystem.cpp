@@ -302,17 +302,18 @@ void ULCOPhotoSubsystem::Deinitialize()
 
 // ---------- 세이브 연동 ----------
 
-void ULCOPhotoSubsystem::CommitSessionToSlot(const FString& SlotName)
+bool ULCOPhotoSubsystem::CommitSessionToSlot(const FString& SlotName)
 {
-	if (SlotName.IsEmpty())
-	{
-		return;
-	}
+	if (SlotName.IsEmpty()) return false;
+	TArray<FString> Files;
+	const FString SessionDir = GetSessionDir();
+	IFileManager::Get().FindFiles(Files, *(SessionDir / TEXT("*.png")), true, false);
+	return CopyPhotos(SessionDir, GetSlotDir(SlotName)) == Files.Num();
+}
 
-	const int32 Copied = CopyPhotos(GetSessionDir(), GetSlotDir(SlotName));
-
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOPhoto] CommitSessionToSlot %s: %d photos"), *SlotName, Copied);
+void ULCOPhotoSubsystem::RemoveSlotPhotos(const FString& SlotName)
+{
+	IFileManager::Get().DeleteDirectory(*GetSlotDir(SlotName), false, true);
 }
 
 void ULCOPhotoSubsystem::RestoreFromSlot(const FString& SlotName, const TArray<FName>& EntryIDs)

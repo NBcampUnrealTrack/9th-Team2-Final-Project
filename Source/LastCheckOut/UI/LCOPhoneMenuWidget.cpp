@@ -1,4 +1,5 @@
 #include "UI/LCOPhoneMenuWidget.h"
+#include "UI/LCOSaveSlotsWidget.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -239,6 +240,9 @@ void ULCOPhoneMenuWidget::DismissPhoneMenu()
 
 void ULCOPhoneMenuWidget::ClosePhoneMenu()
 {
+	const TWeakObjectPtr<ULCODialogueSubsystem> WaitingDialogue(SaveSlotsWidget ? ReportDialogueSubsystem.Get() : nullptr);
+	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
+	SaveSlotsWidget = nullptr;
 	TWeakObjectPtr<ALCOPhone> PhoneToClose = Phone;
 	ClearCallTracking();
 	ResetSaveFeedback();
@@ -247,6 +251,7 @@ void ULCOPhoneMenuWidget::ClosePhoneMenu()
 	{
 		PhoneActor->CloseMenu();
 	}
+	if (ULCODialogueSubsystem* Dialogue = WaitingDialogue.Get()) Dialogue->ResumeExternalInput(this);
 }
 
 void ULCOPhoneMenuWidget::NativeDestruct()
@@ -272,7 +277,7 @@ void ULCOPhoneMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 			ClosePhoneMenu();
 			return;
 		}
-		if (!Phone->IsMenuOpen() && !bWaitingForCall && !IsSaveFeedbackActive())
+		if (!Phone->IsMenuOpen() && !bWaitingForCall && !SaveSlotsWidget && !IsSaveFeedbackActive())
 		{
 			DismissPhoneMenu();
 			return;
@@ -367,6 +372,8 @@ void ULCOPhoneMenuWidget::HandleReportClicked()
 	bWaitingForCall = true;
 	bWaitingForReport = true;
 	ReportDialogueSubsystem = Dialogue;
+	ReportSaveSlot = INDEX_NONE;
+	Dialogue->OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandleReportNodeConfirmed);
 	Dialogue->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleReportFinished);
 	// Keep the menu instance alive through the report and the subsequent save result.
 	RestoreInput();
@@ -392,8 +399,10 @@ void ULCOPhoneMenuWidget::ClearCallTracking()
 	if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get())
 	{
 		Dialogue->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleReportFinished);
+		Dialogue->OnDialogueNodeConfirmed.RemoveDynamic(this, &ThisClass::HandleReportNodeConfirmed);
 	}
 	ReportDialogueSubsystem.Reset();
+	ReportSaveSlot = INDEX_NONE;
 	bWaitingForReport = false;
 	if (ALCOPhone* PhoneActor = Phone.Get())
 	{
@@ -412,23 +421,22 @@ void ULCOPhoneMenuWidget::HandleCompletedCall()
 		ClosePhoneMenu();
 		return;
 	}
-	// Keep the existing collapsed instance. Reopening it flashes the menu/save layout.
+	const int32 SelectedSlot = ReportSaveSlot;
 	ClearCallTracking();
-	BeginReportSave();
-}
-
-void ULCOPhoneMenuWidget::BeginReportSave()
-{
-	if (!bMenuActive || !Phone.IsValid() || Phone->IsInCall() || !GetWorld())
+	if (SelectedSlot == INDEX_NONE)
 	{
 		ClosePhoneMenu();
 		return;
 	}
+	CommitReportSave(SelectedSlot);
+}
+
+void ULCOPhoneMenuWidget::CommitReportSave(int32 SlotIndex)
+{
 	bWaitingForSaveResult = true;
 	bHasReceivedSaveResult = false;
 	bPendingSaveSuccess = false;
-	SetVisibility(ESlateVisibility::Collapsed);
-	// The dialogue released its locks after fade-in. Hold only movement/look until saving ends.
+	// The dialogue has released its locks. Hold gameplay input until the picker or save result closes.
 	if (APlayerController* PC = GetOwningPlayer())
 	{
 		if (!PC->IsMoveInputIgnored())
@@ -450,8 +458,51 @@ void ULCOPhoneMenuWidget::BeginReportSave()
 	}
 	ObservedSaveManager = SaveManager;
 	SaveManager->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleExistingSaveFinished);
-	// true means accepted; only OnSaveFinished supplies actual success.
-	if (!Phone->SaveAtPhone()) HandleExistingSaveFinished(false);
+	if (!Phone->SaveAtPhoneInSlot(SlotIndex)) HandleExistingSaveFinished(false);
+}
+
+void ULCOPhoneMenuWidget::HandleReportNodeConfirmed(FName DialogueID, FName NodeID)
+{
+	if (!bWaitingForReport || SaveSlotsWidget || DialogueID != FName(TEXT("WorkSenior"))
+		|| NodeID != FName(TEXT("REPORT_002")) || !Phone.IsValid()) return;
+	ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get();
+	APlayerController* PC = GetOwningPlayer();
+	if (!Dialogue || !PC) return;
+	SaveSlotsWidget = CreateWidget<ULCOSaveSlotsWidget>(PC, ULCOSaveSlotsWidget::StaticClass());
+	if (!SaveSlotsWidget || !Dialogue->WaitForExternalInput(this, DialogueID, NodeID))
+	{
+		SaveSlotsWidget = nullptr;
+		return;
+	}
+	SaveSlotsWidget->OnClosed.BindUObject(this, &ThisClass::CancelReportSaveSelection);
+	SaveSlotsWidget->OnSlotChosen.BindUObject(this, &ThisClass::SelectReportSaveSlot);
+	SaveSlotsWidget->CanWrite.BindWeakLambda(this, [this]() { return Phone.IsValid() && Phone->CanSave(); });
+	NotifyPromptVisibility(true);
+	SaveSlotsWidget->Open(true, 90);
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(SaveSlotsWidget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(InputMode);
+	PC->SetShowMouseCursor(true);
+}
+
+bool ULCOPhoneMenuWidget::SelectReportSaveSlot(int32 SlotIndex)
+{
+	if (!SaveSlotsWidget || !Phone.IsValid() || !Phone->CanSave()) return false;
+	ReportSaveSlot = SlotIndex;
+	SaveSlotsWidget->RemoveFromParent();
+	SaveSlotsWidget = nullptr;
+	NotifyPromptVisibility(false);
+	if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this);
+	return true;
+}
+
+void ULCOPhoneMenuWidget::CancelReportSaveSelection()
+{
+	ReportSaveSlot = INDEX_NONE;
+	SaveSlotsWidget = nullptr;
+	NotifyPromptVisibility(false);
+	if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this);
 }
 
 void ULCOPhoneMenuWidget::HandleExistingSaveFinished(bool bSuccess)

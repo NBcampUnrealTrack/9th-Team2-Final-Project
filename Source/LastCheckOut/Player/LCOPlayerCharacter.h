@@ -15,6 +15,9 @@ class ULCOPlayerInteractionComponent;
 class ULCOStaminaComponent;
 class USuspicionComponent;
 class ULCOQuickSlotComponent;
+class UEnhancedInputComponent;
+class UEnhancedInputLocalPlayerSubsystem;
+class UInputMappingContext;
 class ULCOCameraCaptureComponent;
 class ULCOCameraOcclusionComponent;
 class ULCOHidingComponent;
@@ -70,6 +73,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void UnPossessed() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
 	bool IsCameraEquipped() const { return bCameraEquipped; }
@@ -1087,6 +1092,23 @@ private:
 	ELCOViewMode ViewMode = ELCOViewMode::FirstPerson;
 
 	// Shift를 누르고 있는지
+	void SetupGamepadInput(UEnhancedInputComponent& Input);
+	void RemoveGamepadInput();
+	void RefreshGamepadBindings();
+	void MoveWithGamepad(const FInputActionValue& Value);
+	void StopGamepadMove();
+	void LookWithGamepad(const FInputActionValue& Value);
+	void ToggleGamepadSprint();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> GamepadMappingContext;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UInputAction>> GamepadButtonActions;
+
+	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> GamepadInputSubsystem;
+	bool bGamepadMoveActive = false;
+	bool bGamepadSprint = false;
 	bool bWantsToSprint = false;
 
 	// 실제로 달리는 중인지

@@ -20,6 +20,7 @@ class LASTCHECKOUT_API ALCOPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	void AddGamepadLookInput(float Yaw, float Pitch);
 	ALCOPlayerController();
 
 	// Independent of movement/look ignore counters. Each source owns only its restriction.

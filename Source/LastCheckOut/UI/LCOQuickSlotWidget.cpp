@@ -2,6 +2,7 @@
 
 #include "UI/LCOQuickSlotEntryWidget.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "Item/ItemData.h"
 #include "Inventory/InventoryComponent.h"
@@ -331,8 +332,18 @@ void ULCOQuickSlotWidget::UpdateCenterTexts()
 	{
 		// 아무것도 안 골랐으면 "마우스로 방향 선택", 손전등 칸 + UV 라이트 보유면 마우스 휠 안내, 아니면 "Q를 떼면 사용"
 		const bool bLightGuide = bHasBothLights && SelectedIndex == ULCOQuickSlotComponent::WheelFlashlightIndex;
-		const FName GuideKey = (SelectedIndex == INDEX_NONE) ? GuideSelectTextKey : (bLightGuide ? GuideUVTextKey : GuideReleaseTextKey);
-		Txt_Guide->SetText(GetUIText(GuideKey));
+		FName GuideKey = (SelectedIndex == INDEX_NONE) ? GuideSelectTextKey : (bLightGuide ? GuideUVTextKey : GuideReleaseTextKey);
+		if (const ULCOQuickSlotComponent* QuickSlot = CachedQuickSlot.Get(); QuickSlot && QuickSlot->IsUsingGamepadWheel())
+		{
+			GuideKey = (SelectedIndex == INDEX_NONE) ? TEXT("QUICKSLOT_PAD_SELECT") : TEXT("QUICKSLOT_PAD_RELEASE");
+		}
+		FText Guide = GetUIText(GuideKey);
+		if (GuideKey == TEXT("QUICKSLOT_PAD_RELEASE"))
+		{
+			const FKey WheelKey = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("QuickSlot"));
+			Guide = FText::Format(Guide, ULCOGameSettingsSubsystem::GetGamepadButtonLabel(WheelKey));
+		}
+		Txt_Guide->SetText(Guide);
 	}
 }
 

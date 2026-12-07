@@ -275,6 +275,10 @@ private:
 
 	void StopFastForward();
 	void TickFastForward(float DeltaSeconds);
+	bool CanFastForwardCurrentLine() const;
+	void RecordCurrentLineAsRead();
+	// Snapshot taken on node entry; finishing a new line cannot make that activation skippable.
+	bool bActiveLineWasRead = false;
 	bool bLeftControlHeld = false;
 	bool bRightControlHeld = false;
 	float FastForwardElapsed = 0.f;

@@ -1,5 +1,6 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Player/LCOPlayerController.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Player/LCOStaminaComponent.h"
 #include "Player/LCOCameraOcclusionComponent.h"
@@ -12,6 +13,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
 #include "Interaction/LCOHidingComponent.h"
 #include "InputActionValue.h"
 #include "Player/LCOSenseComponent.h"
@@ -306,6 +311,143 @@ void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		EIC->BindAction(SenseAction, ETriggerEvent::Completed, this, &ALCOPlayerCharacter::SenseReleased);
 		EIC->BindAction(SenseAction, ETriggerEvent::Canceled, this, &ALCOPlayerCharacter::SenseReleased);
 	}
+
+	SetupGamepadInput(*EIC);
+}
+
+void ALCOPlayerCharacter::SetupGamepadInput(UEnhancedInputComponent& Input)
+{
+	RemoveGamepadInput();
+	const APlayerController* PC = Cast<APlayerController>(Controller);
+	UEnhancedInputLocalPlayerSubsystem* Subsystem = PC
+		? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer())
+		: nullptr;
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	GamepadMappingContext = NewObject<UInputMappingContext>(this);
+	GamepadInputSubsystem = Subsystem;
+	const auto MapStick = [this](const FKey& Key)
+	{
+		UInputAction* Action = NewObject<UInputAction>(GamepadMappingContext);
+		Action->ValueType = EInputActionValueType::Axis2D;
+		UInputModifierDeadZone* DeadZone = NewObject<UInputModifierDeadZone>(GamepadMappingContext);
+		DeadZone->Type = EDeadZoneType::Radial;
+		DeadZone->LowerThreshold = 0.22f;
+		GamepadMappingContext->MapKey(Action, Key).Modifiers.Add(DeadZone);
+		return Action;
+	};
+
+	const UInputAction* GamepadMove = MapStick(EKeys::Gamepad_Left2D);
+	Input.BindAction(GamepadMove, ETriggerEvent::Triggered, this, &ThisClass::MoveWithGamepad);
+	Input.BindAction(GamepadMove, ETriggerEvent::Completed, this, &ThisClass::StopGamepadMove);
+	Input.BindAction(GamepadMove, ETriggerEvent::Canceled, this, &ThisClass::StopGamepadMove);
+
+	const UInputAction* GamepadLook = MapStick(EKeys::Gamepad_Right2D);
+	Input.BindAction(GamepadLook, ETriggerEvent::Triggered, this, &ThisClass::LookWithGamepad);
+
+	UInputAction* GamepadSprint = NewObject<UInputAction>(GamepadMappingContext);
+	GamepadButtonActions.Add(TEXT("Sprint"), GamepadSprint);
+	Input.BindAction(GamepadSprint, ETriggerEvent::Started, this, &ThisClass::ToggleGamepadSprint);
+
+	if (InteractAction)
+	{
+		GamepadButtonActions.Add(TEXT("Interact"), InteractAction);
+	}
+	if (CrouchAction)
+	{
+		GamepadButtonActions.Add(TEXT("Crouch"), CrouchAction);
+	}
+	if (SenseAction)
+	{
+		GamepadButtonActions.Add(TEXT("Sense"), SenseAction);
+	}
+
+	QuickSlotComponent->BindGamepadInput(Input, *GamepadMappingContext, GamepadButtonActions);
+	RefreshGamepadBindings();
+	Subsystem->AddMappingContext(GamepadMappingContext, 0);
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>())
+	{
+		Settings->OnGamepadBindingsChanged.AddUObject(this, &ThisClass::RefreshGamepadBindings);
+	}
+}
+
+void ALCOPlayerCharacter::RefreshGamepadBindings()
+{
+	QuickSlotComponent->CancelWheel();
+	for (const auto& Entry : GamepadButtonActions)
+	{
+		GamepadMappingContext->UnmapAllKeysFromAction(Entry.Value);
+		GamepadMappingContext->MapKey(Entry.Value, ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, Entry.Key));
+	}
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = GamepadInputSubsystem.Get())
+	{
+		Subsystem->RequestRebuildControlMappings();
+	}
+}
+
+void ALCOPlayerCharacter::RemoveGamepadInput()
+{
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (ULCOGameSettingsSubsystem* Settings = GI->GetSubsystem<ULCOGameSettingsSubsystem>())
+		{
+			Settings->OnGamepadBindingsChanged.RemoveAll(this);
+		}
+	}
+	GamepadButtonActions.Reset();
+	if (GamepadMappingContext && GamepadInputSubsystem.IsValid())
+	{
+		GamepadInputSubsystem->RemoveMappingContext(GamepadMappingContext);
+	}
+	GamepadInputSubsystem.Reset();
+	GamepadMappingContext = nullptr;
+	StopGamepadMove();
+}
+
+void ALCOPlayerCharacter::UnPossessed()
+{
+	QuickSlotComponent->CancelWheel();
+	RemoveGamepadInput();
+	Super::UnPossessed();
+}
+
+void ALCOPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	RemoveGamepadInput();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ALCOPlayerCharacter::MoveWithGamepad(const FInputActionValue& Value)
+{
+	bGamepadMoveActive = true;
+	Move(Value);
+}
+
+void ALCOPlayerCharacter::StopGamepadMove()
+{
+	bGamepadMoveActive = false;
+	bGamepadSprint = false;
+}
+
+void ALCOPlayerCharacter::LookWithGamepad(const FInputActionValue& Value)
+{
+	if (ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller))
+	{
+		constexpr float DegreesPerSecond = 150.f;
+		const FVector2D Delta = Value.Get<FVector2D>() * (DegreesPerSecond * GetWorld()->GetDeltaSeconds() * LookSensitivity);
+		PC->AddGamepadLookInput(Delta.X, Delta.Y * (bInvertLookY ? -1.f : 1.f));
+	}
+}
+
+void ALCOPlayerCharacter::ToggleGamepadSprint()
+{
+	if (bGamepadMoveActive && !IsMoveInputIgnored())
+	{
+		bGamepadSprint = !bGamepadSprint;
+	}
 }
 
 // ---------- 이동 / 시점 입력 ----------
@@ -553,7 +695,12 @@ void ALCOPlayerCharacter::UpdateSprint()
 	const bool bMoving = GetVelocity().SizeSquared2D() > FMath::Square(MinSprintVelocity);
 	const bool bOnGround = GetCharacterMovement()->IsMovingOnGround();
 
-	SetSprinting(bWantsToSprint && bMoving && bOnGround && !bIsCrouched && StaminaComponent->CanSprint());
+	const bool bCanSprint = !bIsCrouched && StaminaComponent->CanSprint();
+	if (!bCanSprint || IsMoveInputIgnored())
+	{
+		bGamepadSprint = false;
+	}
+	SetSprinting((bWantsToSprint || bGamepadSprint) && bMoving && bOnGround && bCanSprint);
 }
 
 void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
@@ -584,6 +731,11 @@ void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
 
 void ALCOPlayerCharacter::Interact()
 {
+	if (QuickSlotComponent->IsUsingGamepadWheel())
+	{
+		return;
+	}
+
 	// 메뉴(아이템, 수첩, 옵션)가 열려 있으면 상호작용 막기
 	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
 	if (PC && (PC->IsInUIMode() || PC->IsActionRestricted()))

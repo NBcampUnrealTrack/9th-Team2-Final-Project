@@ -1,4 +1,5 @@
 #include "LCOMainMenuWidget.h"
+#include "UI/LCOSaveSlotsWidget.h"
 #include "UI/LCOTeamIntroWidget.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
@@ -217,6 +218,8 @@ void ULCOMainMenuWidget::UnregisterTitleInput()
 
 void ULCOMainMenuWidget::NativeDestruct()
 {
+	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
+	SaveSlotsWidget = nullptr;
 	UnregisterTitleInput();
 	bTeamIntroActive = false;
 	bRestoreMenuInputAfterIntro = false;
@@ -622,6 +625,7 @@ bool ULCOMainMenuWidget::IsSettingsWidgetOpen() const
 
 void ULCOMainMenuWidget::HandleSettingsWidgetClosed()
 {
+	if (Btn_Continue) Btn_Continue->SetIsEnabled(CanContinue());
 	BP_OnSettingsClosed();
 
 	// 설정창을 닫으면 키보드 / 패드 포커스를 설정 버튼에 (BP_OnSettingsClosed에서 버튼을 다시 보이게 한 뒤)
@@ -734,11 +738,23 @@ void ULCOMainMenuWidget::HandleNewGameClicked()
 
 void ULCOMainMenuWidget::HandleContinueClicked()
 {
-	if (bIsTransitioning || !CanContinue())
+	if (bIsTransitioning || SaveSlotsWidget || !CanContinue() || !GetOwningPlayer()) return;
+	SaveSlotsWidget = CreateWidget<ULCOSaveSlotsWidget>(GetOwningPlayer(), ULCOSaveSlotsWidget::StaticClass());
+	if (!SaveSlotsWidget) return;
+	SaveSlotsWidget->OnSlotChosen.BindUObject(this, &ThisClass::ContinueFromSlot);
+	SaveSlotsWidget->OnClosed.BindWeakLambda(this, [this]()
 	{
-		return;
-	}
+		SaveSlotsWidget = nullptr;
+		SetIsEnabled(true);
+		if (Btn_Continue) Btn_Continue->SetKeyboardFocus();
+	});
+	SetIsEnabled(false);
+	SaveSlotsWidget->Open(false, 90);
+}
 
+bool ULCOMainMenuWidget::ContinueFromSlot(int32 SlotIndex)
+{
+	if (bIsTransitioning || !GetWorld()) return false;
 	UGameInstance* GameInstance = GetGameInstance();
 	ULCOSaveManager* SaveManager = GameInstance
 		? GameInstance->GetSubsystem<ULCOSaveManager>()
@@ -746,9 +762,12 @@ void ULCOMainMenuWidget::HandleContinueClicked()
 	if (!SaveManager)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] SaveManager not found"));
-		return;
+		return false;
 	}
-
+	if (SaveManager->IsSaving()) return false;
+	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
+	SaveSlotsWidget = nullptr;
+	SetIsEnabled(true);
 	bIsTransitioning = true;
 	FadeOutMenuBGM();
 	BP_OnStartTransition();
@@ -756,16 +775,18 @@ void ULCOMainMenuWidget::HandleContinueClicked()
 
 	// 저장된 맵 선택과 이어하기 모드 설정은 SaveManager에서 처리한다.
 	const TWeakObjectPtr<ULCOSaveManager> WeakSaveManager = SaveManager;
-	GetWorld()->GetTimerManager().SetTimer(StartGameTravelTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakSaveManager]()
+	GetWorld()->GetTimerManager().SetTimer(StartGameTravelTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakSaveManager, SlotIndex]()
 	{
 		ULCOSaveManager* DelayedSaveManager = WeakSaveManager.Get();
-		if (!DelayedSaveManager || !DelayedSaveManager->StartContinue())
+		if (!DelayedSaveManager || !DelayedSaveManager->StartContinueFromSlot(SlotIndex))
 		{
 			bIsTransitioning = false;
 			StartMenuBGM();
 			UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartContinue failed"));
+			HandleContinueClicked();
 		}
-	}), StartGameTravelDelay, false);
+	}), FMath::Max(0.01f, StartGameTravelDelay), false);
+	return true;
 }
 
 void ULCOMainMenuWidget::HandleSettingsClicked()

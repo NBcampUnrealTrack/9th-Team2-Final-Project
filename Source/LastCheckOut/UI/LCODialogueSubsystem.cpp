@@ -16,6 +16,7 @@
 #include "UI/LCONotebookUISubsystem.h"
 #include "UI/LCONotebookWidget.h"
 #include "Story/LCOStorySubsystem.h"
+#include "Save/LCOSaveManager.h"
 #include "Engine/GameInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -227,6 +228,34 @@ void ULCODialogueSubsystem::HandleDialogueClosed(ALCONPCBase* NPC, FName Dialogu
 bool ULCODialogueSubsystem::IsDialogueActive() const
 {
 	return DialogueWidget && DialogueWidget->IsDialogueActive();
+}
+
+bool ULCODialogueSubsystem::HasReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey) const
+{
+	if (DialogueID.IsNone() || NodeID.IsNone() || TextKey.IsNone()) return false;
+	const FString Line = DialogueID.ToString() / NodeID.ToString() / TextKey.ToString();
+	if (ReadDialogueLines.Contains(Line)) return true;
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const ULCOSaveManager* Saves = GameInstance ? GameInstance->GetSubsystem<ULCOSaveManager>() : nullptr;
+	return Saves && Saves->HasSavedDialogueLine(Line);
+}
+
+void ULCODialogueSubsystem::RecordReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey)
+{
+	if (!DialogueID.IsNone() && !NodeID.IsNone() && !TextKey.IsNone())
+	{
+		ReadDialogueLines.Add(DialogueID.ToString() / NodeID.ToString() / TextKey.ToString());
+	}
+}
+
+void ULCODialogueSubsystem::RestoreReadDialogueLines(const TArray<FString>& Lines)
+{
+	ReadDialogueLines.Empty();
+	for (const FString& Line : Lines)
+	{
+		if (!Line.IsEmpty()) ReadDialogueLines.Add(Line);
+	}
 }
 
 void ULCODialogueSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)

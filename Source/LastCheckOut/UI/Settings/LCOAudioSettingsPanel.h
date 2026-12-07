@@ -15,8 +15,10 @@ class LASTCHECKOUT_API ULCOAudioSettingsPanel : public ULCOSettingsPanelBase
 	GENERATED_BODY()
 
 protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event) override;
 	virtual void RefreshLocalizedTexts() override;
 
 	UPROPERTY(meta = (BindWidgetOptional))

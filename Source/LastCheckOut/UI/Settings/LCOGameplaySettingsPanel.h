@@ -7,6 +7,7 @@
 class UButton;
 class USlider;
 class UCheckBox;
+class ULCOSaveSlotsWidget;
 
 // 설정창 게임플레이 탭
 UCLASS()
@@ -15,8 +16,10 @@ class LASTCHECKOUT_API ULCOGameplaySettingsPanel : public ULCOSettingsPanelBase
 	GENERATED_BODY()
 
 protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event) override;
 	virtual void RefreshLocalizedTexts() override;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -68,5 +71,14 @@ private:
 	void InitializeControls();
 	void RefreshSensitivityValueText();
 
+	UFUNCTION()
+	void OpenSaveDeletion();
+	void CloseSaveDeletion();
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> DeleteSaveButton;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DeleteSaveText;
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOSaveSlotsWidget> SaveDeletionWidget;
 	bool bUpdatingControls = false;
 };

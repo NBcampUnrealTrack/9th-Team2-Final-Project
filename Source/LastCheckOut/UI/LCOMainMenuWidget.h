@@ -263,6 +263,9 @@ private:
 
 	UFUNCTION()
 	void HandleContinueClicked();
+	bool ContinueFromSlot(int32 SlotIndex);
+	UPROPERTY(Transient)
+	TObjectPtr<class ULCOSaveSlotsWidget> SaveSlotsWidget;
 
 	UFUNCTION()
 	void HandleSettingsClicked();

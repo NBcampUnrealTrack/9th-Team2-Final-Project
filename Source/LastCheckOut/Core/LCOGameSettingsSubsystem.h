@@ -51,6 +51,8 @@ struct FLCOKeyMappingInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "LCO|Settings|Key")
 	FKey DefaultKey;
+
+	bool bEditable = true;
 };
 
 // 그래픽 품질 프리셋 1단계 설정값 (DefaultGame.ini의 [/Script/LastCheckOut.LCOGameSettingsSubsystem] GraphicsPresets에서 조정)
@@ -345,6 +347,16 @@ public:
 	// 바꿀 수 있는 키 목록 (설정창 표시 순서)
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
 	TArray<FLCOKeyMappingInfo> GetKeyMappings() const;
+	TArray<FLCOKeyMappingInfo> GetGamepadMappings() const;
+	FName FindGamepadActionForKey(const FKey& Key) const;
+	FKey GetGamepadKey(FName Action) const;
+	static FKey GetGamepadKeyForWorld(const UObject* WorldContextObject, FName Action);
+	static FText GetGamepadButtonLabel(const FKey& Key);
+	static bool CanBindGamepadKey(const FKey& Key);
+	ELCOKeyRemapResult RemapGamepadKey(FName Action, const FKey& Key, bool bAllowSwap);
+	void ResetGamepadKeys();
+
+	FSimpleMulticastDelegate OnGamepadBindingsChanged;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
 	FKey GetBoundKey(FName MappingName, FKey Fallback) const;

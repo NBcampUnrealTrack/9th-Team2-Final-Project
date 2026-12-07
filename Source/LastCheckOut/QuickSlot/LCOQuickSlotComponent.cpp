@@ -14,6 +14,8 @@
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Components/SpotLightComponent.h"
@@ -589,8 +591,112 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 // Q 휠
 // ======================================================================
 
+void ULCOQuickSlotComponent::BindGamepadInput(UEnhancedInputComponent& Input, UInputMappingContext& Mapping,
+	TMap<FName, TObjectPtr<UInputAction>>& ButtonActions)
+{
+	UInputAction* Wheel = NewObject<UInputAction>(&Mapping);
+	ButtonActions.Add(TEXT("QuickSlot"), Wheel);
+	Input.BindAction(Wheel, ETriggerEvent::Started, this, &ThisClass::HandleGamepadWheelStarted);
+	Input.BindAction(Wheel, ETriggerEvent::Triggered, this, &ThisClass::HandleGamepadWheelTriggered);
+	Input.BindAction(Wheel, ETriggerEvent::Completed, this, &ThisClass::HandleGamepadWheelCompleted);
+	Input.BindAction(Wheel, ETriggerEvent::Canceled, this, &ThisClass::HandleGamepadWheelCanceled);
+
+	UInputAction* Capture = NewObject<UInputAction>(&Mapping);
+	ButtonActions.Add(TEXT("Capture"), Capture);
+	Input.BindAction(Capture, ETriggerEvent::Started, this, &ThisClass::HandleCapturePressed);
+
+	UInputAction* LightMode = NewObject<UInputAction>(&Mapping);
+	ButtonActions.Add(TEXT("PadLight"), LightMode);
+	Input.BindAction(LightMode, ETriggerEvent::Started, this, &ThisClass::HandleGamepadLightMode);
+}
+
+void ULCOQuickSlotComponent::HandleGamepadWheelStarted()
+{
+	const APlayerController* PC = CachedPC.Get();
+	if (bWheelOpen || !PC)
+	{
+		return;
+	}
+	const FVector2D Stick(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX), PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY));
+	bGamepadStickArmed = Stick.SizeSquared() < FMath::Square(0.45);
+	OpenWheel(true);
+}
+
+void ULCOQuickSlotComponent::HandleGamepadWheelTriggered()
+{
+	if (!IsUsingGamepadWheel())
+	{
+		return;
+	}
+	const APlayerController* PC = CachedPC.Get();
+	if (!PC || IsQuickSlotInputBlocked())
+	{
+		CancelWheel();
+		return;
+	}
+
+	const FVector2D Stick(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX), PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY));
+	const double StrengthSquared = Stick.SizeSquared();
+	if (StrengthSquared < FMath::Square(0.30))
+	{
+		bGamepadStickArmed = true;
+	}
+	if (bGamepadStickArmed && StrengthSquared >= FMath::Square(0.45))
+	{
+		const int32 Index = GetWheelEntryForDirection(Stick);
+		if (IsWheelEntryAvailable(Index))
+		{
+			UpdateWheelSelection(Index);
+		}
+	}
+}
+
+void ULCOQuickSlotComponent::HandleGamepadWheelCompleted()
+{
+	HandleGamepadWheelTriggered();
+	if (IsUsingGamepadWheel())
+	{
+		CloseWheel(true);
+	}
+}
+
+void ULCOQuickSlotComponent::HandleGamepadWheelCanceled()
+{
+	if (IsUsingGamepadWheel())
+	{
+		CancelWheel();
+	}
+}
+
+void ULCOQuickSlotComponent::HandleGamepadLightMode()
+{
+	if (!IsUsingGamepadWheel())
+	{
+		HandleLightModeInput();
+	}
+}
+
+bool ULCOQuickSlotComponent::IsWheelEntryAvailable(int32 WheelIndex) const
+{
+	if (WheelIndex == WheelBareHandIndex)
+	{
+		return true;
+	}
+	if (WheelIndex == WheelCameraIndex)
+	{
+		const UInventoryComponent* Inventory = GetInventory();
+		return Inventory && Inventory->HasItem(CameraItemID);
+	}
+	if (WheelIndex == WheelFlashlightIndex)
+	{
+		return HasFlashlight() || HasUVLight();
+	}
+	return GetSlotItemCount(WheelToSlotIndex(WheelIndex)) > 0;
+}
+
 void ULCOQuickSlotComponent::HandleWheelStarted()
 {
+	if (IsUsingGamepadWheel()) return;
 	if (IsQuickSlotInputBlocked()) return;
 	if (bSuppressWheelUntilRelease)
 	{
@@ -609,6 +715,7 @@ void ULCOQuickSlotComponent::HandleWheelStarted()
 
 void ULCOQuickSlotComponent::HandleWheelTriggered()
 {
+	if (IsUsingGamepadWheel()) return;
 	if (IsQuickSlotInputBlocked())
 	{
 		// A camera-held Q press stays suppressed until its release, including when UI interrupts it.
@@ -633,31 +740,28 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 		WheelCursor = WheelCursor.GetSafeNormal() * WheelCursorMaxRadius;
 	}
 
+	UpdateWheelSelection(WheelCursor.Size() >= SelectDeadZone ? GetWheelEntryForDirection(WheelCursor) : INDEX_NONE);
+}
+
+int32 ULCOQuickSlotComponent::GetWheelEntryForDirection(const FVector2D& Direction) const
+{
+	const double AngleDeg = FMath::RadiansToDegrees(FMath::Atan2(Direction.X, Direction.Y));
 	int32 NewIndex = INDEX_NONE;
-
-	if (WheelCursor.Size() >= SelectDeadZone)
+	double BestDifference = TNumericLimits<double>::Max();
+	for (int32 Index = 0; Index < NumWheelEntries; ++Index)
 	{
-		// 마우스 Y는 위쪽이 +. 위쪽 = 0도, 시계 방향으로 증가
-		float AngleDeg = FMath::RadiansToDegrees(FMath::Atan2(WheelCursor.X, WheelCursor.Y));
-		if (AngleDeg < 0.f)
+		const double Difference = FMath::Abs(FMath::FindDeltaAngleDegrees(AngleDeg, static_cast<double>(GetWheelEntryAngle(Index))));
+		if (Difference < BestDifference)
 		{
-			AngleDeg += 360.f;
-		}
-
-		// 가장 가까운 칸 (칸 중심 각도 기준)
-		float BestDifference = TNumericLimits<float>::Max();
-		for (int32 i = 0; i < NumWheelEntries; ++i)
-		{
-			float Difference = FMath::Abs(AngleDeg - GetWheelEntryAngle(i));
-			Difference = FMath::Min(Difference, 360.f - Difference);
-			if (Difference < BestDifference)
-			{
-				BestDifference = Difference;
-				NewIndex = i;
-			}
+			BestDifference = Difference;
+			NewIndex = Index;
 		}
 	}
+	return NewIndex;
+}
 
+void ULCOQuickSlotComponent::UpdateWheelSelection(int32 NewIndex)
+{
 	if (NewIndex != SelectedWheelIndex)
 	{
 		SelectedWheelIndex = NewIndex;
@@ -676,6 +780,11 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 
 void ULCOQuickSlotComponent::HandleWheelCompleted()
 {
+	if (IsUsingGamepadWheel())
+	{
+		bSuppressWheelUntilRelease = false;
+		return;
+	}
 	if (IsQuickSlotInputBlocked())
 	{
 		bSuppressWheelUntilRelease = false;
@@ -693,6 +802,11 @@ void ULCOQuickSlotComponent::HandleWheelCompleted()
 
 void ULCOQuickSlotComponent::HandleWheelCanceled()
 {
+	if (IsUsingGamepadWheel())
+	{
+		bSuppressWheelUntilRelease = false;
+		return;
+	}
 	if (bSuppressWheelUntilRelease)
 	{
 		bSuppressWheelUntilRelease = false;
@@ -702,7 +816,7 @@ void ULCOQuickSlotComponent::HandleWheelCanceled()
 	CloseWheel(false);
 }
 
-void ULCOQuickSlotComponent::OpenWheel()
+void ULCOQuickSlotComponent::OpenWheel(bool bFromGamepad)
 {
 	if (IsQuickSlotInputBlocked()) return;
 	APlayerController* PC = CachedPC.Get();
@@ -711,6 +825,7 @@ void ULCOQuickSlotComponent::OpenWheel()
 		return;
 	}
 
+	bGamepadWheel = bFromGamepad;
 	bWheelOpen = true;
 	bLightModeChangedInWheel = false;
 	WheelCursor = FVector2D::ZeroVector;
@@ -742,6 +857,8 @@ void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 		return;
 	}
 
+	const bool bWasGamepadWheel = bGamepadWheel;
+	bGamepadWheel = false;
 	bWheelOpen = false;
 
 	if (APlayerController* PC = CachedPC.Get())
@@ -767,6 +884,14 @@ void ULCOQuickSlotComponent::CloseWheel(bool bUseSelected)
 
 	if (IndexToUse != INDEX_NONE)
 	{
+		if (bWasGamepadWheel && bCameraEquipped)
+		{
+			if (IndexToUse == WheelCameraIndex)
+			{
+				return;
+			}
+			SetCameraEquipped(false);
+		}
 		if (UseWheelEntry(IndexToUse))
 		{
 			PlayUISound(WheelConfirmSound);

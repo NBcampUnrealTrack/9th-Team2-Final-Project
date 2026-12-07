@@ -14,7 +14,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSaveFinished, bool, bSuccess);
 // - 저장: SaveGame() → 스토리 / 수첩 / 플레이어 상태를 LCOSaveGame에 채운 뒤 비동기 저장
 // - 이어하기: StartContinue() → 파일 읽기 → 저장한 맵으로 이동
 //            → 새 맵의 LCOGameMode가 ApplyLoadedData() 호출 → 각 시스템에 적용
-// - 슬롯은 1개 (LCO_Save)
+// 수동 슬롯 7개와 슬롯 8 자동 저장. 기존 LCO_Save_0은 수동 슬롯 1로 읽는다.
 UCLASS()
 class LASTCHECKOUT_API ULCOSaveManager : public UGameInstanceSubsystem
 {
@@ -29,6 +29,15 @@ public:
 	// 세이브 파일이 있는지 (메인 메뉴 이어하기 버튼 활성화용)
 	UFUNCTION(BlueprintPure, Category = "LCO|Save")
 	bool HasSaveFile() const;
+	static constexpr int32 ManualSlotCount = 7;
+	static constexpr int32 AutoSlot = ManualSlotCount;
+	bool GetSlotSummary(int32 Slot, FName& Chapter, FDateTime& SavedTime) const;
+	bool SlotExists(int32 Slot) const;
+	bool DeleteSaveSlot(int32 Slot);
+	bool SaveGameToSlot(int32 Slot);
+	void RequestDeductionAutosave();
+	bool HasSavedDialogueLine(const FString& Line) const;
+	bool StartContinueFromSlot(int32 Slot);
 
 	// 저장 진행 중인지
 	UFUNCTION(BlueprintPure, Category = "LCO|Save")
@@ -36,7 +45,7 @@ public:
 
 	// ---------- 저장 ----------
 
-	// 현재 진행 상태를 모아 비동기 저장. 이미 저장 중이면 무시하고 false
+	// 레거시 수동 저장. 첫 빈 슬롯에 저장하며 기존 기록을 덮어쓰지 않는다.
 	UFUNCTION(BlueprintCallable, Category = "LCO|Save")
 	bool SaveGame();
 
@@ -78,15 +87,28 @@ private:
 	// AsyncSaveGameToSlot 완료 시 호출
 	void HandleAsyncSaveFinished(const FString& SlotName, const int32 UserIndex, bool bSuccess);
 
-	// 세이브 슬롯 이름 / 유저 인덱스 (슬롯 1개)
-	static const FString SaveSlotName;
+	static FString GetSlotName(int32 Slot);
+	static FString GetReadableSlotName(int32 Slot);
+	const TSet<FString>& GetSavedDialogueLines() const;
+	bool WriteSlot(int32 Slot);
+	mutable TOptional<TSet<FString>> SavedDialogueLines;
+	TArray<FString> PendingSavedDialogueLines;
+	TWeakObjectPtr<UWorld> DeductionAutosaveWorld;
+	ULCOSaveGame* ReadSlot(int32 Slot) const;
+	int32 FindLatestSlot() const;
+	bool LoadSlot(int32 Slot);
+	void ReleaseUnusedPhotoSnapshot(const FString& Snapshot) const;
+	FString LoadedSlotName;
+	FString PendingPhotoSnapshot;
+	FString PreviousPhotoSnapshot;
 	static constexpr int32 SaveUserIndex = 0;
 
 	// 현재 세이브 형식 버전. 저장 항목을 추가 / 변경하면 1 올리고 UpgradeSaveData에 보정 추가
 	// 1: 첫 버전
 	// 2: 플레이어 위치 / 방향 저장 (이어하기 시 저장한 자리에서 시작)
 	// 3: ItemID별 일시 버프 목록, 목표 줄기별 현재 키 / 추적 선택
-	static constexpr int32 CurrentSaveVersion = 3;
+	// 4: independent photo snapshot per save. Older saves still use their original slot folder.
+	static constexpr int32 CurrentSaveVersion = 4;
 
 	// 예전 버전 세이브의 빠진 값 보정 (불러온 직후 호출)
 	void UpgradeSaveData(ULCOSaveGame* SaveData) const;

@@ -35,7 +35,6 @@ namespace
 {
 	// 맵 이동 URL 옵션 (TravelToLevel에서 붙이고, 도착한 맵에서 읽음)
 	const TCHAR* const EntryOption = TEXT("Entry");
-	const TCHAR* const AutoSaveOption = TEXT("AutoSave");
 
 	// 도착 태그가 없을 때 찾는 PlayerStart 태그
 	const FName DefaultPlayerStartTag(TEXT("Start"));
@@ -231,7 +230,7 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartNewGameProgress: Notebook / Photo / Carry / WorldState / Puzzle / Story / Dialogue / Guide / TimeOfDay reset"));
 }
 
-void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStartTag, bool bAutoSaveOnArrival)
+void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStartTag, bool /*bAutoSaveOnArrival*/)
 {
 	if (Level.IsNull())
 	{
@@ -256,14 +255,8 @@ void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStart
 	{
 		Options = FString::Printf(TEXT("%s=%s"), EntryOption, *PlayerStartTag.ToString());
 	}
-	if (bAutoSaveOnArrival)
-	{
-		Options += Options.IsEmpty() ? FString(AutoSaveOption) : FString::Printf(TEXT("?%s"), AutoSaveOption);
-	}
-
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] TravelToLevel: %s (Entry = %s, AutoSave = %s)"),
-		*Level.ToString(), *PlayerStartTag.ToString(), bAutoSaveOnArrival ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] TravelToLevel: %s (Entry = %s)"),
+		*Level.ToString(), *PlayerStartTag.ToString());
 	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(Level, Options);
 }
 
@@ -295,9 +288,6 @@ void ALCOGameMode::HandleMatchHasStarted()
 
 	// 이 맵 도착으로 시간대 갱신 → 조명 적용 (아래 자동 저장에 갱신된 시간대가 들어가도록 먼저 처리)
 	RefreshTimeOfDay();
-
-	// 챕터 전환 등으로 AutoSave 옵션이 붙어 왔으면, 모든 복원이 끝난 지금 저장
-	TryAutoSaveOnArrival();
 }
 
 bool ALCOGameMode::CapturePlayerCarryData(FLCOPlayerCarryData& OutData) const
@@ -604,7 +594,7 @@ void ALCOGameMode::StartChapterTransition(FName NewChapterID)
 		return;
 	}
 
-	// 시간대 먼저 진행. 맵 이동 전에 바꿔야 도착 자동 저장에 같이 저장됨
+	// 맵 이동 전에 다음 챕터의 시간대를 적용한다.
 	AdvanceTimeOfDay(GetTimeOfDayForChapter(NewChapterID));
 
 	const FLCOChapterStartInfo* StartInfo = ChapterStartInfos.Find(NewChapterID);
@@ -613,17 +603,12 @@ void ALCOGameMode::StartChapterTransition(FName NewChapterID)
 		// Log Test
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] StartChapterTransition: %s -> Travel to %s (Tag = %s)"),
 			*NewChapterID.ToString(), *StartInfo->Level.ToString(), *StartInfo->PlayerStartTag.ToString());
-		TravelToLevel(StartInfo->Level, StartInfo->PlayerStartTag, true);
+		TravelToLevel(StartInfo->Level, StartInfo->PlayerStartTag);
 		return;
 	}
 
-	// 시작 맵 미설정: 이동 없이 그 자리에서 자동 저장
-	UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameMode] StartChapterTransition: %s start level not set (ChapterStartInfos) -> AutoSave here"),
+	UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameMode] StartChapterTransition: %s start level not set (ChapterStartInfos)"),
 		*NewChapterID.ToString());
-	if (ULCOSaveManager* SaveManager = GetGameInstance()->GetSubsystem<ULCOSaveManager>())
-	{
-		SaveManager->SaveGame();
-	}
 }
 
 void ALCOGameMode::ReachEnding(FName EndingID)
@@ -800,21 +785,6 @@ void ALCOGameMode::ReturnToMainMenu()
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] ReturnToMainMenu: Open %s"), *MainMenuLevel.ToString());
 
 	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(MainMenuLevel, FString());
-}
-
-void ALCOGameMode::TryAutoSaveOnArrival()
-{
-	if (!UGameplayStatics::HasOption(OptionsString, AutoSaveOption))
-	{
-		return;
-	}
-
-	if (ULCOSaveManager* SaveManager = GetGameInstance()->GetSubsystem<ULCOSaveManager>())
-	{
-		// Log Test
-		UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] AutoSave on arrival"));
-		SaveManager->SaveGame();
-	}
 }
 
 void ALCOGameMode::RefreshTimeOfDay()

@@ -83,7 +83,8 @@ public:
 	// ---------- 세이브 연동 ----------
 
 	// 저장 성공 시: 슬롯 폴더를 비우고 _Session의 사진을 복사
-	void CommitSessionToSlot(const FString& SlotName);
+	bool CommitSessionToSlot(const FString& SlotName);
+	void RemoveSlotPhotos(const FString& SlotName);
 
 	// 불러오기 시: 메모리 / _Session을 비우고 슬롯 폴더 사진을 _Session으로 복사한 뒤, EntryIDs에 해당하는 사진만 로드
 	void RestoreFromSlot(const FString& SlotName, const TArray<FName>& EntryIDs);

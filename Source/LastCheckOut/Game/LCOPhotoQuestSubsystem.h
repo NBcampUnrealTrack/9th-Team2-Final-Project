@@ -69,6 +69,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
 	bool IsQuestSpot(FName SpotID) const;
 
+	// Commission photos remain in the notebook but are not deduction evidence.
+	bool IsCommissionPhoto(FName EntryID) const;
+
 	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
 	bool IsSpotCaptured(FName SpotID) const;
 

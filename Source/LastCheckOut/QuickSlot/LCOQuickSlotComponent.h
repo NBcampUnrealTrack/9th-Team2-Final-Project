@@ -87,6 +87,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool IsWheelOpen() const { return bWheelOpen; }
+	bool IsUsingGamepadWheel() const { return bWheelOpen && bGamepadWheel; }
+
+	void BindGamepadInput(class UEnhancedInputComponent& Input, class UInputMappingContext& Mapping,
+		TMap<FName, TObjectPtr<UInputAction>>& ButtonActions);
 
 	// 휠을 취소로 닫음 (선택 실행 없음, 시점 고정·슬로우 해제). 일시정지 메뉴를 열 때 사용
 	void CancelWheel();
@@ -368,7 +372,15 @@ private:
 	void HandleWheelCompleted();
 	void HandleWheelCanceled();
 
-	void OpenWheel();
+	void HandleGamepadWheelStarted();
+	void HandleGamepadWheelTriggered();
+	void HandleGamepadWheelCompleted();
+	void HandleGamepadWheelCanceled();
+	void HandleGamepadLightMode();
+	bool IsWheelEntryAvailable(int32 WheelIndex) const;
+	int32 GetWheelEntryForDirection(const FVector2D& Direction) const;
+	void UpdateWheelSelection(int32 NewIndex);
+	void OpenWheel(bool bFromGamepad = false);
 	void CloseWheel(bool bUseSelected);
 
 	void PlayUISound(USoundBase* Sound) const;
@@ -389,6 +401,8 @@ private:
 	TWeakObjectPtr<APlayerController> CachedPC;
 
 	bool bWheelOpen = false;
+	bool bGamepadWheel = false;
+	bool bGamepadStickArmed = false;
 	bool bSuppressWheelUntilRelease = false;
 	bool bUVLightOn = false;
 	bool bUVModeSelected = false;

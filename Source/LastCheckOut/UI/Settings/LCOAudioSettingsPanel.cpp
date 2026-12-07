@@ -4,14 +4,46 @@
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
+#include "Layout/WidgetPath.h"
 #include "UI/LCOAudioSettingsSubsystem.h"
+
+TSharedRef<SWidget> ULCOAudioSettingsPanel::RebuildWidget()
+{
+	ResolveAudioSliders();
+
+	// Slate consumes left/right navigation on a focused slider when no capture is required.
+	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get(), VoiceVolumeSlider.Get() })
+	{
+		if (!Slider) continue;
+		Slider->IsFocusable = true;
+		Slider->RequiresControllerLock = false;
+		Slider->SetStepSize(0.05f);
+	}
+	return Super::RebuildWidget();
+}
 
 void ULCOAudioSettingsPanel::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	ResolveAudioSliders();
 	InitializeAudioSliders();
+
+	UWidget* Previous = nullptr;
+	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get(), VoiceVolumeSlider.Get() })
+	{
+		if (!Slider) continue;
+		if (Previous)
+		{
+			Previous->SetNavigationRuleExplicit(EUINavigation::Down, Slider);
+			Slider->SetNavigationRuleExplicit(EUINavigation::Up, Previous);
+		}
+		Previous = Slider;
+	}
+	if (Previous && ResetAudioButton)
+	{
+		Previous->SetNavigationRuleExplicit(EUINavigation::Down, ResetAudioButton);
+		ResetAudioButton->SetNavigationRuleExplicit(EUINavigation::Up, Previous);
+	}
 	BindAudioSliders();
 	RefreshLocalizedTexts();
 }
@@ -22,6 +54,21 @@ void ULCOAudioSettingsPanel::NativeDestruct()
 	UnbindAudioSliders();
 
 	Super::NativeDestruct();
+}
+
+void ULCOAudioSettingsPanel::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event)
+{
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, Event);
+	if (!bAudioSettingsDirty) return;
+	for (const USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get(), VoiceVolumeSlider.Get() })
+	{
+		const TSharedPtr<SWidget> Cached = Slider ? Slider->GetCachedWidget() : nullptr;
+		if (Cached && PreviousFocusPath.ContainsWidget(Cached.Get()) && !NewWidgetPath.ContainsWidget(Cached.Get()))
+		{
+			SaveAudioSettings();
+			break;
+		}
+	}
 }
 
 void ULCOAudioSettingsPanel::RefreshLocalizedTexts()

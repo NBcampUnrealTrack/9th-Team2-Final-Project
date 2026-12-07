@@ -2842,7 +2842,16 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 	{
 		for (const ELCONotebookCategory Category : DeductionCandidateCategories)
 		{
-			const TArray<FLCONotebookEntry> Entries = Notebook->GetEntriesByCategory(Category);
+			TArray<FLCONotebookEntry> Entries = Notebook->GetEntriesByCategory(Category);
+			// The hidden wall number (6974) is a door code, not deduction evidence.
+			Entries.RemoveAll([](const FLCONotebookEntry& Entry) { return Entry.EntryID == FName(TEXT("E18")); });
+			if (const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
+			{
+				Entries.RemoveAll([PhotoQuest](const FLCONotebookEntry& Entry)
+				{
+					return PhotoQuest->IsCommissionPhoto(Entry.EntryID);
+				});
+			}
 			if (Entries.Num() == 0)
 			{
 				continue;

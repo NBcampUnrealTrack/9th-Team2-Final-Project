@@ -275,6 +275,13 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 			{
 				HintString += TEXT(" ") + ContinueHintArrow;
 			}
+			if (CanFastForwardCurrentLine())
+			{
+				if (const ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+				{
+					HintString += TEXT("   [Ctrl] ") + Localization->GetUIText(TEXT("DIALOGUE_HINT_SKIP_READ")).ToString();
+				}
+			}
 			Text_ContinueHint->SetText(FText::FromString(HintString));
 		}
 	}
@@ -347,12 +354,9 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		StopFastForward();
 		return FReply::Handled();
 	}
-#if !UE_BUILD_SHIPPING
 	if (IsInViewport() && IsDialogueActive() && (InputKey == EKeys::LeftControl || InputKey == EKeys::RightControl))
 	{
-		const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
-		if (IsPhoneProgressBlocked() || !Node || Node->RowType != RowTypeLine
-			|| (bPhoneReport && ActiveNodeID == FName(TEXT("REPORT_004"))))
+		if (!CanFastForwardCurrentLine())
 		{
 			StopFastForward();
 		}
@@ -364,7 +368,6 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		}
 		return FReply::Handled();
 	}
-#endif
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey())) bPhoneFDown = true;
 	if (IsPhoneProgressBlocked())
 	{
@@ -427,7 +430,8 @@ void ULCODialogueWidget::HandlePhoneNodeEntered(FName DialogueID, FName NodeID)
 {
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(NodeID);
 	if ((Node && Node->RowType == RowTypeChoice)
-		|| (DialogueID == WorkSeniorDialogueID && NodeID == FName(TEXT("REPORT_004")))) StopFastForward();
+		|| (DialogueID == WorkSeniorDialogueID && (NodeID == FName(TEXT("REPORT_002"))
+			|| NodeID == FName(TEXT("REPORT_004"))))) StopFastForward();
 	if (DialogueID != WorkSeniorDialogueID || NodeID != FName(TEXT("REPORT_001"))) return;
 	StopFastForward();
 	bPhoneReport = true;
@@ -484,7 +488,6 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 
 FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-#if !UE_BUILD_SHIPPING
 	if (InKeyEvent.GetKey() == EKeys::LeftControl || InKeyEvent.GetKey() == EKeys::RightControl)
 	{
 		if (InKeyEvent.GetKey() == EKeys::LeftControl) bLeftControlHeld = false;
@@ -492,7 +495,6 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 		if (!bLeftControlHeld && !bRightControlHeld) StopFastForward();
 		return FReply::Handled();
 	}
-#endif
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		bPhoneFDown = false;
@@ -530,15 +532,11 @@ void ULCODialogueWidget::StopFastForward()
 
 void ULCODialogueWidget::TickFastForward(float DeltaSeconds)
 {
-#if !UE_BUILD_SHIPPING
 	if (!bLeftControlHeld && !bRightControlHeld) return;
 	APlayerController* PC = GetOwningPlayer();
-	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
 	if (!IsInViewport() || !IsDialogueActive() || !PC
 		|| (!HasUserFocus(PC) && !HasUserFocusedDescendants(PC))
-		|| UGameplayStatics::IsGamePaused(this) || IsPhoneProgressBlocked()
-		|| !Node || Node->RowType != RowTypeLine
-		|| (bPhoneReport && ActiveNodeID == FName(TEXT("REPORT_004"))))
+		|| UGameplayStatics::IsGamePaused(this) || !CanFastForwardCurrentLine())
 	{
 		StopFastForward();
 		return;
@@ -549,7 +547,25 @@ void ULCODialogueWidget::TickFastForward(float DeltaSeconds)
 	FastForwardElapsed = 0.f;
 	ClearAutoAdvanceTimer();
 	AdvanceDialogue(); // Completes typing first, then advances on the next interval.
-#endif
+}
+
+bool ULCODialogueWidget::CanFastForwardCurrentLine() const
+{
+	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
+	return bActiveLineWasRead && Node && Node->RowType == RowTypeLine
+		&& !bWaitingForExternalInput && !IsPhoneProgressBlocked()
+		&& !(bPhoneReport && ActiveNodeID == FName(TEXT("REPORT_004")));
+}
+
+void ULCODialogueWidget::RecordCurrentLineAsRead()
+{
+	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (Dialogue && Node && Node->RowType == RowTypeLine && !bIsTypewriting)
+	{
+		Dialogue->RecordReadDialogueLine(ActiveDialogueID, ActiveNodeID, Node->TextKey);
+	}
 }
 
 void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -1327,6 +1343,12 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 	if (TryStartNoQuestionsDialogue(*Node)) return;
 
 	ActiveNodeID = NodeID;
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	bActiveLineWasRead = Node->RowType == RowTypeLine && Dialogue
+		&& Dialogue->HasReadDialogueLine(ActiveDialogueID, NodeID, Node->TextKey);
+	bContinueHintShown = false;
+	if (!CanFastForwardCurrentLine()) StopFastForward();
 	SetChoicesVisible(false);
 	VisibleChoiceTargets.Empty();
 	bActiveNodeConfirmed = false;
@@ -1623,6 +1645,7 @@ void ULCODialogueWidget::AdvanceDialogue(bool bPlayerConfirmed)
 	}
 
 	const FName NextNodeID = Node->bEndConversation ? NAME_None : ResolveLineNextNodeID(*Node);
+	RecordCurrentLineAsRead();
 	if (Node->bEndConversation || IsEndNode(NextNodeID))
 	{
 		if (bPlayerConfirmed && !ConfirmActiveNode()) return;
@@ -1885,6 +1908,7 @@ void ULCODialogueWidget::HandleTypewriterCompleted()
 	const FLCODialogueNode* NextNode = ActiveFlow.Nodes.Find(NextNodeID);
 	if (NextNode && NextNode->RowType == RowTypeChoice)
 	{
+		RecordCurrentLineAsRead();
 		StartNode(NextNodeID);
 	}
 }

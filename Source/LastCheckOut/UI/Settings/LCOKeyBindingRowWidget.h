@@ -16,7 +16,8 @@ class LASTCHECKOUT_API ULCOKeyBindingRowWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void SetKeyBinding(FName InMappingName, const FText& InDisplayName, const FKey& InKey, const FText& KeySelectionText);
+	void SetKeyBinding(FName InMappingName, const FText& InDisplayName, const FKey& InKey, const FText& KeySelectionText, bool bGamepad, bool bEditable);
+	void FocusKeySelector();
 
 	FName GetMappingName() const { return MappingName; }
 	

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "InputCoreTypes.h"
 #include "LCOGameSettingsSaveGame.generated.h"
 
 // 게임 설정 저장 파일 (슬롯 LCO_Settings) → LCOGameSettingsSubsystem 담당
@@ -41,4 +42,7 @@ public:
 	// 그래픽 품질 프리셋 0 슈퍼 최저 ~ 5 최고 (-1 = 아직 저장 안 됨)
 	UPROPERTY()
 	int32 GraphicsPreset = -1;
+
+	UPROPERTY()
+	TMap<FName, FKey> GamepadBindings;
 };

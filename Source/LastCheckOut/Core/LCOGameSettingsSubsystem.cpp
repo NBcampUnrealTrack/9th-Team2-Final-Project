@@ -1335,6 +1335,181 @@ bool ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(const UObject* WorldCon
 	return Key != EKeys::LeftMouseButton && IsConfirmKeyForWorld(WorldContextObject, Key);
 }
 
+namespace
+{
+	const TArray<TPair<FName, FKey>>& GetGamepadDefaults()
+	{
+		static const TArray<TPair<FName, FKey>> Defaults = {
+			{ TEXT("Move"), EKeys::Gamepad_Left2D },
+			{ TEXT("PadLook"), EKeys::Gamepad_Right2D },
+			{ TEXT("Sprint"), EKeys::Gamepad_LeftThumbstick },
+			{ TEXT("Crouch"), EKeys::Gamepad_RightThumbstick },
+			{ TEXT("Interact"), EKeys::Gamepad_FaceButton_Bottom },
+			{ TEXT("Sense"), EKeys::Gamepad_RightShoulder },
+			{ TEXT("Capture"), EKeys::Gamepad_RightTrigger },
+			{ TEXT("Inventory"), EKeys::Gamepad_FaceButton_Top },
+			{ TEXT("Notebook"), EKeys::Gamepad_Special_Left },
+			{ TEXT("QuickSlot"), EKeys::Gamepad_LeftShoulder },
+			{ TEXT("PadLight"), EKeys::Gamepad_DPad_Right },
+			{ TEXT("PadPause"), EKeys::Gamepad_Special_Right },
+			{ TEXT("PadConfirm"), EKeys::Gamepad_FaceButton_Bottom },
+			{ TEXT("PadBack"), EKeys::Gamepad_FaceButton_Right },
+		};
+		return Defaults;
+	}
+
+	bool IsEditablePadAction(FName Action)
+	{
+		return Action != TEXT("Move") && Action != TEXT("PadLook") && Action != TEXT("PadConfirm") && Action != TEXT("PadBack");
+	}
+}
+
+FKey ULCOGameSettingsSubsystem::GetGamepadKey(FName Action) const
+{
+	if (Settings && IsEditablePadAction(Action))
+	{
+		if (const FKey* SavedKey = Settings->GamepadBindings.Find(Action); SavedKey && CanBindGamepadKey(*SavedKey))
+		{
+			return *SavedKey;
+		}
+	}
+	return GetGamepadKeyForWorld(nullptr, Action);
+}
+
+FKey ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(const UObject* WorldContextObject, FName Action)
+{
+	if (WorldContextObject)
+	{
+		if (const UGameInstance* GI = UGameplayStatics::GetGameInstance(WorldContextObject))
+		{
+			if (const ULCOGameSettingsSubsystem* GameSettings = GI->GetSubsystem<ULCOGameSettingsSubsystem>())
+			{
+				return GameSettings->GetGamepadKey(Action);
+			}
+		}
+	}
+	for (const auto& Default : GetGamepadDefaults())
+	{
+		if (Default.Key == Action)
+		{
+			return Default.Value;
+		}
+	}
+	return FKey();
+}
+
+FText ULCOGameSettingsSubsystem::GetGamepadButtonLabel(const FKey& Key)
+{
+	if (Key == EKeys::Gamepad_FaceButton_Bottom) return FText::FromString(TEXT("A / ×"));
+	if (Key == EKeys::Gamepad_FaceButton_Right) return FText::FromString(TEXT("B / ○"));
+	if (Key == EKeys::Gamepad_FaceButton_Left) return FText::FromString(TEXT("X / □"));
+	if (Key == EKeys::Gamepad_FaceButton_Top) return FText::FromString(TEXT("Y / △"));
+	if (Key == EKeys::Gamepad_LeftShoulder) return FText::FromString(TEXT("LB / L1"));
+	if (Key == EKeys::Gamepad_RightShoulder) return FText::FromString(TEXT("RB / R1"));
+	if (Key == EKeys::Gamepad_LeftTrigger) return FText::FromString(TEXT("LT / L2"));
+	if (Key == EKeys::Gamepad_RightTrigger) return FText::FromString(TEXT("RT / R2"));
+	if (Key == EKeys::Gamepad_LeftThumbstick) return FText::FromString(TEXT("L3"));
+	if (Key == EKeys::Gamepad_RightThumbstick) return FText::FromString(TEXT("R3"));
+	if (Key == EKeys::Gamepad_Special_Left) return FText::FromString(TEXT("View"));
+	if (Key == EKeys::Gamepad_Special_Right) return FText::FromString(TEXT("Menu / Options"));
+	if (Key == EKeys::Gamepad_DPad_Up) return FText::FromString(TEXT("↑"));
+	if (Key == EKeys::Gamepad_DPad_Down) return FText::FromString(TEXT("↓"));
+	if (Key == EKeys::Gamepad_DPad_Left) return FText::FromString(TEXT("←"));
+	if (Key == EKeys::Gamepad_DPad_Right) return FText::FromString(TEXT("→"));
+	return Key.GetDisplayName(false);
+}
+
+bool ULCOGameSettingsSubsystem::CanBindGamepadKey(const FKey& Key)
+{
+	static const TSet<FKey> Buttons = {
+		EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top,
+		EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder,
+		EKeys::Gamepad_LeftTrigger, EKeys::Gamepad_RightTrigger,
+		EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
+		EKeys::Gamepad_Special_Left, EKeys::Gamepad_Special_Right,
+		EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Right
+	};
+	return Buttons.Contains(Key);
+}
+
+TArray<FLCOKeyMappingInfo> ULCOGameSettingsSubsystem::GetGamepadMappings() const
+{
+	TArray<FLCOKeyMappingInfo> Result;
+	for (const auto& Default : GetGamepadDefaults())
+	{
+		FLCOKeyMappingInfo& Entry = Result.AddDefaulted_GetRef();
+		Entry.MappingName = Default.Key;
+		Entry.CurrentKey = GetGamepadKey(Default.Key);
+		Entry.DefaultKey = Default.Value;
+		Entry.bEditable = IsEditablePadAction(Default.Key);
+	}
+	return Result;
+}
+
+FName ULCOGameSettingsSubsystem::FindGamepadActionForKey(const FKey& Key) const
+{
+	for (const auto& Default : GetGamepadDefaults())
+	{
+		if (IsEditablePadAction(Default.Key) && GetGamepadKey(Default.Key) == Key)
+		{
+			return Default.Key;
+		}
+	}
+	return NAME_None;
+}
+
+ELCOKeyRemapResult ULCOGameSettingsSubsystem::RemapGamepadKey(FName Action, const FKey& Key, bool bAllowSwap)
+{
+	if (!Settings || !IsEditablePadAction(Action) || !CanBindGamepadKey(Key))
+	{
+		return ELCOKeyRemapResult::Blocked;
+	}
+	const FKey PreviousKey = GetGamepadKey(Action);
+	if (!PreviousKey.IsValid())
+	{
+		return ELCOKeyRemapResult::Failed;
+	}
+	if (PreviousKey == Key)
+	{
+		return ELCOKeyRemapResult::Unchanged;
+	}
+	const FName OtherAction = FindGamepadActionForKey(Key);
+	if (!OtherAction.IsNone() && !bAllowSwap)
+	{
+		return ELCOKeyRemapResult::Blocked;
+	}
+
+	const TMap<FName, FKey> Before = Settings->GamepadBindings;
+	if (!OtherAction.IsNone())
+	{
+		Settings->GamepadBindings.Add(OtherAction, PreviousKey);
+	}
+	Settings->GamepadBindings.Add(Action, Key);
+	if (!UGameplayStatics::SaveGameToSlot(Settings, SettingsSlotName, SettingsUserIndex))
+	{
+		Settings->GamepadBindings = Before;
+		return ELCOKeyRemapResult::Failed;
+	}
+	OnGamepadBindingsChanged.Broadcast();
+	return OtherAction.IsNone() ? ELCOKeyRemapResult::Success : ELCOKeyRemapResult::Swapped;
+}
+
+void ULCOGameSettingsSubsystem::ResetGamepadKeys()
+{
+	if (!Settings || Settings->GamepadBindings.IsEmpty())
+	{
+		return;
+	}
+	TMap<FName, FKey> Before = MoveTemp(Settings->GamepadBindings);
+	Settings->GamepadBindings.Reset();
+	if (!UGameplayStatics::SaveGameToSlot(Settings, SettingsSlotName, SettingsUserIndex))
+	{
+		Settings->GamepadBindings = MoveTemp(Before);
+		return;
+	}
+	OnGamepadBindingsChanged.Broadcast();
+}
+
 TArray<FLCOKeyMappingInfo> ULCOGameSettingsSubsystem::GetKeyMappings() const
 {
 	TArray<FLCOKeyMappingInfo> Result;

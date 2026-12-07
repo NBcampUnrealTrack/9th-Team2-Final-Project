@@ -57,7 +57,7 @@ private:
 	TSharedPtr<SButton> DefaultYesButton;
 	TSharedPtr<SButton> DefaultNoButton;
 	TWeakPtr<SWidget> PreviousFocus;
-	FSlateBrush PanelBrush;
+	FSlateBrush InputBrush;
 	FSlateBrush KeycapBrush;
 	FEditableTextStyle NameEditorStyle;
 	double InputAcceptTime = 0.0;

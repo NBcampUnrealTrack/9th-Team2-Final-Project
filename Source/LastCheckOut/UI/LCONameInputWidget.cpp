@@ -1,4 +1,5 @@
 #include "UI/LCONameInputWidget.h"
+#include "UI/LCOModalStyle.h"
 
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Core/LCOPlayerNameSubsystem.h"
@@ -15,6 +16,7 @@
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -59,91 +61,93 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 	NameFont = LoadObject<UFont>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"));
 	const FSlateFontInfo BodyFont = NameFont ? FSlateFontInfo(NameFont.Get(), 20) : FCoreStyle::GetDefaultFontStyle("Regular", 20);
 	FSlateFontInfo TitleFont = BodyFont;
-	TitleFont.Size = 26;
+	TitleFont.Size = 31;
 	FSlateFontInfo CapFont = BodyFont;
 	CapFont.Size = 13;
-	const FLinearColor Paper(0.91f, 0.88f, 0.81f, 1.f);
+	const FLinearColor Paper = LCOModalStyle::Text;
 
-	PanelBrush = *FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-	PanelBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
-	PanelBrush.TintColor = FLinearColor(0.035f, 0.028f, 0.023f, 0.96f);
-	PanelBrush.OutlineSettings.CornerRadii = FVector4(6.f, 6.f, 6.f, 6.f);
-	PanelBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-	KeycapBrush = PanelBrush;
-	KeycapBrush.TintColor = FLinearColor(0.09f, 0.075f, 0.06f, 1.f);
-	KeycapBrush.OutlineSettings.Width = 1.f;
-	KeycapBrush.OutlineSettings.Color = FLinearColor(0.65f, 0.60f, 0.50f, 0.7f);
+	InputBrush = LCOModalStyle::Outline(FLinearColor(0.f, 0.f, 0.f, 0.18f), LCOModalStyle::Line);
+	KeycapBrush = LCOModalStyle::Outline(FLinearColor::Transparent, LCOModalStyle::Line);
 	NameEditorStyle = FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>(TEXT("NormalEditableText"));
 	NameEditorStyle.SetFont(BodyFont).SetColorAndOpacity(Paper);
 
 	auto Keycap = [&](const FText& Text) -> TSharedRef<SWidget>
 	{
 		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f))
-			[ SNew(STextBlock).Text(Text).Font(CapFont).ColorAndOpacity(Paper) ];
+			[ SNew(STextBlock).Text(Text).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ];
 	};
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
-		[ SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"))).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.55f)) ]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[ SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(LCOModalStyle::Scrim) ]
+		+ SOverlay::Slot().Padding(24.f)
 		[
-			SNew(SBox).WidthOverride(660.f)
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			.HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
-				SNew(SBorder).BorderImage(&PanelBrush).Padding(32.f)
+				SNew(SBox).WidthOverride(620.f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 22.f)
-					[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_TITLE"))).Font(TitleFont).ColorAndOpacity(Paper) ]
-					+ SVerticalBox::Slot().AutoHeight()
+					SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.13f)).Padding(26.f)
 					[
-						SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetInputVisibility)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 18.f)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 22.f)
+						[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_TITLE"))).Font(TitleFont).ColorAndOpacity(Paper) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 20.f)
 						[
-							SNew(SBorder).BorderImage(&KeycapBrush).Padding(14.f)
+							SNew(SBox).HeightOverride(1.f)
+							[SNew(SBorder).Padding(0.f).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(LCOModalStyle::Line)]
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetInputVisibility)
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 18.f)
 							[
-								SAssignNew(NameEditor, SLCONameEditableText).Style(&NameEditorStyle)
-								.HintText_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_HINT")))
-								.ClearKeyboardFocusOnCommit(false).SelectAllTextWhenFocused(true)
+								SNew(SBorder).BorderImage(&InputBrush).Padding(FMargin(14.f, 12.f))
+								[
+									SAssignNew(NameEditor, SLCONameEditableText).Style(&NameEditorStyle)
+									.HintText_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_HINT")))
+									.ClearKeyboardFocusOnCommit(false).SelectAllTextWhenFocused(true)
+								]
+							]
+							+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+							[
+								SNew(SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ConfirmName)
+								[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_CONFIRM"))).Font(BodyFont).ColorAndOpacity(Paper) ]
 							]
 						]
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ConfirmName)
-							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_CONFIRM"))).Font(BodyFont) ]
+							SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetDefaultVisibility)
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 20.f)
+							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetDefaultQuestion).Font(BodyFont).ColorAndOpacity(Paper).AutoWrapText(true) ]
+							+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
+								[
+									SAssignNew(DefaultYesButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::UseDefaultName)
+									[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_YES"))).Font(BodyFont).ColorAndOpacity(Paper) ]
+								]
+								+ SHorizontalBox::Slot().AutoWidth()
+								[
+									SAssignNew(DefaultNoButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ReturnToInput)
+									[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_NO"))).Font(BodyFont).ColorAndOpacity(Paper) ]
+								]
+							]
 						]
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetDefaultVisibility)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 20.f)
-						[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetDefaultQuestion).Font(BodyFont).ColorAndOpacity(Paper).AutoWrapText(true) ]
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
-							[
-								SAssignNew(DefaultYesButton, SButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::UseDefaultName)
-								[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_YES"))).Font(BodyFont) ]
-							]
-							+ SHorizontalBox::Slot().AutoWidth()
-							[
-								SAssignNew(DefaultNoButton, SButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ReturnToInput)
-								[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_NO"))).Font(BodyFont) ]
-							]
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f) [ Keycap(FText::FromString(TEXT("Enter"))) ]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 20.f, 0.f)
+							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_CONFIRM"))).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ]
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
+							[ Keycap(FText::FromString(TEXT("Esc"))) ]
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
+							[ SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)) [ SNew(STextBlock).Text_UObject(this, &ThisClass::GetCancelKeycap).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ] ]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("KEYHINT_CLOSE"))).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ]
 						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f) [ Keycap(FText::FromString(TEXT("Enter"))) ]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 20.f, 0.f)
-						[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_CONFIRM"))).Font(CapFont).ColorAndOpacity(Paper) ]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
-						[ Keycap(FText::FromString(TEXT("Esc"))) ]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
-						[ SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)) [ SNew(STextBlock).Text_UObject(this, &ThisClass::GetCancelKeycap).Font(CapFont).ColorAndOpacity(Paper) ] ]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-						[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("KEYHINT_CLOSE"))).Font(CapFont).ColorAndOpacity(Paper) ]
 					]
 				]
 			]

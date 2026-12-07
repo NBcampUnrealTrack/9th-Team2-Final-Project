@@ -3,6 +3,8 @@
 #include "LastCheckOut.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
+#include "Save/LCOSaveManager.h"
 
 namespace
 {
@@ -341,7 +343,12 @@ ELCODeductionResult ULCOStorySubsystem::TryDeduce(const TArray<FName>& SelectedI
 		}
 
 		// 선택한 항목은 모두 수첩에 있는 것이라 보통 성공. 실패하면 조건 데이터 불일치
-		return TryUnlock(Pair.Key) ? ELCODeductionResult::Success : ELCODeductionResult::NoMatch;
+		if (!TryUnlock(Pair.Key)) return ELCODeductionResult::NoMatch;
+		if (UGameInstance* Instance = GetGameInstance())
+		{
+			if (ULCOSaveManager* Saves = Instance->GetSubsystem<ULCOSaveManager>()) Saves->RequestDeductionAutosave();
+		}
+		return ELCODeductionResult::Success;
 	}
 
 	return ELCODeductionResult::NoMatch;

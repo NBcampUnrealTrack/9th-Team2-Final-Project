@@ -48,7 +48,7 @@ public:
 	bool IsMenuActive() const { return bMenuActive; }
 
 	// Lock pause from the initial darkening through the final return to gameplay.
-	bool IsPauseBlockedByReport() const { return bMenuActive && (bWaitingForReport || IsSaveFeedbackActive()); }
+	bool IsPauseBlockedByReport() const { return bMenuActive && (bWaitingForReport || SaveSlotsWidget || IsSaveFeedbackActive()); }
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PhoneMenu")
 	ALCOPhone* GetPhone() const { return Phone.Get(); }
@@ -118,7 +118,14 @@ private:
 	UFUNCTION()
 	void HandleCallClicked();
 
-	void BeginReportSave();
+	void CommitReportSave(int32 SlotIndex);
+	bool SelectReportSaveSlot(int32 SlotIndex);
+	void CancelReportSaveSelection();
+	int32 ReportSaveSlot = INDEX_NONE;
+	UFUNCTION()
+	void HandleReportNodeConfirmed(FName DialogueID, FName NodeID);
+	UPROPERTY(Transient)
+	TObjectPtr<class ULCOSaveSlotsWidget> SaveSlotsWidget;
 	UFUNCTION()
 	void HandleReportClicked();
 	UFUNCTION()

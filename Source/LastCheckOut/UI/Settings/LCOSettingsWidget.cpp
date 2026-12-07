@@ -1,4 +1,5 @@
 #include "UI/Settings/LCOSettingsWidget.h"
+#include "UI/Settings/LCOControlsSettingsPanel.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Components/Button.h"
@@ -28,6 +29,10 @@ namespace
 	bool IsKeyCaptureActive(UWidget* Root)
 	{
 		if (!Root) return false;
+		if (const ULCOControlsSettingsPanel* Controls = Cast<ULCOControlsSettingsPanel>(Root))
+		{
+			if (Controls->HasPendingGamepadSwap()) return true;
+		}
 		if (const UInputKeySelector* Selector = Cast<UInputKeySelector>(Root)) return Selector->GetIsSelectingKey();
 		if (const UUserWidget* UserWidget = Cast<UUserWidget>(Root))
 		{

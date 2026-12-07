@@ -313,6 +313,11 @@ bool ULCOPhotoQuestSubsystem::IsQuestSpot(FName SpotID) const
 	return !SpotID.IsNone() && (OutdoorSpotIDs.Contains(SpotID) || MainSpotIDs.Contains(SpotID));
 }
 
+bool ULCOPhotoQuestSubsystem::IsCommissionPhoto(FName EntryID) const
+{
+	return IsQuestSpot(EntryID) || (!EntryID.IsNone() && EntryID == YouthPhotoID);
+}
+
 ELCOPhotoSpotState ULCOPhotoQuestSubsystem::GetSpotState(FName SpotID) const
 {
 	if (!IsQuestSpot(SpotID))

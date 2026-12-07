@@ -104,7 +104,13 @@ public:
 	{
 		CompletedFirstConversationNPCIds.Empty();
 		SeniorCleanerStates.Empty();
+		ReadDialogueLines.Empty();
 	}
+
+	bool HasReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey) const;
+	void RecordReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey);
+	TArray<FString> GetReadDialogueLines() const { return ReadDialogueLines.Array(); }
+	void RestoreReadDialogueLines(const TArray<FString>& Lines);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue|SeniorCleaner")
 	bool HasSeniorCleanerState(FName State) const
@@ -217,6 +223,9 @@ private:
 
 	UPROPERTY(Transient)
 	TSet<FName> CompletedFirstConversationNPCIds;
+
+	UPROPERTY(Transient)
+	TSet<FString> ReadDialogueLines;
 
 	UPROPERTY(Transient)
 	TSet<FName> SeniorCleanerStates;

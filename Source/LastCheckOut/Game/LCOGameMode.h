@@ -54,7 +54,7 @@ public:
 
 	// 게임 중 맵 이동은 Open Level 대신 이 함수를 사용 (인벤토리 / 퀵슬롯 / 시점 유지)
 	// PlayerStartTag: 도착할 PlayerStart의 태그 (비우면 기본 PlayerStart)
-	// bAutoSaveOnArrival: 도착한 맵에서 플레이어 복원 후 자동 저장 (챕터 전환 등)
+	// bAutoSaveOnArrival: 기존 블루프린트 호출 호환용. 자동 저장은 증거 조합에서만 수행한다.
 	UFUNCTION(BlueprintCallable, Category = "LCO|Travel")
 	void TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStartTag = NAME_None, bool bAutoSaveOnArrival = false);
 
@@ -171,7 +171,6 @@ private:
 	TObjectPtr<UUserWidget> EndingWidget;
 
 	// 맵 주소에 AutoSave 옵션이 붙어 왔으면 자동 저장
-	void TryAutoSaveOnArrival();
 
 	// 메인 메뉴로 이동 (END 3 후). 저장하지 않음 → 이어하기는 마지막 저장 시점부터
 	void ReturnToMainMenu();

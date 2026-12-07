@@ -255,6 +255,7 @@ NOTEBOOK_OBJECTIVE_TRACKING,추적 중,Tracking,追跡中,追踪中,追蹤中,Si
 NOTEBOOK_OBJECTIVE_CAT_MAIN,메인,Main,メイン,主线,主線,Principal,Principal,Haupt,Principal,Pää
 NOTEBOOK_OBJECTIVE_CAT_SUBQUEST,의뢰,Requests,依頼,委托,委託,Encargos,Demandes,Aufträge,Pedidos,Pyynnöt
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
+DIALOGUE_HINT_SKIP_READ,누르고 있으면 읽은 대사 스킵,Hold to skip read lines,長押しで既読スキップ,按住跳过已读对话,按住跳過已讀對話,Mantén pulsado para saltar el diálogo leído,Maintenir pour passer les répliques déjà lues,Gedrückt halten: gelesene Zeilen überspringen,Segure para pular falas já lidas,Pidä pohjassa ohittaaksesi luetut repliikit
 NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
 NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu
 NOTIFICATION_NOTEBOOK_PHOTO,수첩에 기록됨,Recorded in notebook,手帳に記録,已记入笔记本,已記入筆記本,Anotado en la libreta,Noté dans le carnet,Im Notizbuch notiert,Anotado no caderno,Kirjattu muistikirjaan
@@ -333,3 +334,36 @@ O caso foi encerrado como uma simples queda acidental, e o hotel não foi respon
 A seguradora pagou a indenização à família da vítima.","Näin tutkinta päättyi.
 Tapaus kirjattiin pelkäksi tapaturmaiseksi putoamiseksi, eikä hotellia vaadittu vastuuseen mistään.
 Vakuutusyhtiö maksoi korvauksen uhrin omaisille."
+SAVE_SLOTS_SAVE,저장하기,Save game,セーブ,保存游戏,儲存遊戲,Guardar partida,Sauvegarder,Spiel speichern,Salvar jogo,Tallenna peli
+SAVE_SLOTS_CONTINUE,이어하기,Continue,つづきから,继续游戏,繼續遊戲,Continuar,Continuer,Weiterspielen,Continuar,Jatka
+SAVE_SLOTS_BACK,뒤로,Back,戻る,返回,返回,Atrás,Retour,Zurück,Voltar,Takaisin
+SAVE_SLOTS_AUTO,자동 저장,Autosave,オートセーブ,自动存档,自動存檔,Guardado automático,Sauvegarde auto,Autosave,Salvamento automático,Automaattitallennus
+SAVE_SLOTS_NUMBER,슬롯 {0},Slot {0},スロット {0},存档 {0},存檔 {0},Ranura {0},Emplacement {0},Slot {0},Espaço {0},Paikka {0}
+SAVE_SLOTS_UNREADABLE,읽을 수 없음,Unreadable,読み込み不可,无法读取,無法讀取,No se puede leer,Illisible,Nicht lesbar,Não foi possível ler,Ei voi lukea
+SAVE_SLOTS_EMPTY,비어 있음,Empty,空き,空,空白,Vacía,Vide,Leer,Vazio,Tyhjä
+SAVE_SLOTS_OVERWRITE,덮어쓰기,Overwrite,上書き,覆盖,覆寫,Sobrescribir,Écraser,Überschreiben,Sobrescrever,Korvaa
+SAVE_SLOTS_CONFIRM,슬롯 {0}의 기존 저장을 덮어쓸까요?,Overwrite the save in slot {0}?,スロット {0} のセーブを上書きしますか？,要覆盖存档 {0} 吗？,要覆寫存檔 {0} 嗎？,¿Sobrescribir la partida de la ranura {0}?,Écraser la sauvegarde de l’emplacement {0} ?,Spielstand in Slot {0} überschreiben?,Sobrescrever o jogo salvo no espaço {0}?,Korvataanko tallennus paikassa {0}?
+SAVE_SLOTS_ERROR,작업을 완료하지 못했습니다.,Could not complete the action.,操作を完了できませんでした。,无法完成操作。,無法完成操作。,No se pudo completar la acción.,Impossible de terminer l’action.,Aktion fehlgeschlagen.,Não foi possível concluir a ação.,Toimintoa ei voitu suorittaa.
+SAVE_SLOTS_UNAVAILABLE,지금은 저장할 수 없습니다.,You cannot save right now.,今はセーブできません。,现在无法保存。,現在無法儲存。,No puedes guardar ahora.,Vous ne pouvez pas sauvegarder maintenant.,Speichern ist gerade nicht möglich.,Não é possível salvar agora.,Et voi tallentaa juuri nyt.
+SAVE_SLOTS_CANCEL_PROMPT,저장을 취소하시겠습니까?,Cancel saving?,セーブをキャンセルしますか？,要取消保存吗？,要取消儲存嗎？,¿Cancelar el guardado?,Annuler la sauvegarde ?,Speichern abbrechen?,Cancelar o salvamento?,Peruutetaanko tallennus?
+SAVE_SLOTS_CANCEL_YES,예,Yes,はい,是,是,Sí,Oui,Ja,Sim,Kyllä
+SAVE_SLOTS_CANCEL_NO,아니오,No,いいえ,否,否,No,Non,Nein,Não,Ei
+SAVE_SLOTS_CHAPTER,{0}장,Chapter {0},第{0}章,第{0}章,第{0}章,Capítulo {0},Chapitre {0},Kapitel {0},Capítulo {0},Luku {0}
+SAVE_SLOTS_DELETE,세이브 삭제,Delete save,セーブデータ削除,删除存档,刪除存檔,Eliminar partida,Supprimer la sauvegarde,Spielstand löschen,Excluir jogo salvo,Poista tallennus
+SAVE_SLOTS_DELETE_FIRST,슬롯 {0}의 세이브를 삭제할까요?,Delete the save in slot {0}?,スロット {0} のセーブデータを削除しますか？,要删除存档 {0} 吗？,要刪除存檔 {0} 嗎？,¿Eliminar la partida de la ranura {0}?,Supprimer la sauvegarde de l’emplacement {0} ?,Spielstand in Slot {0} löschen?,Excluir o jogo salvo no espaço {0}?,Poistetaanko tallennus paikasta {0}?
+SAVE_SLOTS_DELETE_FINAL,슬롯 {0}의 세이브를 영구 삭제할까요? 삭제하면 복구할 수 없습니다.,Permanently delete the save in slot {0}? This cannot be undone.,スロット {0} のセーブデータを完全に削除しますか？元に戻せません。,要永久删除存档 {0} 吗？此操作无法撤销。,要永久刪除存檔 {0} 嗎？此操作無法復原。,¿Eliminar definitivamente la partida de la ranura {0}? No se puede deshacer.,Supprimer définitivement la sauvegarde de l’emplacement {0} ? Cette action est irréversible.,Spielstand in Slot {0} endgültig löschen? Das kann nicht rückgängig gemacht werden.,Excluir definitivamente o jogo salvo no espaço {0}? Esta ação não pode ser desfeita.,Poistetaanko tallennus paikasta {0} pysyvästi? Toimintoa ei voi perua.
+SAVE_SLOTS_DELETE_DONE,세이브를 삭제했습니다.,Save deleted.,セーブデータを削除しました。,存档已删除。,存檔已刪除。,Partida eliminada.,Sauvegarde supprimée.,Spielstand gelöscht.,Jogo salvo excluído.,Tallennus poistettu.
+QUICKSLOT_PAD_SELECT,오른쪽 스틱으로 선택,Select with the right stick,右スティックで選択,用右摇杆选择,用右搖桿選擇,Elige con el stick derecho,Choisir avec le stick droit,Mit rechtem Stick auswählen,Selecione com o analógico direito,Valitse oikealla sauvalla
+QUICKSLOT_PAD_RELEASE,{0}을 놓아 확정,Release {0} to confirm,{0}を離して決定,松开 {0} 确认,放開 {0} 確認,Suelta {0} para confirmar,Relâcher {0} pour confirmer,{0} zum Bestätigen loslassen,Solte {0} para confirmar,Vahvista vapauttamalla {0}
+KEYBIND_DEVICE_KEYBOARD,키보드·마우스,Keyboard & Mouse,キーボードとマウス,键盘和鼠标,鍵盤與滑鼠,Teclado y ratón,Clavier et souris,Tastatur und Maus,Teclado e mouse,Näppäimistö ja hiiri
+KEYBIND_DEVICE_GAMEPAD,패드,Controller,コントローラー,手柄,控制器,Mando,Manette,Controller,Controle,Ohjain
+KEYBIND_PADLOOK,시점,Look,視点,视角,視角,Cámara,Caméra,Kamera,Câmera,Kamera
+KEYBIND_PADLIGHT,조명 모드 전환,Switch light mode,ライトモード切替,切换照明模式,切換照明模式,Cambiar modo de luz,Changer le mode d’éclairage,Lichtmodus wechseln,Alternar modo de luz,Vaihda valotilaa
+KEYBIND_PADPAUSE,일시정지,Pause,一時停止,暂停,暫停,Pausa,Pause,Pause,Pausa,Tauko
+KEYBIND_PADCONFIRM,메뉴 확인,Menu confirm,メニューで決定,菜单确认,選單確認,Confirmar en el menú,Confirmer dans le menu,Im Menü bestätigen,Confirmar no menu,Vahvista valikossa
+KEYBIND_PADBACK,메뉴 뒤로,Menu back,メニューで戻る,菜单返回,選單返回,Atrás en el menú,Retour dans le menu,Im Menü zurück,Voltar no menu,Takaisin valikossa
+KEYBIND_PAD_PRESS,패드 버튼을 누르세요,Press a controller button,コントローラーのボタンを押してください,按下手柄按键,按下控制器按鈕,Pulsa un botón del mando,Appuyez sur une touche de la manette,Controller-Taste drücken,Pressione um botão do controle,Paina ohjaimen painiketta
+KEYBIND_PAD_BUTTON_ONLY,지정할 수 있는 패드 버튼을 누르세요.,Choose a mappable controller button.,割り当て可能なボタンを選んでください。,请选择可分配的手柄按键。,請選擇可指派的控制器按鈕。,Elige un botón del mando que se pueda asignar.,Choisissez une touche de manette assignable.,Wähle eine belegbare Controller-Taste.,Escolha um botão do controle que possa ser atribuído.,Valitse määritettävissä oleva ohjaimen painike.
+KEYBIND_PAD_SWAP_PROMPT,‘{0}’과(와) ‘{1}’의 버튼을 맞바꾸시겠습니까?,Swap the buttons for {0} and {1}?,「{0}」と「{1}」のボタンを入れ替えますか？,交换“{0}”和“{1}”的按键？,交換「{0}」與「{1}」的按鈕？,¿Intercambiar los botones de «{0}» y «{1}»?,Échanger les touches de « {0} » et « {1} » ?,Die Tasten für „{0}“ und „{1}“ tauschen?,Trocar os botões de “{0}” e “{1}”?,Vaihdetaanko toimintojen {0} ja {1} painikkeet keskenään?
+KEYBIND_SWAP_CONFIRM,바꾸기,Swap,入れ替える,交换,交換,Intercambiar,Échanger,Tauschen,Trocar,Vaihda
+KEYBIND_SWAP_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta

@@ -99,15 +99,53 @@ void ALCOPlayerController::SetupInputComponent()
 	// Do not bind IA_Options: its legacy O mapping must never run in packaged builds.
 }
 
+void ALCOPlayerController::AddGamepadLookInput(float Yaw, float Pitch)
+{
+	if (!IsLookInputIgnored())
+	{
+		RotationInput.Yaw += Yaw;
+		RotationInput.Pitch += Pitch;
+	}
+}
+
 bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	const ULocalPlayer* InputLocalPlayer = GetLocalPlayer();
 	const ULCODialogueSubsystem* WaitingDialogue = InputLocalPlayer ? InputLocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
 	if (WaitingDialogue && WaitingDialogue->IsWaitingForExternalInput()) return true;
-	if (Params.Key == EKeys::Escape)
+	const FKey PadPause = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("PadPause"));
+	if (Params.Key == EKeys::Escape || Params.Key == PadPause)
 	{
 		if (Params.Event == IE_Pressed) RequestOptions();
 		return true; // Do not forward the same press into IA_Options after lowering the camera.
+	}
+	if (Params.Key == EKeys::Gamepad_FaceButton_Right && Params.Event == IE_Pressed)
+	{
+		if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(GetPawn()))
+		{
+			if (ULCOQuickSlotComponent* QuickSlot = PlayerCharacter->GetQuickSlot(); QuickSlot && QuickSlot->IsUsingGamepadWheel())
+			{
+				QuickSlot->CancelWheel();
+				return true;
+			}
+		}
+	}
+	const FKey PadInventory = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Inventory"));
+	const FKey PadNotebook = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Notebook"));
+	if (Params.Key == PadInventory || Params.Key == PadNotebook)
+	{
+		if (Params.Event == IE_Pressed && !UGameplayStatics::IsGamePaused(this))
+		{
+			if (Params.Key == PadInventory)
+			{
+				RequestInventory();
+			}
+			else
+			{
+				RequestNotebook();
+			}
+		}
+		return true;
 	}
 	if (Params.Key == EKeys::O)
 	{

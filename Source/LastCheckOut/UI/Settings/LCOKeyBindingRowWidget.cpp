@@ -2,6 +2,7 @@
 
 #include "Components/InputKeySelector.h"
 #include "Components/TextBlock.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 void ULCOKeyBindingRowWidget::NativeOnInitialized()
 {
@@ -18,7 +19,7 @@ void ULCOKeyBindingRowWidget::NativeOnInitialized()
 	}
 }
 
-void ULCOKeyBindingRowWidget::SetKeyBinding(FName InMappingName, const FText& InDisplayName, const FKey& InKey, const FText& KeySelectionText)
+void ULCOKeyBindingRowWidget::SetKeyBinding(FName InMappingName, const FText& InDisplayName, const FKey& InKey, const FText& KeySelectionText, bool bGamepad, bool bEditable)
 {
 	MappingName = InMappingName;
 
@@ -30,9 +31,21 @@ void ULCOKeyBindingRowWidget::SetKeyBinding(FName InMappingName, const FText& In
 	if (KeySelector)
 	{
 		bUpdatingKey = true;
+		KeySelector->SetAllowGamepadKeys(bGamepad);
+		KeySelector->SetEscapeKeys(bGamepad ? TArray<FKey>{ EKeys::Escape, EKeys::Gamepad_FaceButton_Right } : TArray<FKey>{ EKeys::Escape });
+		KeySelector->SetIsEnabled(bEditable);
+		KeySelector->SetToolTipText(bGamepad ? ULCOGameSettingsSubsystem::GetGamepadButtonLabel(InKey) : FText::GetEmpty());
 		KeySelector->SetKeySelectionText(KeySelectionText);
 		KeySelector->SetSelectedKey(FInputChord(InKey));
 		bUpdatingKey = false;
+	}
+}
+
+void ULCOKeyBindingRowWidget::FocusKeySelector()
+{
+	if (KeySelector && KeySelector->GetIsEnabled())
+	{
+		KeySelector->SetUserFocus(GetOwningPlayer());
 	}
 }
 

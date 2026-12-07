@@ -6,6 +6,8 @@
 #include "LCOControlsSettingsPanel.generated.h"
 
 class UButton;
+class UHorizontalBox;
+class UVerticalBox;
 class UPanelWidget;
 class UInputMappingContext;
 class ULCOKeyBindingRowWidget;
@@ -17,7 +19,12 @@ class LASTCHECKOUT_API ULCOControlsSettingsPanel : public ULCOSettingsPanelBase
 {
 	GENERATED_BODY()
 
+public:
+	bool HasPendingGamepadSwap() const { return !PendingAction.IsNone(); }
+
 protected:
+	virtual void NativeOnInitialized() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void RefreshLocalizedTexts() override;
@@ -57,6 +64,25 @@ private:
 	UFUNCTION()
 	void HandleResetKeysClicked();
 
+	UFUNCTION()
+	void ShowKeyboardBindings();
+
+	UFUNCTION()
+	void ShowGamepadBindings();
+
+	UFUNCTION()
+	void ConfirmGamepadSwap();
+
+	UFUNCTION()
+	void CancelGamepadSwap();
+
+	void SelectDeviceTab(bool bUseGamepad);
+	void HandleGamepadKeySelected(FName Action, const FKey& Key);
+	void ApplyGamepadKey(FName Action, const FKey& Key, bool bAllowSwap);
+	void RefreshGamepadSwap();
+	void ResolveGamepadSwap(bool bApply);
+	UButton* AddHeaderButton(UHorizontalBox* Row, TObjectPtr<UTextBlock>& Label, FName FocusRowName = NAME_None);
+
 	void RegisterKeyBindingMappingContexts();
 	void RefreshKeyBindings();
 	void UnbindKeyBindingRows();
@@ -66,4 +92,33 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<ULCOKeyBindingRowWidget>> KeyBindingRows;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> DeviceHeader;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> SwapBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> KeyboardTabLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> GamepadTabLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SwapQuestion;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ConfirmLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DeclineLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> DeclineButton;
+
+	FName PendingAction;
+	FName PendingOtherAction;
+	FKey PendingKey;
+	bool bShowGamepad = false;
 };

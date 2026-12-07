@@ -28,6 +28,10 @@ public:
 	UPROPERTY()
 	FString MapName;
 
+	// Independent photo snapshot. Empty for saves written before slot support.
+	UPROPERTY()
+	FString PhotoSnapshot;
+
 	// Missing in older saves: an empty value selects the localized default name.
 	UPROPERTY()
 	FString CustomPlayerName;
@@ -92,6 +96,10 @@ public:
 	// [대화] 첫 대화를 끝까지 본 NPC ID 목록 (LCODialogueSubsystem)
 	UPROPERTY()
 	TArray<FName> CompletedFirstConversations;
+
+	// Per-line replay skip history. Older saves start with an empty history.
+	UPROPERTY()
+	TArray<FString> ReadDialogueLines;
 
 	// [이정표] 달성한 이정표 목표 문구 키 목록 (LCOObjectiveGuideSubsystem). 달성한 목표는 다시 표시하지 않음
 	// 이전 세이브에는 없으므로 빈 배열로 읽힘 (세이브 버전 변경 없음)

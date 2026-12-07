@@ -18,8 +18,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Controller.h"
 
-const FString ULCOSaveManager::SaveSlotName(TEXT("LCO_Save_0"));
-
 namespace
 {
 	// 대화 서브시스템은 LocalPlayer 단위라 첫 번째 로컬 플레이어에서 꺼냄
@@ -56,14 +54,162 @@ void ULCOSaveManager::Initialize(FSubsystemCollectionBase& Collection)
 		HasSaveFile() ? TEXT("true") : TEXT("false"));
 }
 
+FString ULCOSaveManager::GetSlotName(int32 Slot)
+{
+	return Slot == AutoSlot ? TEXT("LCO_AutoSave") : FString::Printf(TEXT("LCO_Save_%d"), Slot);
+}
+
+FString ULCOSaveManager::GetReadableSlotName(int32 Slot)
+{
+	const FString Name = GetSlotName(Slot);
+	// If slot 8 was used manually before this update, keep it readable until the first autosave.
+	if (Slot == AutoSlot && !UGameplayStatics::DoesSaveGameExist(Name, SaveUserIndex)) return TEXT("LCO_Save_7");
+	return Name;
+}
+
+bool ULCOSaveManager::SlotExists(int32 Slot) const
+{
+	return Slot >= 0 && Slot <= AutoSlot && UGameplayStatics::DoesSaveGameExist(GetReadableSlotName(Slot), SaveUserIndex);
+}
+
+bool ULCOSaveManager::DeleteSaveSlot(int32 Slot)
+{
+	if (bIsSaving || !SlotExists(Slot)) return false;
+	TArray<FString> Files = { GetSlotName(Slot) };
+	if (Slot == AutoSlot) Files.Add(TEXT("LCO_Save_7"));
+	bool bAllDeleted = true;
+	for (const FString& File : Files)
+	{
+		if (!UGameplayStatics::DoesSaveGameExist(File, SaveUserIndex)) continue;
+		const ULCOSaveGame* Save = Cast<ULCOSaveGame>(UGameplayStatics::LoadGameFromSlot(File, SaveUserIndex));
+		const FString Snapshot = Save ? Save->PhotoSnapshot : FString();
+		if (!UGameplayStatics::DeleteGameInSlot(File, SaveUserIndex))
+		{
+			bAllDeleted = false;
+			continue;
+		}
+		ReleaseUnusedPhotoSnapshot(Snapshot);
+		if (ULCOPhotoSubsystem* Photos = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>()) Photos->RemoveSlotPhotos(File);
+		if (LoadedSlotName == File)
+		{
+			LoadedSlotName.Reset();
+			LoadedSaveGame = nullptr;
+			bHasPendingPlayerTransform = false;
+		}
+	}
+	SavedDialogueLines.Reset();
+	return bAllDeleted;
+}
+
+const TSet<FString>& ULCOSaveManager::GetSavedDialogueLines() const
+{
+	if (!SavedDialogueLines.IsSet())
+	{
+		TSet<FString>& Lines = SavedDialogueLines.Emplace();
+		for (int32 Slot = 0; Slot <= AutoSlot; ++Slot)
+		{
+			if (const ULCOSaveGame* Save = ReadSlot(Slot))
+			{
+				for (const FString& Line : Save->ReadDialogueLines)
+				{
+					if (!Line.IsEmpty()) Lines.Add(Line);
+				}
+			}
+		}
+	}
+	return SavedDialogueLines.GetValue();
+}
+
+bool ULCOSaveManager::HasSavedDialogueLine(const FString& Line) const
+{
+	return GetSavedDialogueLines().Contains(Line);
+}
+
+ULCOSaveGame* ULCOSaveManager::ReadSlot(int32 Slot) const
+{
+	if (!SlotExists(Slot)) return nullptr;
+	ULCOSaveGame* Save = Cast<ULCOSaveGame>(UGameplayStatics::LoadGameFromSlot(GetReadableSlotName(Slot), SaveUserIndex));
+	return Save && !Save->MapName.IsEmpty() ? Save : nullptr;
+}
+
+bool ULCOSaveManager::GetSlotSummary(int32 Slot, FName& Chapter, FDateTime& SavedTime) const
+{
+	const ULCOSaveGame* Save = ReadSlot(Slot);
+	if (!Save) return false;
+	Chapter = Save->ChapterID;
+	SavedTime = Save->SavedTime;
+	return true;
+}
+
+int32 ULCOSaveManager::FindLatestSlot() const
+{
+	int32 LatestSlot = INDEX_NONE;
+	FDateTime LatestTime;
+	for (int32 Slot = 0; Slot <= AutoSlot; ++Slot)
+	{
+		FName Chapter;
+		FDateTime SavedTime;
+		if (GetSlotSummary(Slot, Chapter, SavedTime) && (LatestSlot == INDEX_NONE || SavedTime > LatestTime))
+		{
+			LatestTime = SavedTime;
+			LatestSlot = Slot;
+		}
+	}
+	return LatestSlot;
+}
+
 bool ULCOSaveManager::HasSaveFile() const
 {
-	return UGameplayStatics::DoesSaveGameExist(SaveSlotName, SaveUserIndex);
+	for (int32 Slot = 0; Slot <= AutoSlot; ++Slot)
+	{
+		if (SlotExists(Slot)) return true;
+	}
+	return false;
+}
+
+void ULCOSaveManager::ReleaseUnusedPhotoSnapshot(const FString& Snapshot) const
+{
+	FGuid ID;
+	if (!Snapshot.StartsWith(TEXT("Snapshot_")) || !FGuid::ParseExact(Snapshot.Mid(9), EGuidFormats::Digits, ID)) return;
+	for (int32 Slot = 0; Slot <= AutoSlot; ++Slot)
+	{
+		const ULCOSaveGame* Save = ReadSlot(Slot);
+		if (Save && Save->PhotoSnapshot == Snapshot) return;
+	}
+	if (ULCOPhotoSubsystem* Photos = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+	{
+		Photos->RemoveSlotPhotos(Snapshot);
+	}
 }
 
 // 저장
 bool ULCOSaveManager::SaveGame()
 {
+	for (int32 Slot = 0; Slot < ManualSlotCount; ++Slot)
+	{
+		if (!SlotExists(Slot)) return SaveGameToSlot(Slot);
+	}
+	return false;
+}
+
+bool ULCOSaveManager::SaveGameToSlot(int32 Slot)
+{
+	return Slot >= 0 && Slot < ManualSlotCount && WriteSlot(Slot);
+}
+
+void ULCOSaveManager::RequestDeductionAutosave()
+{
+	if (bIsSaving)
+	{
+		DeductionAutosaveWorld = GetGameInstance()->GetWorld();
+		return;
+	}
+	if (!WriteSlot(AutoSlot)) UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] Deduction autosave could not start"));
+}
+
+bool ULCOSaveManager::WriteSlot(int32 Slot)
+{
+	if (Slot < 0 || Slot > AutoSlot || !GetGameInstance()->GetWorld()) return false;
 	// 저장 중에 또 저장 요청이 오면 무시 (전화기 연타 등)
 	if (bIsSaving)
 	{
@@ -168,6 +314,15 @@ bool ULCOSaveManager::SaveGame()
 		SaveData->CompletedFirstConversations = DialogueSubsystem->GetCompletedFirstConversations();
 	}
 
+	// Preserve skip history even when overwriting the only slot containing a previously read line.
+	TSet<FString> ReadLines = GetSavedDialogueLines();
+	if (const ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem(GetGameInstance()))
+	{
+		ReadLines.Append(DialogueSubsystem->GetReadDialogueLines());
+	}
+	SaveData->ReadDialogueLines = ReadLines.Array();
+	SaveData->ReadDialogueLines.Sort();
+
 	// [이정표] 달성한 이정표 목표 문구 키
 	if (const ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
 	{
@@ -182,6 +337,19 @@ bool ULCOSaveManager::SaveGame()
 		SaveData->TimeOfDay = LCOGameInstance->GetCurrentTimeOfDay();
 	}
 
+	if (ULCOPhotoSubsystem* Photos = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+	{
+		SaveData->PhotoSnapshot = TEXT("Snapshot_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		if (!Photos->CommitSessionToSlot(SaveData->PhotoSnapshot))
+		{
+			Photos->RemoveSlotPhotos(SaveData->PhotoSnapshot);
+			return false;
+		}
+	}
+	const ULCOSaveGame* Previous = GetReadableSlotName(Slot) == GetSlotName(Slot) ? ReadSlot(Slot) : nullptr;
+	PreviousPhotoSnapshot = Previous ? Previous->PhotoSnapshot : FString();
+	PendingSavedDialogueLines = SaveData->ReadDialogueLines;
+	PendingPhotoSnapshot = SaveData->PhotoSnapshot;
 	bIsSaving = true;
 	OnSaveStarted.Broadcast();
 
@@ -197,36 +365,39 @@ bool ULCOSaveManager::SaveGame()
 	// 비동기 저장 (게임이 멈추지 않음). 완료되면 HandleAsyncSaveFinished 호출
 	FAsyncSaveGameToSlotDelegate SavedDelegate;
 	SavedDelegate.BindUObject(this, &ULCOSaveManager::HandleAsyncSaveFinished);
-	UGameplayStatics::AsyncSaveGameToSlot(SaveData, SaveSlotName, SaveUserIndex, SavedDelegate);
+	UGameplayStatics::AsyncSaveGameToSlot(SaveData, GetSlotName(Slot), SaveUserIndex, SavedDelegate);
 
 	return true;
 }
 
 void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int32 UserIndex, bool bSuccess)
 {
+	ReleaseUnusedPhotoSnapshot(bSuccess ? PreviousPhotoSnapshot : PendingPhotoSnapshot);
+	PreviousPhotoSnapshot.Reset();
+	PendingPhotoSnapshot.Reset();
 	bIsSaving = false;
-
-	// [사진] 저장에 성공했을 때만 이번 플레이 사진(_Session)을 슬롯 폴더로 복사 → 세이브와 사진이 항상 같은 시점
-	if (bSuccess)
-	{
-		if (ULCOPhotoSubsystem* PhotoSubsystem = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
-		{
-			PhotoSubsystem->CommitSessionToSlot(SlotName);
-		}
-	}
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame finished: Slot = %s, Success = %s"),
 		*SlotName, bSuccess ? TEXT("true") : TEXT("false"));
 
+	if (bSuccess) SavedDialogueLines.GetValue().Append(PendingSavedDialogueLines);
+	PendingSavedDialogueLines.Reset();
+	const TWeakObjectPtr<UWorld> QueuedWorld = DeductionAutosaveWorld;
+	DeductionAutosaveWorld.Reset();
 	OnSaveFinished.Broadcast(bSuccess);
+	if (QueuedWorld.IsValid() && QueuedWorld.Get() == GetGameInstance()->GetWorld()) RequestDeductionAutosave();
 }
 
 // 이어하기 / 불러오기
 bool ULCOSaveManager::StartContinue()
 {
-	// 세이브 파일 읽기
-	if (!LoadSaveFile())
+	return StartContinueFromSlot(FindLatestSlot());
+}
+
+bool ULCOSaveManager::StartContinueFromSlot(int32 Slot)
+{
+	if (bIsSaving || !LoadSlot(Slot))
 	{
 		return false;
 	}
@@ -257,13 +428,13 @@ bool ULCOSaveManager::StartContinue()
 
 bool ULCOSaveManager::LoadSaveFile()
 {
-	if (!HasSaveFile())
-	{
-		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] LoadSaveFile failed: no save file"));
-		return false;
-	}
+	return LoadSlot(FindLatestSlot());
+}
 
-	LoadedSaveGame = Cast<ULCOSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlotName, SaveUserIndex));
+bool ULCOSaveManager::LoadSlot(int32 Slot)
+{
+	LoadedSlotName.Reset();
+	LoadedSaveGame = ReadSlot(Slot);
 	if (!LoadedSaveGame)
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] LoadSaveFile failed: invalid save data"));
@@ -275,6 +446,7 @@ bool ULCOSaveManager::LoadSaveFile()
 		LoadedSaveGame->SaveVersion, *LoadedSaveGame->MapName, *LoadedSaveGame->ChapterID.ToString(),
 		*LoadedSaveGame->ObjectiveID.ToString(), *LoadedSaveGame->SavedTime.ToString());
 
+	LoadedSlotName = GetReadableSlotName(Slot);
 	UpgradeSaveData(LoadedSaveGame);
 
 	return true;
@@ -312,7 +484,7 @@ bool ULCOSaveManager::ApplyLoadedData()
 		{
 			EntryIDs.Add(Entry.EntryID);
 		}
-		PhotoSubsystem->RestoreFromSlot(SaveSlotName, EntryIDs);
+		PhotoSubsystem->RestoreFromSlot(LoadedSaveGame->PhotoSnapshot.IsEmpty() ? LoadedSlotName : LoadedSaveGame->PhotoSnapshot, EntryIDs);
 	}
 
 	// [수첩] 기존 기록을 비우고 저장된 기록으로 다시 채움
@@ -350,6 +522,7 @@ bool ULCOSaveManager::ApplyLoadedData()
 	if (ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem(GetGameInstance()))
 	{
 		DialogueSubsystem->RestoreCompletedFirstConversations(LoadedSaveGame->CompletedFirstConversations);
+		DialogueSubsystem->RestoreReadDialogueLines(LoadedSaveGame->ReadDialogueLines);
 	}
 	else
 	{

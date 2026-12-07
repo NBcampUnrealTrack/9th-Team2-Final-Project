@@ -4,6 +4,7 @@
 #include "Animation/AnimationAsset.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Game/LCOViewFocusComponent.h"
@@ -12,8 +13,19 @@
 #include "Kismet/GameplayStatics.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Sound/SoundBase.h"
+#include "Story/LCOStorySubsystem.h"
 #include "TimerManager.h"
 #include "UI/LCODialogueSubsystem.h"
+
+namespace
+{
+	ULCODialogueSubsystem* FindDialogueSubsystem(const UObject* WorldContextObject)
+	{
+		const APlayerController* PlayerController = UGameplayStatics::GetPlayerController(WorldContextObject, 0);
+		const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+		return LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	}
+}
 
 ALCOPassingFigureScare::ALCOPassingFigureScare()
 {
@@ -47,13 +59,31 @@ void ALCOPassingFigureScare::BeginPlay()
 	if (!bArmed && !bHasTriggered)
 	{
 		BindRequiredActors(true);
+		BindArmStateFlag(true);
 	}
 
 	// 배치 실수 확인용
-	if (!IsValid(FigureActor) || RequiredInteractedActors.IsEmpty())
+	// 빈 칸(삭제된 액터를 가리키던 참조 등)은 발동할 수 없으므로 따로 경고
+	int32 EmptySlots = 0;
+	for (const AActor* Actor : RequiredInteractedActors)
 	{
-		UE_LOG(LogLCOCore, Warning, TEXT("[LCOPassingFigureScare] %s: FigureActor = %s, RequiredInteractedActors = %d"),
-			*GetName(), *GetNameSafe(FigureActor), RequiredInteractedActors.Num());
+		if (!IsValid(Actor))
+		{
+			++EmptySlots;
+		}
+	}
+
+	if (EmptySlots > 0)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOPassingFigureScare] %s: RequiredInteractedActors has %d empty slot(s) of %d (deleted actor?)"),
+			*GetName(), EmptySlots, RequiredInteractedActors.Num());
+	}
+
+	const int32 ValidRequiredActors = RequiredInteractedActors.Num() - EmptySlots;
+	if (!IsValid(FigureActor) || (ValidRequiredActors == 0 && ArmStateFlag.IsNone()))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOPassingFigureScare] %s: FigureActor = %s, valid RequiredInteractedActors = %d, ArmStateFlag = %s"),
+			*GetName(), *GetNameSafe(FigureActor), ValidRequiredActors, *ArmStateFlag.ToString());
 	}
 }
 
@@ -62,7 +92,106 @@ void ALCOPassingFigureScare::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(SequenceTimer);
 	UnbindDialogue();
 	BindRequiredActors(false);
+	BindArmStateFlag(false);
 	Super::EndPlay(EndPlayReason);
+}
+
+void ALCOPassingFigureScare::BindArmStateFlag(bool bBind)
+{
+	if (!bBind)
+	{
+		if (ULCOStorySubsystem* StorySubsystem = BoundStorySubsystem.Get())
+		{
+			StorySubsystem->OnStateFlagChanged.RemoveDynamic(this, &ThisClass::HandleStateFlagChanged);
+		}
+		BoundStorySubsystem.Reset();
+		return;
+	}
+
+	if (ArmStateFlag.IsNone())
+	{
+		return;
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	ULCOStorySubsystem* StorySubsystem = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	if (!StorySubsystem)
+	{
+		return;
+	}
+
+	// 맵에 들어올 때 이미 켜져 있으면 이전에 지나간 것 (독백 볼륨은 다시 나오지 않으므로 기다리지 않음)
+	if (StorySubsystem->HasStateFlag(ArmStateFlag))
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: ArmStateFlag %s already set, not waiting"),
+			*GetName(), *ArmStateFlag.ToString());
+		return;
+	}
+
+	BoundStorySubsystem = StorySubsystem;
+	StorySubsystem->OnStateFlagChanged.AddUniqueDynamic(this, &ThisClass::HandleStateFlagChanged);
+}
+
+void ALCOPassingFigureScare::HandleStateFlagChanged(FName FlagName, bool bIsSet)
+{
+	if (!bIsSet || FlagName != ArmStateFlag)
+	{
+		return;
+	}
+
+	if (TryArm(TEXT("StateFlag")))
+	{
+		WaitDialogueThenStart(ArmWaitDialogueID);
+	}
+}
+
+bool ALCOPassingFigureScare::TryArm(const TCHAR* Reason)
+{
+	if (bArmed || bHasTriggered)
+	{
+		return false;
+	}
+
+	if (!Condition.IsMet(this))
+	{
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Condition not met (%s)"), *GetName(), Reason);
+		return false;
+	}
+
+	bArmed = true;
+	BindRequiredActors(false);
+	BindArmStateFlag(false);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Armed (%s)"), *GetName(), Reason);
+	return true;
+}
+
+void ALCOPassingFigureScare::WaitDialogueThenStart(FName WaitDialogueID)
+{
+	// 기다릴 대화를 정하지 않았으면 지금 열린 대화창만 확인 (같은 프레임에 열리는 대화창까지 보도록 한 프레임 뒤)
+	if (WaitDialogueID.IsNone())
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::CheckDialogueThenStart);
+		return;
+	}
+
+	ULCODialogueSubsystem* DialogueSubsystem = FindDialogueSubsystem(this);
+	if (!DialogueSubsystem)
+	{
+		GetWorldTimerManager().SetTimer(SequenceTimer, this, &ThisClass::BeginSequence, FMath::Max(StartDelay, 0.01f), false);
+		return;
+	}
+
+	// 대화가 아직 안 열렸어도(독백 볼륨이 시점을 돌리는 중) 그 대화가 끝날 때까지 기다림
+	PendingDialogueID = WaitDialogueID;
+	BoundDialogueSubsystem = DialogueSubsystem;
+	DialogueSubsystem->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Waiting for dialogue %s to finish"), *GetName(), *WaitDialogueID.ToString());
 }
 
 void ALCOPassingFigureScare::BindRequiredActors(bool bBind)
@@ -92,23 +221,10 @@ void ALCOPassingFigureScare::BindRequiredActors(bool bBind)
 
 void ALCOPassingFigureScare::HandleRequiredInteracted(ULCOInteractComponent* Component, AActor* Interactor)
 {
-	if (bArmed || bHasTriggered || !Cast<ALCOPlayerCharacter>(Interactor))
+	if (!Cast<ALCOPlayerCharacter>(Interactor) || !TryArm(TEXT("Interacted")))
 	{
 		return;
 	}
-
-	if (!Condition.IsMet(this))
-	{
-		// Log Test
-		UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Condition not met"), *GetName());
-		return;
-	}
-
-	bArmed = true;
-	BindRequiredActors(false);
-
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Armed"), *GetName());
 
 	// 상호작용 직후 대화창이 열리므로 한 프레임 뒤에 대화 여부 확인
 	GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::CheckDialogueThenStart);
@@ -139,6 +255,12 @@ void ALCOPassingFigureScare::CheckDialogueThenStart()
 
 void ALCOPassingFigureScare::HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally)
 {
+	// 기다리는 대화가 정해져 있으면 그 대화가 끝날 때만
+	if (!PendingDialogueID.IsNone() && FinishedDialogueID != PendingDialogueID)
+	{
+		return;
+	}
+
 	UnbindDialogue();
 	GetWorldTimerManager().SetTimer(SequenceTimer, this, &ThisClass::BeginSequence, FMath::Max(StartDelay, 0.01f), false);
 }
@@ -151,6 +273,7 @@ void ALCOPassingFigureScare::UnbindDialogue()
 		DialogueSubsystem->OnDialogueFinished.RemoveDynamic(this, &ThisClass::HandleAfterDialogueFinished);
 	}
 	BoundDialogueSubsystem.Reset();
+	PendingDialogueID = NAME_None;
 }
 
 void ALCOPassingFigureScare::BeginSequence()
@@ -165,7 +288,11 @@ void ALCOPassingFigureScare::BeginSequence()
 	ViewFocus->StartFocus(this, 0.f);
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Sequence started"), *GetName());
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOPassingFigureScare] %s: Sequence started (listeners = %s)"),
+		*GetName(), OnSequenceStarted.IsBound() ? TEXT("yes") : TEXT("no"));
+
+	// 실제 시작에서만 방송 (LoadActorState에서는 방송하지 않음)
+	OnSequenceStarted.Broadcast(this);
 
 	GetWorldTimerManager().SetTimer(SequenceTimer, this, &ThisClass::StartFigure, FMath::Max(FigureLeadTime, 0.01f), false);
 }
@@ -360,6 +487,7 @@ void ALCOPassingFigureScare::LoadActorState_Implementation(const FLCOActorSaveSt
 		bArmed = true;
 		bHasTriggered = true;
 		BindRequiredActors(false);
+		BindArmStateFlag(false);
 	}
 
 	SetFigureVisible(false);

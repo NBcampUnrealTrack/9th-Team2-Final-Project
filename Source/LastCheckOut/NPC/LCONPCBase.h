@@ -79,6 +79,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	virtual void OnConstruction(const FTransform& Transform) override;
+
 	virtual void PossessedBy(AController* NewController) override;
 
 	// 대화 DataTable 등에서 NPC를 식별하는 ID
@@ -132,6 +134,33 @@ protected:
 
 private:
 	TWeakObjectPtr<AActor> CarriedProp;
+
+	// 대화하는 동안 앞에 붙인 물건(카트)을 그 자리에 잠시 내려놓는다. 몸을 돌려도 카트가 따라 돌며 플레이어와 겹치지 않게 한다.
+	// 손(소켓)에 든 물건은 내려놓지 않는다. 내려놓아도 CarriedProp은 그대로 두어, 대화가 끝나면 같은 자리를 다시 잡는다.
+	void ParkCarriedProp();
+
+	// 내려놓았던 물건을 놓기 전과 같은 위치로 다시 붙이고 상체 동작을 되돌린다.
+	void RegrabParkedProp();
+
+	// 내려놓은 상태 정보를 지운다. (물건을 완전히 놓거나 다시 잡을 때)
+	void ClearParkedPropState();
+
+	// 대화가 끝난 뒤 카트를 놓았던 방향으로 몸을 되돌린다. 다 돌면 카트를 다시 잡고 BT를 재개한다.
+	void TickReturnToParkedProp(float DeltaSeconds);
+
+	// 대화 동안 물건을 내려놓은 상태인지
+	bool bPropParked = false;
+
+	// 대화가 끝나고 카트 쪽으로 몸을 되돌리는 중인지
+	bool bReturningToParkedProp = false;
+
+	// 몸을 되돌리기 시작한 뒤 지난 시간(초). 너무 오래 걸리면 바로 맞춘다.
+	float ReturnToPropElapsed = 0.f;
+
+	// 내려놓기 직전의 NPC 기준 물건 위치/방향, NPC 방향, 상체 동작
+	FTransform ParkedPropRelative;
+	FRotator ParkedActorRotation = FRotator::ZeroRotator;
+	ENPCUpperBodyState ParkedUpperBodyState = ENPCUpperBodyState::None;
 #pragma endregion
 
 #pragma region 상체 상태
@@ -169,6 +198,14 @@ public:
 	// 의자에 앉혀 둔 채 시작하는 NPC(교수 등)용. 일어서기 몽타주의 Standing 노티파이로 평소처럼 일어난다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
 	bool bStartSitting = false;
+
+	// 에디터에서 배치한 위치. 캡슐이 카운터/계단과 겹치면 플레이 시작 전에 위로 밀려 올라가므로,
+	// bStartSitting NPC는 앉기 잠금 뒤 이 위치로 되돌린다. OnConstruction에서 에디터 월드일 때만 저장한다.
+	UPROPERTY(VisibleInstanceOnly, Category = "NPC|Pose")
+	FVector PlacedLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "NPC|Pose")
+	bool bHasPlacedLocation = false;
 
 	// 앉아 있을 때 애님 BP가 반복 재생할 모션. 비우면 ABP 기본값(Sit_Chair_Idle)을 쓴다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
@@ -288,6 +325,9 @@ protected:
 	float TurnInterpSpeed = 6.f;
 
 private:
+	// 대화 때문에 멈췄던 BT를 다시 이어서 실행한다.
+	void ResumeLogicAfterConversation();
+
 	TWeakObjectPtr<AActor> ConversationPartner;
 
 	bool bInConversation = false;

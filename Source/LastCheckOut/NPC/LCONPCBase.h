@@ -173,8 +173,37 @@ public:
 	UFUNCTION(BlueprintPure, Category = "NPC|Pose")
 	ENPCUpperBodyState GetUpperBodyState() const { return bInConversation ? ENPCUpperBodyState::Talk : UpperBodyState; }
 
+	// 멈춰 서 있을 때 상체에 섞을 대기 자세. 비우면 이동 블렌드 스페이스의 일반 서 있기 그대로다. 직원은 AS_Polite_Idle(배꼽손)처럼 NPC마다 지정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> IdleAnim;
+
+	// 대기 자세를 섞는 비율(0~1)을 한 프레임 진행해 돌려준다. 애님 블루프린트가 매 프레임 한 번 부른다.
+	// IdleAnimDelay초 넘게 멈춰 서 있을 때만 올라가고, 걷거나 대화·물건 들기·앉기 중이면 내려간다. (활동 지점을 지나며 잠깐 멈출 때 손이 깜빡이지 않게)
+	UFUNCTION(BlueprintCallable, Category = "NPC|Pose")
+	float UpdateIdleAnimAlpha(float DeltaSeconds);
+
+protected:
+	// 이 시간(초) 넘게 멈춰 있어야 대기 자세를 섞기 시작한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimDelay = 0.5f;
+
+	// 이 속도(cm/s)보다 느리면 멈춘 것으로 본다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimSpeedThreshold = 10.f;
+
+	// 대기 자세가 섞여 들어가는 속도 / 풀리는 속도 (FInterpTo 속도)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimBlendInSpeed = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimBlendOutSpeed = 8.f;
+
 private:
 	ENPCUpperBodyState UpperBodyState = ENPCUpperBodyState::None;
+
+	// 멈춰 서 있은 시간(초)과 현재 대기 자세 비율
+	float IdleStillTime = 0.f;
+	float IdleAnimAlpha = 0.f;
 #pragma endregion
 
 #pragma region 자세
@@ -214,6 +243,10 @@ public:
 	// 앉은 채 대화할 때 하체에 재생할 모션. 비우면 ABP 기본값(AS_Sit_03, 다리 꼬기)을 쓴다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
 	TObjectPtr<UAnimSequenceBase> SitTalkAnim;
+
+	// 서서 대화할 때 상체에 재생할 모션. 비우면 ABP 기본값(MTN_N_Idle, 평범하게 서 있기)을 쓴다. 직원은 AS_Polite_Idle처럼 NPC마다 지정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> TalkAnim;
 
 	// 자세 값만 바꾸고 충돌/이동 잠금은 건드리지 않는다. (일어서기 몽타주 시작에서 자세만 먼저 바꿀 때)
 	void SetPostureOnly(ENPCPosture NewPosture) { Posture = NewPosture; }
@@ -492,9 +525,9 @@ public:
 	void SetDebugStatus(const FString& Text) { DebugStatus = Text; }
 
 protected:
-	// NPC 머리 위에 현재 동작(DebugStatus)을 표시한다. 몽타주가 없는 동안 동작을 확인하는 용도이다.
+	// NPC 머리 위에 현재 동작(DebugStatus)을 표시한다. 테스트할 때만 켠다. (패키징용으로 기본은 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Debug")
-	bool bDrawDebugStatus = true;
+	bool bDrawDebugStatus = false;
 
 private:
 	FString DebugStatus;

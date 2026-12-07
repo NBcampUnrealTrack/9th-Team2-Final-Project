@@ -10,6 +10,7 @@
 #include "BrainComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -649,6 +650,35 @@ void ALCONPCBase::TickReturnToParkedProp(float DeltaSeconds)
 	}
 }
 
+#pragma endregion
+
+#pragma region 상체 상태
+float ALCONPCBase::UpdateIdleAnimAlpha(float DeltaSeconds)
+{
+	// 몽타주(문 열기, 닦기 등)는 애님 그래프에서 상체 레이어보다 앞에 있어 레이어에 덮이므로, 재생 중에는 대기 자세를 섞지 않는다.
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const bool bMontagePlaying = AnimInstance && AnimInstance->IsAnyMontagePlaying();
+
+	// 대화 중에도 아래 깔린 대기 자세를 유지한다. (대화 레이어가 위에서 덮으므로 보이지 않고, 대화가 끝나면 손을 풀었다 다시 모으지 않고 바로 이어진다)
+	const ENPCUpperBodyState UpperState = GetUpperBodyState();
+	const bool bStill = GetVelocity().Size2D() < IdleAnimSpeedThreshold;
+	const bool bCanUseIdlePose = IdleAnim
+		&& bStill
+		&& !bMontagePlaying
+		&& GetPosture() == ENPCPosture::Standing
+		&& (UpperState == ENPCUpperBodyState::None || UpperState == ENPCUpperBodyState::Talk);
+
+	IdleStillTime = bCanUseIdlePose ? IdleStillTime + DeltaSeconds : 0.f;
+
+	const float Target = (IdleStillTime >= IdleAnimDelay) ? 1.f : 0.f;
+	const float Speed = (Target > IdleAnimAlpha) ? IdleAnimBlendInSpeed : IdleAnimBlendOutSpeed;
+	IdleAnimAlpha = FMath::FInterpTo(IdleAnimAlpha, Target, DeltaSeconds, Speed);
+	if (IdleAnimAlpha < 0.01f && Target == 0.f)
+	{
+		IdleAnimAlpha = 0.f;
+	}
+	return IdleAnimAlpha;
+}
 #pragma endregion
 
 #pragma region 대화

@@ -71,14 +71,65 @@ Unreal Engine 5.8 기반의 1인칭 심리 서바이벌 호러 / 추리 어드�
 
 ---
 
-## 5. 기술 스택 (Tech Stack)
+## 5. 기술 스택
 
-| 구분 | 기술 |
-|---|---|
-| Engine | Unreal Engine 5.8 |
-| Language | C++ |
-| Development | C++ / Blueprint |
-| Platform | Windows |
+#### 개발 환경
+
+- **엔진**: Unreal Engine 5.8
+- **언어**: C++, Blueprint
+- **IDE**: JetBrains Rider
+- **버전 관리**: Git + Git LFS (GitHub), SourceTree / GitHub Desktop
+- **브랜치 운영**: `main` (안정화 · 최종본), `dev` (개발 통합)
+- **협업 도구**: Notion, Miro, Discord
+- **플랫폼**: Windows (Steam)
+
+#### 사용 플러그인 / 에셋
+
+사용 플러그인 · 모듈
+
+- Enhanced Input: 키 설정 변경이 가능한 입력 시스템
+- AI Module / Navigation System: NPC · 관리인 AI
+- Level Sequence (Sequencer): 컷신 · 연출
+- UMG / Slate: UI · HUD
+- Gameplay Tags: 상태 · 조건 관리
+- Live Link · Control Rig: 메타휴먼 애니메이션
+- HDRI Backdrop: 야외 하늘 · 조명
+- Data Validation: 에셋 참조 검사
+- Modeling Tools: 에디터 내 간단한 모델링
+- Apple ARKit Face Support : 메타휴먼 얼굴 캡처(Live Link Face)에 쓰임
+- Model Context Protocol / AllToolsets : 개발 보조용(Claude 연동)
+- Movie Player : 로딩 화면에 쓰임
+- Niagara : 먼지 파티클(엔진 기본 기능)
+- Physics Core, Developer Settings, Asset Registry 등 : 엔진 기본 모듈
+
+마켓플레이스 에셋
+
+- 캐릭터 · 애니메이션
+    - MetaHuman (Fab)
+    - City Sample Crowd
+    - Free Animation Library, Sample Animation Pack
+    - Free Interaction Animation, FLife Anim Pack
+    - Paragon Animations Retargeted To Manny
+    - PHOTOGRAPHER
+    - HS_Business_Suit_55
+- 환경 · 소품
+    - Survival Horror Props
+    - Old Wooden Furniture, Free Furniture Pack, Wabi Sabi Interior
+    - Classic Office, Golden Pub, Industrial Restaurant Kitchen Bar Pack
+    - Underground Tunnel, Overgrown Factory ENV, Safe House, Jobsite
+    - City Park, Iceland Environment, Quixel Megascans
+    - Indoor Plant Pack, Modern Luxury Bed, Luggage Cart, Elevator
+    - BefourStudios – Motel Reception Interior
+    - Store Props Collection
+    - Table Set 01
+    - Tirgames Assets – Restroom
+    - Road Barrier 01
+    - 3DModel_FuseBox
+    - Flant: Low Poly Trees Free, Monstera
+    - FreeAS
+- 효과
+    - Dynamic Flashlight
+    - Blood Decals, Footprint
 
 ## 6. 팀원 및 역할 (Team & Roles)
 

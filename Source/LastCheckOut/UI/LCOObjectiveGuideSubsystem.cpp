@@ -8,9 +8,11 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/LCOWaypointMarker.h"
+#include "Game/LCOPhotoQuestSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 #include "Inventory/InventoryComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
@@ -26,6 +28,80 @@
 namespace
 {
 	constexpr double CaptionCheckInterval = 0.25;
+}
+
+ULCOObjectiveGuideSubsystem::ULCOObjectiveGuideSubsystem()
+{
+	auto AddDefinition = [this](ELCOObjectiveTrack Track, const TCHAR* Key, const TCHAR* Show, const TCHAR* Previous, const TCHAR* Complete)
+	{
+		FLCOObjectiveDefinition Def;
+		Def.Track = Track;
+		Def.ObjectiveKey = Key;
+		Def.RequiredStateFlag = Show;
+		Def.RequiredCompletedObjective = Previous;
+		Def.CompleteStateFlag = Complete;
+		ObjectiveDefinitions.Add(Def);
+	};
+	AddDefinition(ELCOObjectiveTrack::Photo, TEXT("OBJECTIVE_SUB_PHOTO_OUTDOOR"), TEXT("PhotoQuest_Accepted"), TEXT(""), TEXT("PhotoQuest_OutdoorDone"));
+	AddDefinition(ELCOObjectiveTrack::Photo, TEXT("OBJECTIVE_SUB_PHOTO_MAIN"), TEXT(""), TEXT("OBJECTIVE_SUB_PHOTO_OUTDOOR"), TEXT("PhotoQuest_ReadyToReport"));
+	AddDefinition(ELCOObjectiveTrack::Photo, TEXT("OBJECTIVE_SUB_PHOTO_REPORT"), TEXT(""), TEXT("OBJECTIVE_SUB_PHOTO_MAIN"), TEXT("PhotoQuest_Reported"));
+	AddDefinition(ELCOObjectiveTrack::Bartender, TEXT("OBJECTIVE_SUB_BARTENDER_LIQUEUR"), TEXT("BT_Q1_Accepted"), TEXT(""), TEXT("BT_Q1_Done"));
+	AddDefinition(ELCOObjectiveTrack::Bartender, TEXT("OBJECTIVE_SUB_BARTENDER_COFFEE"), TEXT("BT_Q1_Done"), TEXT("OBJECTIVE_SUB_BARTENDER_LIQUEUR"), TEXT("BT_Q2_Done"));
+}
+
+void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
+{
+	if (Track != ELCOObjectiveTrack::Main && Track != ELCOObjectiveTrack::Photo && Track != ELCOObjectiveTrack::Bartender) return;
+	if (TrackedTrack == Track) return;
+	TrackedTrack = Track;
+	bReturnToMainAfterCompletion = false;
+	RemoveGuideWidget();
+	RefreshGuide();
+	OnTrackedTrackChanged.Broadcast(TrackedTrack);
+}
+
+TArray<FLCOActiveObjective> ULCOObjectiveGuideSubsystem::GetActiveObjectives() const
+{
+	TArray<FLCOActiveObjective> Result;
+	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+	{
+		const FName Key = CurrentObjectiveKeys.FindRef(Track);
+		if (Key.IsNone() || IsGuideObjectiveCompleted(Key)) continue;
+		FLCOActiveObjective Entry;
+		Entry.Track = Track;
+		Entry.ObjectiveKey = Key;
+		Result.Add(Entry);
+	}
+	return Result;
+}
+
+void ULCOObjectiveGuideSubsystem::RestoreObjectiveTracks(ELCOObjectiveTrack Track, const TMap<ELCOObjectiveTrack, FName>& Keys)
+{
+	CurrentObjectiveKeys = Keys;
+	KnownObjectiveTracks.Reset();
+	for (const auto& Pair : Keys) KnownObjectiveTracks.Add(Pair.Value, Pair.Key);
+	TrackedTrack = Track;
+	bReturnToMainAfterCompletion = false;
+	RestartCurrentWorld();
+	OnTrackedTrackChanged.Broadcast(TrackedTrack);
+}
+
+ELCOObjectiveTrack ULCOObjectiveGuideSubsystem::ResolveObjectiveTrack(FName Key) const
+{
+	if (const ELCOObjectiveTrack* Track = KnownObjectiveTracks.Find(Key)) return *Track;
+	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions) if (Def.ObjectiveKey == Key) return Def.Track;
+	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	FLCONotebookEntry Entry;
+	if (Notebook && Notebook->FindEntry(Key, Entry)) return Entry.ObjectiveTrack;
+	return ELCOObjectiveTrack::Main;
+}
+
+void ULCOObjectiveGuideSubsystem::RecordObjectiveKey(FName Key)
+{
+	if (Key.IsNone() || CompletedGuideObjectives.Contains(Key)) return;
+	CompletedGuideObjectives.Add(Key);
+	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective completed: %s"), *Key.ToString());
 }
 
 void ULCOObjectiveGuideSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -168,10 +244,6 @@ void ULCOObjectiveGuideSubsystem::TryStartForWorld(UWorld* World)
 	{
 		Found.Add(*It);
 	}
-	if (Found.IsEmpty())
-	{
-		return;
-	}
 
 	// Order 순 (같으면 이름 순으로 항상 같은 결과)
 	Found.Sort([](const ALCOWaypointMarker& A, const ALCOWaypointMarker& B)
@@ -268,6 +340,12 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 		return Notebook && Notebook->HasReceivedDialogueEvent(Value);
 	}
 
+	case ELCOWaypointCompleteCondition::PhotoSpotCaptured:
+	{
+		const ULCOPhotoQuestSubsystem* PhotoQuest = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOPhotoQuestSubsystem>() : nullptr;
+		return PhotoQuest && PhotoQuest->IsSpotCaptured(Value);
+	}
+
 	case ELCOWaypointCompleteCondition::None:
 	default:
 		return false;
@@ -277,84 +355,143 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 void ULCOObjectiveGuideSubsystem::RefreshGuide()
 {
 	UWorld* World = ActiveWorld.Get();
-	if (!World || bRefreshing)
+	if (!World) return;
+	if (bRefreshing)
 	{
+		bRefreshPending = true;
 		return;
 	}
+	bRefreshPending = false;
 	TGuardValue<bool> RefreshGuard(bRefreshing, true);
-
-	// 이어하기 / 맵 이동: 로딩 화면이 끝난 뒤 판정 (세이브 복원이 끝난 상태로 판정하기 위해)
-	if (IsLoadingScreenActive())
-	{
-		bWaitingForLoading = true;
-		return;
-	}
+	if (IsLoadingScreenActive()) { bWaitingForLoading = true; return; }
 	bWaitingForLoading = false;
-
-	// 인벤토리 변화 감지 (아이템 조건용)
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	APlayerController* PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(World) : nullptr;
-	if (APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr)
-	{
-		if (!BoundInventory.IsValid() || BoundInventory->GetOwner() != Pawn)
-		{
-			BindInventory(Pawn);
-		}
-	}
-
-	// 표시 중: 달성했는지만 확인 (연출이 끝나면 Tick에서 다음 마커)
-	if (GuideWidget)
-	{
-		ALCOWaypointMarker* Marker = ActiveMarker.Get();
-		bool bNeedsPawn = false;
-		if (!bActiveCompleted && Marker && IsCompleteConditionMet(Marker, bNeedsPawn))
-		{
-			UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective complete: %s"), *GetMarkerObjectiveKey(Marker).ToString());
-			bActiveCompleted = true;
-			RecordGuideObjectiveCompleted(Marker);
-			GuideWidget->CompleteObjective();
-		}
-		return;
-	}
-
-	// 다음에 표시할 마커: 표시 조건을 만족하고 아직 달성하지 않은 것 중 Order가 가장 작은 것
-	// 이미 달성 조건을 만족하면 연출 없이 기록만 남기고 다음으로
+	APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(World) : nullptr;
+	if (APawn* Pawn = PC ? PC->GetPawn() : nullptr)
+		if (!BoundInventory.IsValid() || BoundInventory->GetOwner() != Pawn) BindInventory(Pawn);
+	const UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	const int32 PreviousCompletedCount = CompletedGuideObjectives.Num();
+	const FName PreviousTrackedKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	TMap<ELCOObjectiveTrack, TWeakObjectPtr<ALCOWaypointMarker>> SelectedMarkers;
+	TSet<ELCOObjectiveTrack> DefinitionTracks;
 	bWaitingForPawn = false;
-	for (const TWeakObjectPtr<ALCOWaypointMarker>& MarkerPtr : WorldMarkers)
+
+	// Resolve each track independently. Completing an untracked objective has no HUD animation.
+	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
 	{
-		ALCOWaypointMarker* Marker = MarkerPtr.Get();
-		const FName ObjectiveKey = GetMarkerObjectiveKey(Marker);
-		if (ObjectiveKey.IsNone() || IsGuideObjectiveCompleted(ObjectiveKey) || !IsShowConditionMet(Marker))
+		FName SelectedKey;
+		bool bHasDefinitions = false;
+		const bool bTrackHasMapMarkers = WorldMarkers.ContainsByPredicate([Track](const TWeakObjectPtr<ALCOWaypointMarker>& Ptr)
 		{
-			continue;
+			return Ptr.IsValid() && Ptr->Track == Track;
+		});
+		const FName CachedKey = CurrentObjectiveKeys.FindRef(Track);
+		const bool bCachedDefinition = ObjectiveDefinitions.ContainsByPredicate([Track, CachedKey](const FLCOObjectiveDefinition& Def)
+		{
+			return Def.Track == Track && Def.ObjectiveKey == CachedKey;
+		});
+		// Photo always uses definitions. Other subtracks can be authored with markers,
+		// and keep their marker objective when travelling through a map without it.
+		const bool bUseDefinitions = Track == ELCOObjectiveTrack::Photo ||
+			(Track != ELCOObjectiveTrack::Main && !bTrackHasMapMarkers && (CachedKey.IsNone() || bCachedDefinition));
+		for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions)
+		{
+			if (Def.Track != Track || !bUseDefinitions) continue;
+			bHasDefinitions = true;
+			KnownObjectiveTracks.Add(Def.ObjectiveKey, Track);
+			if (IsGuideObjectiveCompleted(Def.ObjectiveKey)) continue;
+			if (!Def.RequiredStateFlag.IsNone() && (!Story || !Story->HasStateFlag(Def.RequiredStateFlag))) continue;
+			if (!Def.RequiredCompletedObjective.IsNone() && !IsGuideObjectiveCompleted(Def.RequiredCompletedObjective)) continue;
+			// Reported also proves readiness in older saves: reporting clears ReadyToReport.
+			const bool bReportedPhoto = Track == ELCOObjectiveTrack::Photo && Story && Story->HasStateFlag(TEXT("PhotoQuest_Reported"));
+			if (bReportedPhoto || (!Def.CompleteStateFlag.IsNone() && Story && Story->HasStateFlag(Def.CompleteStateFlag)))
+			{
+				RecordObjectiveKey(Def.ObjectiveKey);
+				continue;
+			}
+			SelectedKey = Def.ObjectiveKey;
+			break;
 		}
 
-		bool bNeedsPawn = false;
-		if (IsCompleteConditionMet(Marker, bNeedsPawn))
+		if (bHasDefinitions) DefinitionTracks.Add(Track);
+		bool bHasMapMarkers = false;
+		for (const TWeakObjectPtr<ALCOWaypointMarker>& Ptr : WorldMarkers)
 		{
-			UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] %s already satisfied -> recorded without display (%s)"),
-				*ObjectiveKey.ToString(), *World->GetMapName());
-			RecordGuideObjectiveCompleted(Marker);
-			continue;
+			ALCOWaypointMarker* Marker = Ptr.Get();
+			if (!Marker || Marker->Track != Track) continue;
+			bHasMapMarkers = true;
+			const FName Key = GetMarkerObjectiveKey(Marker);
+			KnownObjectiveTracks.Add(Key, Track);
+			if (Key.IsNone() || IsGuideObjectiveCompleted(Key) || !IsShowConditionMet(Marker)) continue;
+			// Definitions own progression; matching map markers only supply a location.
+			if (bHasDefinitions)
+			{
+				if (Key != SelectedKey) continue;
+				bool bNeedsPawn = false;
+				if (Marker->GetCompleteCondition() != ELCOWaypointCompleteCondition::None
+					&& IsCompleteConditionMet(Marker, bNeedsPawn)) continue;
+				if (bNeedsPawn) { bWaitingForPawn = true; break; }
+				const ALCOWaypointMarker* Selected = SelectedMarkers.FindRef(Track).Get();
+				if (!Selected || Marker->GetOrder() < Selected->GetOrder()) SelectedMarkers.Add(Track, Marker);
+				continue;
+			}
+			bool bNeedsPawn = false;
+			if (IsCompleteConditionMet(Marker, bNeedsPawn)) { RecordObjectiveKey(Key); continue; }
+			if (bNeedsPawn) { bWaitingForPawn = true; break; }
+			SelectedKey = Key;
+			SelectedMarkers.Add(Track, Marker);
+			break;
 		}
-		if (bNeedsPawn)
-		{
-			// 아이템 보유 여부를 확인한 뒤 표시해야 해서 캐릭터를 기다림
-			bWaitingForPawn = true;
-			return;
-		}
-
-		ShowMarker(Marker);
-		return;
+		if (!SelectedKey.IsNone()) CurrentObjectiveKeys.Add(Track, SelectedKey);
+		else if (bHasDefinitions || bHasMapMarkers || IsGuideObjectiveCompleted(CurrentObjectiveKeys.FindRef(Track))) CurrentObjectiveKeys.Remove(Track);
 	}
+
+	SyncNotebookObjectives();
+	if (PreviousCompletedCount != CompletedGuideObjectives.Num())
+	{
+		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr) Notebook->OnNotebookChanged.Broadcast();
+	}
+	const FName CurrentKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	const bool bTrackedTrackHasCompletedObjective = CompletedGuideObjectives.ContainsByPredicate([this](FName Key)
+	{
+		return ResolveObjectiveTrack(Key) == TrackedTrack;
+	});
+	if (GuideWidget && !bActiveCompleted && IsGuideObjectiveCompleted(DisplayedObjectiveKey))
+	{
+		bActiveCompleted = true;
+		GuideWidget->CompleteObjective();
+	}
+	if (TrackedTrack != ELCOObjectiveTrack::Main && CurrentKey.IsNone() &&
+		(bTrackedTrackHasCompletedObjective || IsGuideObjectiveCompleted(PreviousTrackedKey)))
+	{
+		if (bActiveCompleted) bReturnToMainAfterCompletion = true;
+		else
+		{
+			TrackedTrack = ELCOObjectiveTrack::Main;
+			RemoveGuideWidget();
+			OnTrackedTrackChanged.Broadcast(TrackedTrack);
+		}
+	}
+	if (bActiveCompleted) return;
+	const FName KeyToShow = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	ALCOWaypointMarker* MarkerToShow = SelectedMarkers.FindRef(TrackedTrack).Get();
+	if (GuideWidget && DisplayedObjectiveKey == KeyToShow && ActiveMarker.Get() != MarkerToShow
+		&& DefinitionTracks.Contains(TrackedTrack))
+	{
+		ActiveMarker = MarkerToShow;
+		GuideWidget->SetMarkerTarget(MarkerToShow);
+	}
+	if (GuideWidget && (DisplayedObjectiveKey != KeyToShow || ActiveMarker.Get() != MarkerToShow)) RemoveGuideWidget();
+	if (!GuideWidget && !KeyToShow.IsNone()) ShowMarker(MarkerToShow, KeyToShow);
 }
 
-void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker)
+void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey)
 {
 	UWorld* World = ActiveWorld.Get();
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	APlayerController* PlayerController = (World && LocalPlayer) ? LocalPlayer->GetPlayerController(World) : nullptr;
-	if (!PlayerController || !Marker || GuideWidget)
+	if (!PlayerController || GuideWidget || (ObjectiveKey.IsNone() && !Marker))
 	{
 		return;
 	}
@@ -374,18 +511,19 @@ void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker)
 	}
 
 	ActiveMarker = Marker;
+	DisplayedObjectiveKey = ObjectiveKey.IsNone() ? GetMarkerObjectiveKey(Marker) : ObjectiveKey;
 	bActiveCompleted = false;
 
 	GuideWidget->AddToViewport(ViewportZOrder);
 	GuideWidget->SetSuppressed(IsGuideSuppressed());
-	GuideWidget->StartGuide(Marker, /*bFirstInMap*/ !bShownGuideInActiveWorld);
+	GuideWidget->StartGuide(Marker, /*bFirstInMap*/ !bShownGuideInActiveWorld, DisplayedObjectiveKey);
 	bShownGuideInActiveWorld = true;
 
 	// 화면에 표시되는 목표를 수첩 목표 탭에도 추가
 	SyncNotebookObjectives(Marker);
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Guide shown: %s (Order %d, %s)"),
-		*GetMarkerObjectiveKey(Marker).ToString(), Marker->GetOrder(), *World->GetMapName());
+		*DisplayedObjectiveKey.ToString(), Marker ? Marker->GetOrder() : -1, *World->GetMapName());
 }
 
 void ULCOObjectiveGuideSubsystem::RemoveGuideWidget()
@@ -396,6 +534,7 @@ void ULCOObjectiveGuideSubsystem::RemoveGuideWidget()
 		GuideWidget = nullptr;
 	}
 	ActiveMarker.Reset();
+	DisplayedObjectiveKey = NAME_None;
 	bActiveCompleted = false;
 }
 
@@ -406,6 +545,8 @@ void ULCOObjectiveGuideSubsystem::CleanupGuide()
 
 	ActiveWorld.Reset();
 	WorldMarkers.Reset();
+	bRefreshPending = false;
+	bReturnToMainAfterCompletion = false;
 	bShownGuideInActiveWorld = false;
 	bWaitingForLoading = false;
 	bWaitingForPawn = false;
@@ -521,6 +662,7 @@ bool ULCOObjectiveGuideSubsystem::IsGuideSuppressed()
 
 void ULCOObjectiveGuideSubsystem::Tick(float DeltaTime)
 {
+	if (bRefreshPending) RefreshGuide();
 	if (bWaitingForPawn)
 	{
 		RefreshGuide();
@@ -536,6 +678,7 @@ void ULCOObjectiveGuideSubsystem::Tick(float DeltaTime)
 	if (GuideWidget->IsFinished())
 	{
 		RemoveGuideWidget();
+		if (bReturnToMainAfterCompletion) SetTrackedTrack(ELCOObjectiveTrack::Main);
 		RefreshGuide();
 		return;
 	}
@@ -591,10 +734,9 @@ void ULCOObjectiveGuideSubsystem::SyncNotebookObjectives(const ALCOWaypointMarke
 		AddNotebookObjective(ObjectiveKey, false);
 	}
 
-	const FName ShownKey = GetMarkerObjectiveKey(ShownMarker);
-	if (!ShownKey.IsNone())
+	for (const FLCOActiveObjective& Objective : GetActiveObjectives())
 	{
-		AddNotebookObjective(ShownKey, true);
+		AddNotebookObjective(Objective.ObjectiveKey, true);
 	}
 }
 
@@ -602,15 +744,24 @@ void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool 
 {
 	UGameInstance* GameInstance = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
 	ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
-	if (ObjectiveKey.IsNone() || !Notebook || Notebook->HasEntry(ObjectiveKey))
+	if (ObjectiveKey.IsNone() || !Notebook)
 	{
 		return;
 	}
 
 	FLCONotebookEntry Entry;
+	if (Notebook->FindEntry(ObjectiveKey, Entry))
+	{
+		const ELCOObjectiveTrack Track = ResolveObjectiveTrack(ObjectiveKey);
+		if (Entry.ObjectiveTrack != Track) { Entry.ObjectiveTrack = Track; Notebook->UpdateEntry(Entry); }
+		return;
+	}
+	Entry.ObjectiveTrack = ResolveObjectiveTrack(ObjectiveKey);
 	Entry.EntryID = ObjectiveKey;
 	Entry.Category = ELCONotebookCategory::Objective;
 	Entry.bIsNew = bIsNew;
+	Entry.Title = FText::FromName(ObjectiveKey);
+	Entry.Description = FText::FromName(ObjectiveKey);
 
 	// 제목 / 설명은 Notebook.csv의 <키>_TITLE / <키>_DESC를 수첩이 언어별로 찾음. 아래는 CSV에 없을 때의 대체 문구
 	if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
@@ -637,6 +788,11 @@ void ULCOObjectiveGuideSubsystem::RestoreCompletedGuideObjectives(const TArray<F
 
 void ULCOObjectiveGuideSubsystem::ResetCompletedGuideObjectives()
 {
+	CurrentObjectiveKeys.Reset();
+	KnownObjectiveTracks.Reset();
+	TrackedTrack = ELCOObjectiveTrack::Main;
+	bReturnToMainAfterCompletion = false;
+	OnTrackedTrackChanged.Broadcast(TrackedTrack);
 	CompletedGuideObjectives.Reset();
 	RestartCurrentWorld();
 }
@@ -656,21 +812,16 @@ void ULCOObjectiveGuideSubsystem::RestartCurrentWorld()
 
 void ULCOObjectiveGuideSubsystem::NotifyLeavingMapByTransition()
 {
-	// 지금 화면에 목표가 표시되어 있을 때만 (달성 연출 중은 제외)
-	const ALCOWaypointMarker* Marker = ActiveMarker.Get();
-	if (!Marker || !GuideWidget || bActiveCompleted || GuideWidget->IsFinished())
+	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
 	{
-		return;
+		const FName Key = CurrentObjectiveKeys.FindRef(Track);
+		for (const auto& Ptr : WorldMarkers)
+		{
+			const ALCOWaypointMarker* Marker = Ptr.Get();
+			if (Marker && Marker->Track == Track && GetMarkerObjectiveKey(Marker) == Key && Marker->ShouldCompleteOnLeaveMap())
+			{ RecordGuideObjectiveCompleted(Marker); break; }
+		}
 	}
-
-	// 달성 조건 없는 목표 + 마커에서 맵을 떠날 때 달성을 켠 경우만 (예: 호텔로 들어가자)
-	// 다른 맵으로 길을 안내하는 마커(출구 안내)나 조건이 있는 목표(E01, E02 등)는 맵을 떠나도 달성 아님
-	if (!Marker->ShouldCompleteOnLeaveMap())
-	{
-		return;
-	}
-
-	RecordGuideObjectiveCompleted(Marker);
 }
 
 TStatId ULCOObjectiveGuideSubsystem::GetStatId() const
@@ -680,7 +831,7 @@ TStatId ULCOObjectiveGuideSubsystem::GetStatId() const
 
 bool ULCOObjectiveGuideSubsystem::IsTickable() const
 {
-	return (GuideWidget != nullptr || bWaitingForPawn) && !IsTemplate();
+	return (GuideWidget != nullptr || bWaitingForPawn || bRefreshPending) && !IsTemplate();
 }
 
 void ULCOObjectiveGuideSubsystem::HandleLanguageChanged(FName NewLanguage)
@@ -698,3 +849,39 @@ void ULCOObjectiveGuideSubsystem::HandleKeyMappingChanged(FName MappingName, FNa
 		GuideWidget->RefreshTexts();
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	ULCOObjectiveGuideSubsystem* GetObjectiveGuideForConsole(UWorld* World)
+	{
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+		return LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+	}
+	FAutoConsoleCommandWithWorldAndArgs GObjectiveTrackCommand(
+		TEXT("LCO.Objective.Track"), TEXT("LCO.Objective.Track <Main|Photo|Bartender>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			ULCOObjectiveGuideSubsystem* Guide = GetObjectiveGuideForConsole(World);
+			if (!Guide || Args.Num() != 1) return;
+			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+				if (Args[0].Equals(StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(Track)), ESearchCase::IgnoreCase))
+				{ Guide->SetTrackedTrack(Track); return; }
+			UE_LOG(LogTemp, Warning, TEXT("Usage: LCO.Objective.Track <Main|Photo|Bartender>"));
+		}));
+	FAutoConsoleCommandWithWorld GObjectiveListCommand(
+		TEXT("LCO.Objective.List"), TEXT("Log current objectives for every track"),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			const ULCOObjectiveGuideSubsystem* Guide = GetObjectiveGuideForConsole(World);
+			if (!Guide) return;
+			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+			{
+				UE_LOG(LogTemp, Log, TEXT("[LCO.Objective] %s: %s%s"),
+					*StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(Track)),
+					*Guide->GetCurrentObjectiveKeys().FindRef(Track).ToString(), Guide->GetTrackedTrack() == Track ? TEXT(" [tracked]") : TEXT(""));
+			}
+		}));
+}
+#endif

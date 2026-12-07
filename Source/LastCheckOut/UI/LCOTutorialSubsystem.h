@@ -4,23 +4,23 @@
 #include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Notebook/LCONotebookTypes.h"
-#include "Story/LCOStoryTypes.h"
 #include "LCOTutorialSubsystem.generated.h"
 
 class APlayerController;
 class ULCOPhoneOverlayWidget;
+class UInventoryComponent;
 
 /**
  * 통화 밖에서 뜨는 튜토리얼 카드 (게임 전체에서 종류마다 한 번만)
  * - Camera  : 촬영 지점(LCOCameraCapturePointComponent) 근처에 처음 들어갔을 때
- * - Notebook: 조합할 수 있는 추리가 처음 생겼을 때 (증거·증언 획득 시 검사)
+ * - Notebook: after acquiring NotebookTutorialTriggerEntry (default E01).
  * - 감각(Sense)은 선배 통화 카드로만 나옴 (LCODialogueWidget)
  *
  * 본 튜토리얼은 Story 상태 플래그 "TUT_SHOWN_<Id>"로 기록 → 세이브에 저장, 새 게임 시 초기화
  * 대화 중·일시정지 중·UI가 열려 있으면 닫힐 때까지 기다렸다가 띄움
  * 카드가 떠 있는 동안 게임 일시정지, F 길게 눌러 닫기
  */
-UCLASS()
+UCLASS(Config = Game)
 class LASTCHECKOUT_API ULCOTutorialSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
@@ -46,14 +46,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LCO|Tutorial", meta = (ClampMin = "0.05"))
 	float HoldToCloseSeconds = 0.7f;
 
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|Tutorial")
+	FName NotebookTutorialTriggerEntry = TEXT("E01");
+
 private:
 	UFUNCTION()
 	void HandleNotebookEntryAdded(const FLCONotebookEntry& Entry);
 
 	UFUNCTION()
-	void HandleStoryFlagUnlocked(ELCOStoryFlag Flag);
+	void HandleInventoryItemAdded(FName ItemID, int32 Quantity);
 
-	// 조합 가능한 추리가 생겼으면 수첩 튜토리얼 요청
+	UFUNCTION()
+	void HandleLoadingFinished(bool bSuccess);
+
+	void HandleWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaTime);
+	void BindInventory(UWorld* World);
+
+	// Existing-save fallback after loading, independent of deduction availability.
 	void CheckNotebookTutorial();
 
 	bool Tick(float DeltaTime);
@@ -61,7 +70,7 @@ private:
 	APlayerController* GetReadyPlayerController() const;
 	void ShowCard(APlayerController* PC, FName TutorialId);
 	void HandleCardHoldComplete();
-	void CloseCard();
+	void CloseCard(bool bImmediate = false);
 
 	static FName MakeShownFlag(FName TutorialId);
 
@@ -71,6 +80,7 @@ private:
 	TObjectPtr<ULCOPhoneOverlayWidget> ActiveCard;
 
 	TWeakObjectPtr<APlayerController> ActivePlayerController;
+	TWeakObjectPtr<UInventoryComponent> BoundInventory;
 	bool bPausedByCard = false;
 	bool bCloseRequested = false;
 

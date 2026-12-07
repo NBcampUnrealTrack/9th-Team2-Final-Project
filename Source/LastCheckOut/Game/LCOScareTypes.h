@@ -32,6 +32,14 @@ struct FLCOScareCondition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|Scare")
 	TArray<FName> RequiredNotebookEntries;
 
+	// Any set flag makes the condition fail.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|Scare")
+	TArray<FName> ForbiddenStateFlags;
+
+	// Any notebook entry present makes the condition fail.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|Scare")
+	TArray<FName> ForbiddenNotebookEntries;
+
 	// 조건을 모두 만족하는지
 	bool IsMet(const UObject* WorldContextObject) const;
 };

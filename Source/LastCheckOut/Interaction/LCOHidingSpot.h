@@ -57,6 +57,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "HidingSpot")
 	float GetCameraBlendTime() const { return CameraBlendTime; }
 
+	// 숨어 있는 동안 마우스로 시점을 돌릴 수 없게 할지
+	UFUNCTION(BlueprintPure, Category = "HidingSpot")
+	bool LocksLookInput() const { return bLockLookWhileHidden; }
+
 	// ULCOHidingComponent에서 숨기 / 나오기가 끝났을 때 호출 (직접 호출하지 말 것)
 	void NotifyEntered(AActor* Hider);
 	void NotifyExited(AActor* Hider, bool bForced);
@@ -105,6 +109,10 @@ protected:
 	// 카메라 전환 블렌드 시간 (초)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "HidingSpot", meta = (ClampMin = "0.0", EditCondition = "bUseHidingCamera"))
 	float CameraBlendTime = 0.3f;
+
+	// true면 숨어 있는 동안 시점 각도 고정 (마우스 회전 무시)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "HidingSpot")
+	bool bLockLookWhileHidden = true;
 
 	// ---------- 상호작용 문구 ----------
 

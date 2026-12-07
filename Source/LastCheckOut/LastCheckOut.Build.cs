@@ -10,13 +10,15 @@ public class LastCheckOut : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		RuntimeDependencies.Add(Path.Combine("$(ProjectDir)", "Localization", "*.csv"), StagedFileType.NonUFS);
+		// 라틴 문자 명조 글꼴 (Noto Serif TTF + 라이선스 OFL.txt). ULCOLocalizationSubsystem이 실행 중에 파일로 읽음
+		RuntimeDependencies.Add(Path.Combine("$(ProjectDir)", "Fonts", "NotoSerif", "*"), StagedFileType.NonUFS);
 	
 		PublicDependencyModuleNames.AddRange(new string[] 
 			{ "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", 
 				"NavigationSystem", "GameplayTasks", "UMG", "Slate", "SlateCore", "MoviePlayer", 
 				"GameplayTags","PhysicsCore", "DeveloperSettings", "LevelSequence", "MovieScene", "Slate", "SlateCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore", "AssetRegistry" });
 
 		PublicIncludePaths.AddRange(new string[]
 		{

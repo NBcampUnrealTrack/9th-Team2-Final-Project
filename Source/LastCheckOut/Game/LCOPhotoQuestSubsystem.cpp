@@ -85,6 +85,10 @@ ULCOPhotoQuestSubsystem::ULCOPhotoQuestSubsystem()
 void ULCOPhotoQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	if (ULCONotebookSubsystem* Notebook = GetGameInstanceSafe()->GetSubsystem<ULCONotebookSubsystem>())
+	{
+		Notebook->OnNotebookChanged.AddUniqueDynamic(this, &ThisClass::RefreshProgressFromNotebook);
+	}
 
 	// 선배 통화 대사 노드 감지
 	if (ULCODialogueSubsystem* Dialogue = Collection.InitializeDependency<ULCODialogueSubsystem>())
@@ -96,6 +100,10 @@ void ULCOPhotoQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULCOPhotoQuestSubsystem::Deinitialize()
 {
+	if (ULCONotebookSubsystem* Notebook = GetGameInstanceSafe()->GetSubsystem<ULCONotebookSubsystem>())
+	{
+		Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::RefreshProgressFromNotebook);
+	}
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (ULCODialogueSubsystem* Dialogue = LocalPlayer->GetSubsystem<ULCODialogueSubsystem>())
@@ -276,6 +284,18 @@ void ULCOPhotoQuestSubsystem::UpdateReadyToReport()
 	}
 }
 
+void ULCOPhotoQuestSubsystem::RefreshProgressFromNotebook()
+{
+	// Also reconstruct the new flag when loading saves made before it existed.
+	if (!IsAccepted()) return;
+	ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
+	if (Story && IsOutdoorComplete() && !Story->HasStateFlag(TEXT("PhotoQuest_OutdoorDone")))
+	{
+		Story->SetStateFlag(TEXT("PhotoQuest_OutdoorDone"));
+	}
+	UpdateReadyToReport();
+}
+
 bool ULCOPhotoQuestSubsystem::IsAccepted() const
 {
 	const ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>();
@@ -312,6 +332,11 @@ ELCOPhotoSpotState ULCOPhotoQuestSubsystem::GetSpotState(FName SpotID) const
 		return ELCOPhotoSpotState::OutdoorFirst;
 	}
 	return ELCOPhotoSpotState::Allowed;
+}
+
+bool ULCOPhotoQuestSubsystem::IsSpotCaptured(FName SpotID) const
+{
+	return HasNotebookEntry(SpotID);
 }
 
 int32 ULCOPhotoQuestSubsystem::GetOutdoorCount() const
@@ -366,6 +391,7 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 
 		if (IsOutdoorComplete())
 		{
+			if (ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>()) Story->SetStateFlag(TEXT("PhotoQuest_OutdoorDone"));
 			ShowMonologueKey(OutdoorDoneKey);
 		}
 		return;
@@ -406,6 +432,7 @@ void ULCOPhotoQuestSubsystem::ResetForTest()
 	if (ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>())
 	{
 		Story->ClearStateFlag(StateFlag_Accepted);
+		Story->ClearStateFlag(TEXT("PhotoQuest_OutdoorDone"));
 		Story->ClearStateFlag(StateFlag_Reported);
 		Story->ClearStateFlag(StateFlag_ReadyToReport);
 	}
@@ -441,7 +468,7 @@ int32 ULCOPhotoQuestSubsystem::CountCaptured(const TArray<FName>& SpotIDs) const
 	int32 Count = 0;
 	for (const FName& SpotID : SpotIDs)
 	{
-		if (HasNotebookEntry(SpotID))
+		if (IsSpotCaptured(SpotID))
 		{
 			++Count;
 		}
@@ -471,4 +498,21 @@ void ULCOPhotoQuestSubsystem::ShowProgress(FName FormatKey, int32 Count, int32 T
 void ULCOPhotoQuestSubsystem::ShowMonologueKey(FName Key) const
 {
 	ULCOMonologueSubsystem::ShowMonologueByKey(GetLocalPlayer()->GetWorld(), Key);
+}
+
+TArray<FLCOPhotoSpotChecklistEntry> ULCOPhotoQuestSubsystem::GetSpotChecklist(FName ObjectiveKey) const
+{
+	const TArray<FName>* IDs = nullptr;
+	if (ObjectiveKey == TEXT("OBJECTIVE_SUB_PHOTO_OUTDOOR")) IDs = &OutdoorSpotIDs;
+	else if (ObjectiveKey == TEXT("OBJECTIVE_SUB_PHOTO_MAIN")) IDs = &MainSpotIDs;
+	TArray<FLCOPhotoSpotChecklistEntry> Result;
+	if (!IDs) return Result;
+	for (FName ID : *IDs)
+	{
+		FLCOPhotoSpotChecklistEntry Entry;
+		Entry.SpotID = ID;
+		Entry.bCaptured = HasNotebookEntry(ID);
+		Result.Add(Entry);
+	}
+	return Result;
 }

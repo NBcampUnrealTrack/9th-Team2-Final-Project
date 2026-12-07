@@ -1,4 +1,5 @@
 #include "Player/LCOPlayerInteractionComponent.h"
+#include "Player/LCOPlayerController.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Core/LCOAchievementSubsystem.h"
 #include "GameFramework/Pawn.h"
@@ -112,6 +113,11 @@ void ULCOPlayerInteractionComponent::NotifyAchievement(const ULCOInteractCompone
 
 void ULCOPlayerInteractionComponent::RefreshFocus()
 {
+	if (IsInteractionBlocked())
+	{
+		SetFocus(nullptr);
+		return;
+	}
 	OnFocusChanged.Broadcast(IsValid(FocusedComponent) ? FocusedComponent.Get() : nullptr);
 }
 
@@ -155,4 +161,10 @@ ULCOInteractComponent* ULCOPlayerInteractionComponent::TraceForInteractable() co
 	}
 
 	return InteractComp;
+}
+bool ULCOPlayerInteractionComponent::IsInteractionBlocked() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const ALCOPlayerController* PC = Pawn ? Cast<ALCOPlayerController>(Pawn->GetController()) : nullptr;
+	return BlockReasons.Num() > 0 || (PC && PC->IsActionRestricted());
 }

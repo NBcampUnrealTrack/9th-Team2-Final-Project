@@ -1,4 +1,5 @@
 #include "UI/LCODialogueChoiceWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -84,8 +85,9 @@ void ULCODialogueChoiceWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& I
 FReply ULCODialogueChoiceWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	// 선택 키 (Enter / Space / 패드 확인 + F): 누르고 있는 반복 입력과 뜬 직후 입력은 버튼에 닿기 전에 먹음
+	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())) return FReply::Handled();
 	const bool bAcceptKey = FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept;
-	if (bAcceptKey || InKeyEvent.GetKey() == EKeys::F)
+	if (bAcceptKey || ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		if (InKeyEvent.IsRepeat() || IsSelectInputLocked())
 		{
@@ -99,7 +101,7 @@ FReply ULCODialogueChoiceWidget::NativeOnPreviewKeyDown(const FGeometry& InGeome
 FReply ULCODialogueChoiceWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	// F = 대사 넘기기 키와 같은 키로 선택 (Enter / Space는 버튼이 직접 처리)
-	if (InKeyEvent.GetKey() == EKeys::F && !InKeyEvent.IsRepeat())
+	if (ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()) && !InKeyEvent.IsRepeat())
 	{
 		if (!IsSelectInputLocked())
 		{

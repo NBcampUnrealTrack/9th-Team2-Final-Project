@@ -33,7 +33,7 @@ public:
 	void SetInteractionBlocked(FName Reason, bool bBlocked);
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")
-	bool IsInteractionBlocked() const { return BlockReasons.Num() > 0; }
+	bool IsInteractionBlocked() const;
 
 	// 현재 바라보는 대상 (없으면 nullptr)
 	UFUNCTION(BlueprintPure, Category = "Interaction")

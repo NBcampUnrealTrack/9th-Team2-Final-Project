@@ -1,4 +1,8 @@
 #include "UI/LCOContainerWidget.h"
+#include "Player/LCOPlayerController.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
@@ -63,19 +67,79 @@ void ULCOContainerWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+FReply ULCOContainerWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (IsInViewport())
+	{
+		const FKey Key = InKeyEvent.GetKey();
+		if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()) || Key == EKeys::Escape) return NativeOnKeyDown(InGeometry, InKeyEvent);
+		if (bWaitConfirmRelease) return FReply::Handled();
+		if (ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()) && InKeyEvent.IsRepeat()) return FReply::Handled();
+		// Interact is now Slate Accept: let a focused button handle it first.
+		// NativeOnKeyDown only provides the fallback when no child consumes the key.
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOContainerWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bWaitConfirmRelease && InMouseEvent.GetEffectingButton() == ConfirmReleaseKey)
+	{
+		bWaitConfirmRelease = false;
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+}
+
+FReply ULCOContainerWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (bWaitConfirmRelease && InKeyEvent.GetKey() == ConfirmReleaseKey)
+	{
+		bWaitConfirmRelease = false;
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
+}
+
 FReply ULCOContainerWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::F)
+	if (IsInViewport() && (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()) || InKeyEvent.GetKey() == EKeys::Escape))
+	{
+		if (!InKeyEvent.IsRepeat()) CloseContainer();
+		return FReply::Handled();
+	}
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey())
+		&& InKeyEvent.GetKey() != EKeys::Gamepad_FaceButton_Bottom && InKeyEvent.GetKey() != EKeys::LeftMouseButton)
+	{
+		if (InKeyEvent.IsRepeat() || bWaitConfirmRelease) return FReply::Handled();
+		TakeSelectedItem();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOContainerWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
 	{
 		CloseContainer();
 		return FReply::Handled();
 	}
-
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (IsInViewport() && bWaitConfirmRelease) return FReply::Handled();
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+		{
+			TakeSelectedItem();
+			return FReply::Handled();
+		}
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FReply ULCOContainerWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())) CloseContainer();
 	// 칸 / 버튼 클릭은 각 버튼이 먼저 처리하므로 여기에는 빈 배경 클릭만 옴
 	return FReply::Handled();
 }
@@ -87,6 +151,8 @@ void ULCOContainerWidget::OpenContainer(ALCOContainer* InContainer, AActor* InIn
 		return;
 	}
 
+	ConfirmReleaseKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F);
+	bWaitConfirmRelease = GetOwningPlayer() && GetOwningPlayer()->IsInputKeyDown(ConfirmReleaseKey);
 	Container = InContainer;
 	Interactor = InInteractor;
 
@@ -284,6 +350,24 @@ void ULCOContainerWidget::HandleItemHighlighted(FName ItemID)
 	}
 }
 
+void ULCOContainerWidget::TakeSelectedItem()
+{
+	FName ItemID = SelectedItemID;
+	if (ItemID.IsNone() && ItemsPanel)
+	{
+		for (UWidget* Child : ItemsPanel->GetAllChildren())
+		{
+			ULCOContainerItemWidget* ItemSlotWidget = Cast<ULCOContainerItemWidget>(Child);
+			if (ItemSlotWidget && (ItemSlotWidget->HasUserFocus(GetOwningPlayer()) || ItemSlotWidget->HasUserFocusedDescendants(GetOwningPlayer())))
+			{
+				ItemID = ItemSlotWidget->GetItemID();
+				break;
+			}
+		}
+	}
+	if (!ItemID.IsNone()) TakeAndRefocus(ItemID, GetListedQuantity(ItemID));
+}
+
 void ULCOContainerWidget::TakeAndRefocus(FName ItemID, int32 ListedQuantity)
 {
 	// 보관 목록의 실제 수량 기준 (칸에 표시된 수량과 다르면 실제 수량 우선)
@@ -479,6 +563,13 @@ void ULCOContainerWidget::FocusSlotNextTick(int32 SlotIndex)
 	{
 		if (ULCOContainerWidget* Self = WeakThis.Get())
 		{
+			// An Accept key-up can be consumed by SButton even when its press was blocked.
+			// Keep focus here until the opening key is released, then focus the requested slot.
+			if (Self->bWaitConfirmRelease && Self->IsInViewport())
+			{
+				Self->SetKeyboardFocus();
+				return true;
+			}
 			Self->SlotFocusTickerHandle.Reset();
 			Self->FocusSlot(SlotIndex);
 		}
@@ -625,12 +716,16 @@ void ULCOContainerWidget::RefreshLocalizedTexts()
 	if (Txt_KeyHint_Take)
 	{
 		// UI.csv CONTAINER_TAKE (꺼내기)
-		Txt_KeyHint_Take->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_TAKE")));
+		Txt_KeyHint_Take->SetText(FText::Format(NSLOCTEXT("LCOContainer", "BoundKeyHint", "{0} [{1}]"),
+			LocalizationSubsystem->GetUIText(TEXT("CONTAINER_TAKE")),
+			ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F).GetDisplayName()));
 	}
 
 	if (Txt_KeyHint_Close)
 	{
-		Txt_KeyHint_Close->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")));
+		Txt_KeyHint_Close->SetText(FText::Format(NSLOCTEXT("LCOContainer", "BoundKeyHint", "{0} [{1}]"),
+			LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")),
+			ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Cancel"), EKeys::RightMouseButton).GetDisplayName()));
 	}
 }
 
@@ -680,7 +775,8 @@ void ULCOContainerWidget::RestoreGameInputMode()
 		if (bContainerInputModeApplied && bRestoreGameInputOnClose && ShouldRestoreGameOnlyInputMode(PC))
 		{
 			UWidgetBlueprintLibrary::SetInputMode_GameOnly(PC);
-			PC->SetShowMouseCursor(bPreviousShowMouseCursor);
+			PC->SetShowMouseCursor(false);
+			ULCODialogueSubsystem::ReapplyActiveDialogueInput(PC);
 		}
 	}
 
@@ -692,12 +788,9 @@ void ULCOContainerWidget::RestoreGameInputMode()
 
 bool ULCOContainerWidget::ShouldRestoreGameOnlyInputMode(APlayerController* PC) const
 {
-	if (!PC || bPreviousShowMouseCursor)
-	{
-		return false;
-	}
-
-	return HasUserFocus(PC) || HasUserFocusedDescendants(PC);
+	if (!PC || UGameplayStatics::IsGamePaused(this)) return false;
+	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC);
+	return !(LCOPC && (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView() || LCOPC->IsDialogueLogOpen()));
 }
 
 FText ULCOContainerWidget::ResolveItemName(FName ItemID) const

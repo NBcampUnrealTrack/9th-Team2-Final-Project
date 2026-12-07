@@ -1,4 +1,5 @@
 #include "Puzzle/LCOPuzzleViewComponent.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "Puzzle/LCOPuzzleBase.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOInteractionReceiver.h"
@@ -80,9 +81,13 @@ bool ULCOPuzzleViewComponent::EnterView(AActor* Interactor)
 	if (!ViewInputComponent)
 	{
 		ViewInputComponent = NewObject<UInputComponent>(this, TEXT("PuzzleViewInput"));
-		ViewInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleLeftClick);
-		ViewInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleExitInput);
 	}
+	ViewInputComponent->KeyBindings.Reset();
+	ViewInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleLeftClick);
+	const FKey CancelKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Cancel"), EKeys::RightMouseButton);
+	ViewInputComponent->BindKey(CancelKey, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleExitInput);
+	if (CancelKey != EKeys::Gamepad_FaceButton_Right)
+		ViewInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleExitInput);
 	PC->PushInputComponent(ViewInputComponent);
 
 	SetComponentTickEnabled(true);

@@ -66,6 +66,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|CameraUI")
 	bool IsCameraMode() const { return bCameraMode; }
+	bool IsCaptureFlashPlaying() const { return bFlashPlaying; }
 
 	// 줌 소리 재생 (뷰파인더에 들어갈 때 카메라 UI 서브시스템이 호출)
 	void PlayZoomSound();

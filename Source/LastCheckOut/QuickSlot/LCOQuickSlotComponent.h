@@ -88,6 +88,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|QuickSlot")
 	bool IsWheelOpen() const { return bWheelOpen; }
 
+	// 휠을 취소로 닫음 (선택 실행 없음, 시점 고정·슬로우 해제). 일시정지 메뉴를 열 때 사용
+	void CancelWheel();
+
 	UInventoryComponent* GetInventory() const;
 	const FItemData* GetSlotItemData(int32 SlotIndex) const;
 
@@ -306,6 +309,7 @@ protected:
 	TArray<FName> SlotItemIDs;
 
 private:
+	bool IsActionRestricted() const;
 	// 컨트롤러 확보 → 입력 바인딩 + 위젯 생성
 	void TrySetupForController(AController* NewController);
 

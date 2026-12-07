@@ -85,7 +85,8 @@ private:
 	// 현재 세이브 형식 버전. 저장 항목을 추가 / 변경하면 1 올리고 UpgradeSaveData에 보정 추가
 	// 1: 첫 버전
 	// 2: 플레이어 위치 / 방향 저장 (이어하기 시 저장한 자리에서 시작)
-	static constexpr int32 CurrentSaveVersion = 2;
+	// 3: ItemID별 일시 버프 목록, 목표 줄기별 현재 키 / 추적 선택
+	static constexpr int32 CurrentSaveVersion = 3;
 
 	// 예전 버전 세이브의 빠진 값 보정 (불러온 직후 호출)
 	void UpgradeSaveData(ULCOSaveGame* SaveData) const;

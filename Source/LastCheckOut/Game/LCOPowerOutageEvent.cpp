@@ -3,12 +3,14 @@
 #include "Game/LCOScareTypes.h"
 #include "Item/LCOFieldItem.h"
 #include "Interaction/LCOOpenableBase.h"
+#include "Save/LCOSaveableActor.h"
 #include "Puzzle/LCOPuzzleBase.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
 #include "Core/LCOAchievementSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "Components/BillboardComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/TimelineComponent.h"
 #include "Components/MeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -106,6 +108,11 @@ void ALCOPowerOutageEvent::StartOutage()
 	Phase = EPhase::Flickering;
 	FlickerStepIndex = 0;
 
+	if (bLockDoorsOnPickup)
+	{
+		LockDoors();
+	}
+
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPowerOutage] %s: Outage start (Flicker = %d)"), *GetName(), FlickerCount);
 
@@ -142,7 +149,10 @@ void ALCOPowerOutageEvent::EnterDark()
 	Phase = EPhase::Dark;
 	GetWorldTimerManager().ClearTimer(FlickerTimer);
 
-	LockDoors();
+	if (!bLockDoorsOnPickup)
+	{
+		LockDoors();
+	}
 	ApplyPhaseVisuals();
 
 	// Log Test
@@ -351,9 +361,33 @@ void ALCOPowerOutageEvent::LockDoors()
 			continue;
 		}
 
-		Door->Close();
-		Door->Lock();
+		if (bCloseDoorsSilently && Door->Implements<ULCOSaveableActor>())
+		{
+			// 불러오기 경로로 상태만 맞춤 → 문 종류별로 애니메이션 · 소리 없이 닫힌 모습 (서랍 등 다른 저장 값은 유지)
+			FLCOActorSaveState State = ILCOSaveableActor::Execute_SaveActorState(Door);
+			State.bIsOpen = false;
+			State.bIsLocked = true;
+			ILCOSaveableActor::Execute_LoadActorState(Door, State);
+
+			// Timeline으로 여닫는 BP 문은 Set New Time만으로는 모습이 안 바뀜 → 닫힘(0) 위치로 옮기며 Update만 실행 (닫힘 이벤트 · 소리 없음)
+			TArray<UTimelineComponent*> Timelines;
+			Door->GetComponents(Timelines);
+			for (UTimelineComponent* Timeline : Timelines)
+			{
+				Timeline->Stop();
+				Timeline->SetPlaybackPosition(0.f, false, true);
+			}
+		}
+		else
+		{
+			Door->Close();
+			Door->Lock();
+		}
 		LockedDoorIndices.Add(Index);
+
+		// Log Test
+		UE_LOG(LogLCOCore, Log, TEXT("[LCOPowerOutage] %s: Lock door %s (Silent = %s)"),
+			*GetName(), *Door->GetName(), bCloseDoorsSilently ? TEXT("true") : TEXT("false"));
 	}
 }
 

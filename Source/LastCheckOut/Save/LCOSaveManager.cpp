@@ -1,4 +1,5 @@
 #include "Save/LCOSaveManager.h"
+#include "UI/LCOLoadingSubsystem.h"
 #include "LastCheckOut.h"
 #include "Save/LCOSaveGame.h"
 #include "Core/LCOGameInstance.h"
@@ -165,6 +166,8 @@ bool ULCOSaveManager::SaveGame()
 	if (const ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
 	{
 		SaveData->CompletedGuideObjectives = GuideSubsystem->GetCompletedGuideObjectives();
+		SaveData->TrackedObjectiveTrack = GuideSubsystem->GetTrackedTrack();
+		SaveData->CurrentObjectiveKeys = GuideSubsystem->GetCurrentObjectiveKeys();
 	}
 
 	// [시간대] 지금까지 진행된 시간대
@@ -242,7 +245,7 @@ bool ULCOSaveManager::StartContinue()
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] StartContinue: Open %s"), *LoadedSaveGame->MapName);
 
 	// 저장한 맵으로 이동 → 새 맵의 LCOGameMode::StartGame()에서 ApplyLoadedData 호출
-	UGameplayStatics::OpenLevel(LCOGameInstance->GetWorld(), FName(*LoadedSaveGame->MapName));
+	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->RequestLevelTravel(FName(*LoadedSaveGame->MapName));
 	return true;
 }
 
@@ -284,6 +287,7 @@ bool ULCOSaveManager::ApplyLoadedData()
 	if (ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
 	{
 		GuideSubsystem->RestoreCompletedGuideObjectives(LoadedSaveGame->CompletedGuideObjectives);
+		GuideSubsystem->RestoreObjectiveTracks(LoadedSaveGame->TrackedObjectiveTrack, LoadedSaveGame->CurrentObjectiveKeys);
 	}
 
 	// [스토리] 진행 상태 복원
@@ -388,6 +392,14 @@ void ULCOSaveManager::UpgradeSaveData(ULCOSaveGame* SaveData) const
 	if (SaveData->SaveVersion < 2)
 	{
 		SaveData->bHasPlayerTransform = false;
+	}
+	if (SaveData->SaveVersion < 3)
+	{
+		SaveData->TrackedObjectiveTrack = ELCOObjectiveTrack::Main;
+		SaveData->CurrentObjectiveKeys.Reset();
+		// Old scalar buff fields remain available to GameMode's legacy restore path.
+		SaveData->PlayerData.MoveSpeedBuffs.Reset();
+		SaveData->PlayerData.StaminaRegenBuffs.Reset();
 	}
 
 	// Log Test

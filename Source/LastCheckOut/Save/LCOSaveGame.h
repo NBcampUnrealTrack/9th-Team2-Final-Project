@@ -90,6 +90,11 @@ public:
 	UPROPERTY()
 	TArray<FName> CompletedGuideObjectives;
 
+	UPROPERTY()
+	ELCOObjectiveTrack TrackedObjectiveTrack = ELCOObjectiveTrack::Main;
+	UPROPERTY()
+	TMap<ELCOObjectiveTrack, FName> CurrentObjectiveKeys;
+
 	// [시간대] 지금까지 진행된 시간대 (LCOGameInstance)
 	UPROPERTY()
 	ELCOTimeOfDay TimeOfDay = ELCOTimeOfDay::Noon;

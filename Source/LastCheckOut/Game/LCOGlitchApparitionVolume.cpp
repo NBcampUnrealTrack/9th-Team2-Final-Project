@@ -1,4 +1,5 @@
 #include "Game/LCOGlitchApparitionVolume.h"
+#include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -221,7 +222,7 @@ void ALCOGlitchApparitionVolume::StartGlitch()
 
 	if (GlitchSound)
 	{
-		UGameplayStatics::PlaySound2D(this, GlitchSound);
+		LCOAudio::PlayGameplaySound2D(this, GlitchSound);
 	}
 
 	// Log Test

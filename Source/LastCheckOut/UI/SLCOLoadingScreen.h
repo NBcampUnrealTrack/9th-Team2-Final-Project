@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
 #include "Math/RandomStream.h"
 #include "Fonts/SlateFontInfo.h"
@@ -46,13 +47,27 @@ namespace LCOLoadingScreenStyle
 	inline const TCHAR* MyeongjoBoldFontPath() { return TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"); }
 }
 
+// Shared only by the guard, MoviePlayer and overlay of ONE loading session.
+// Rendering may read the fade timestamp on MoviePlayer's thread.
+struct FLCOLoadingScreenState
+{
+	TAtomic<double> FadeOutStartTime { -1.0 };
+};
+using FLCOLoadingScreenStatePtr = TSharedPtr<FLCOLoadingScreenState, ESPMode::ThreadSafe>;
+
 class SLCOLoadingScreen final : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SLCOLoadingScreen) {}
 		SLATE_ARGUMENT(FText, TipText)
 		SLATE_ARGUMENT(double, StartTime)
+		SLATE_ARGUMENT(FLCOLoadingScreenStatePtr, ScreenState)
 	SLATE_END_ARGS()
+
+	// Only the pre-travel viewport guard opts in; MoviePlayer instances never touch these counters.
+	bool bTrackPresentedFrames = false;
+	mutable uint64 LastOpaquePaintFrame = MAX_uint64;
+	mutable int32 OpaquePaintFrames = 0;
 
 	void Construct(const FArguments& InArgs)
 	{
@@ -60,6 +75,7 @@ public:
 
 		TipText = InArgs._TipText;
 		StartTime = InArgs._StartTime;
+		ScreenState = InArgs._ScreenState.IsValid() ? InArgs._ScreenState : MakeShared<FLCOLoadingScreenState, ESPMode::ThreadSafe>();
 		// 화면이 바뀔 때(MoviePlayer → 이동 가드 → 오버레이) 첫 프레임 크기가 튀지 않게 마지막 배율로 시작
 		ContentScale = SharedContentScale();
 
@@ -241,9 +257,14 @@ public:
 		const FVector2D Size = AllottedGeometry.GetLocalSize();
 
 		// 바탕 (가운데가 아주 살짝 밝은 짙은 갈색빛 검정)
-		const float BackAlpha = GetBackgroundAlpha();
+		const float BackAlpha = GetBackgroundAlpha() * InWidgetStyle.GetColorAndOpacityTint().A;
 		if (BackAlpha <= 0.0f)
 		{
+			if (bTrackPresentedFrames)
+			{
+				OpaquePaintFrames = 0;
+				LastOpaquePaintFrame = MAX_uint64;
+			}
 			return LayerId;
 		}
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), White,
@@ -288,17 +309,33 @@ public:
 				FLinearColor(0.95f, 0.88f, 0.75f, A));
 		}
 
-		return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1, InWidgetStyle, bParentEnabled);
+		const int32 Result = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1, InWidgetStyle, bParentEnabled);
+		if (bTrackPresentedFrames)
+		{
+			const float ParentAlpha = InWidgetStyle.GetColorAndOpacityTint().A;
+			const float ContentAlpha = ContentRoot.IsValid() ? ParentAlpha * ContentRoot->GetRenderOpacity() : 0.f;
+			const float LogoAlpha = ContentAlpha * TitleColor.A;
+			const float TipAlpha = TipBox.IsValid() ? ContentAlpha * TipBox->GetRenderOpacity() * PaperColor.A : 0.f;
+			const bool bOpaque = BackAlpha >= 1.f - KINDA_SMALL_NUMBER && LogoAlpha >= 1.f - KINDA_SMALL_NUMBER
+				&& TipAlpha >= 1.f - KINDA_SMALL_NUMBER && Size.X > 0.f && Size.Y > 0.f
+				&& ContentRoot.IsValid() && TipBox.IsValid()
+				&& ContentRoot->GetVisibility().IsVisible() && TipBox->GetVisibility().IsVisible();
+			if (bOpaque && LastOpaquePaintFrame != GFrameCounter)
+			{
+				LastOpaquePaintFrame = GFrameCounter;
+				++OpaquePaintFrames;
+			}
+			else if (!bOpaque)
+			{
+				OpaquePaintFrames = 0;
+				LastOpaquePaintFrame = MAX_uint64;
+			}
+		}
+		return Result;
 	}
 
 public:
-	// 로딩 종료 연출 시작 시각 (모든 로딩 화면 인스턴스 공용, 음수 = 연출 없음)
-	// 글자 → 배경 순서로 사라져 화면 전체가 자연스럽게 게임 화면으로 넘어감
-	static double& FadeOutStartTime()
-	{
-		static double Value = -1.0;
-		return Value;
-	}
+	// Content fades first, then the background. Only the session owns the timestamp.
 	static constexpr double ContentFadeSeconds = 0.5;
 	static constexpr double BackgroundFadeDelay = 0.35;
 	static constexpr double BackgroundFadeSeconds = 1.05;
@@ -315,7 +352,7 @@ private:
 
 	float GetBackgroundAlpha() const
 	{
-		const double Start = FadeOutStartTime();
+		const double Start = ScreenState->FadeOutStartTime.Load();
 		return Start < 0.0 ? 1.0f : FadeAlpha(FPlatformTime::Seconds() - Start, BackgroundFadeDelay, BackgroundFadeSeconds);
 	}
 
@@ -333,7 +370,7 @@ private:
 
 		if (ContentRoot.IsValid())
 		{
-			const double FadeStart = FadeOutStartTime();
+			const double FadeStart = ScreenState->FadeOutStartTime.Load();
 			ContentRoot->SetRenderOpacity(FadeStart < 0.0 ? 1.0f : FadeAlpha(FPlatformTime::Seconds() - FadeStart, 0.0, ContentFadeSeconds));
 		}
 
@@ -363,8 +400,9 @@ private:
 	inline static const FLinearColor PaperColor = FLinearColor(0.86f, 0.80f, 0.68f, 1.0f);
 	inline static const FLinearColor AccentColor = FLinearColor(0.62f, 0.48f, 0.30f, 0.8f);
 	inline static const FLinearColor LabelColor = FLinearColor(0.55f, 0.51f, 0.46f, 1.0f);
-	inline static const FLinearColor TitleColor = FLinearColor(0.78f, 0.72f, 0.62f, 0.9f);
+	inline static const FLinearColor TitleColor = FLinearColor(0.78f, 0.72f, 0.62f, 1.0f);
 
+	FLCOLoadingScreenStatePtr ScreenState;
 	FText TipText;
 	TSharedPtr<SVerticalBox> TipBox;
 	TSharedPtr<SDPIScaler> ContentRoot;

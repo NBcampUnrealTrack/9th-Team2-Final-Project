@@ -15,6 +15,7 @@ class UTextBlock;
 class UTexture2D;
 class ULCODialogueChoiceWidget;
 class ULCOPhoneOverlayWidget;
+class ULCODialogueLogButtonWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnLCODialogueWidgetClosed, ALCONPCBase*, NPC, FName, DialogueID, bool, bCompletedNormally, bool, bCompletedFirstConversation);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueWidgetNodeEvent, FName, DialogueID, FName, NodeID);
@@ -63,6 +64,8 @@ struct FLCODialogueNode
 	FName SpeakerID = NAME_None;
 	FName TextKey = NAME_None;
 	FName NextNodeID = NAME_None;
+	FName AlternateCondition = NAME_None;
+	FName AlternateTargetNodeID = NAME_None;
 	bool bEndConversation = false;
 	// 이 대사가 나올 때 획득하는 증언 / 키워드 (CSV의 UnlockFlag 열, 예: T04). 비어 있으면 없음
 	FName UnlockFlag = NAME_None;
@@ -103,6 +106,17 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
 	bool IsDialogueActive() const { return !ActiveDialogueID.IsNone(); }
+
+	// 일시정지 메뉴를 닫은 뒤 호출: 진행 중인 대화가 있으면 입력 모드 / 포커스 / 커서 / 이동·시점 차단을 다시 적용
+	void ReapplyDialogueInputAfterMenu();
+
+	// 대화 로그 창이 열려 있는 동안 대화창("[F] 다음" 안내 포함)과 로그 버튼을 숨김. 닫으면 원래대로
+	// 진행 상태(글자 효과 위치 등)는 건드리지 않음 → 로그를 닫으면 멈춘 위치에서 이어짐 (로그 창이 게임을 일시정지)
+	void SetHiddenByDialogueLog(bool bHidden);
+
+	// 대화창 문장의 {퀵슬롯키} {능력키} {수첩키}를 실제 키 이름으로 치환 (대화 로그도 같이 사용)
+	static FText ReplaceDialogueKeyPlaceholders(const FText& LocalizedText);
+	static FString ResolveDialogueKeyBinding(FName BindingName);
 
 	void RefreshSeniorCleanerChoices();
 	void RefreshNotebookConfiscationState();
@@ -271,6 +285,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOPhoneOverlayWidget> PhoneOverlay;
 	bool bTutorialOpen = false;
+	bool bTutorialClosing = false;
 	bool bPhoneFDown = false;
 	bool bTutorialAwaitRelease = false;
 	bool bTutorialHolding = false;
@@ -298,6 +313,7 @@ private:
 	// Temporary UI adapter; keep inventory delivery here so it can move to gameplay later.
 	void HandleDefaultDialogueEvent(FName EventID);
 	void AdvanceDialogue(bool bPlayerConfirmed = true);
+	FName ResolveLineNextNodeID(const FLCODialogueNode& Node) const;
 	bool ConfirmActiveNode();
 	void HandleAutoAdvance();
 	void ClearAutoAdvanceTimer();
@@ -349,9 +365,17 @@ private:
 	bool ShouldRestoreGameOnlyInputMode(APlayerController* PC) const;
 	bool HasEvidenceToken(FName EvidenceID) const;
 	FText ResolveDialogueText(FName Key) const;
-	FText ReplaceDialogueKeyPlaceholders(const FText& LocalizedText) const;
-	FString ResolveDialogueKeyBinding(FName BindingName) const;
 	FText ResolveSpeakerName(FName SpeakerID) const;
+
+	// 대화 로그 버튼 (대화 중에만 화면 왼쪽 아래에 표시)
+	void ShowDialogueLogButton();
+	void HideDialogueLogButton();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCODialogueLogButtonWidget> DialogueLogButton;
+
+	bool bHiddenByDialogueLog = false;
+	ESlateVisibility VisibilityBeforeDialogueLog = ESlateVisibility::SelfHitTestInvisible;
 
 	// OpenDialogue / OpenDialogueByID 공통 처리. InNPC는 NPC 없는 대화면 nullptr
 	bool OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInteractor, FName DialogueID, FName InitialNodeID, bool bPlayFirstConversation);

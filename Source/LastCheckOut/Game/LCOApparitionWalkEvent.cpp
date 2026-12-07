@@ -1,4 +1,5 @@
 #include "Game/LCOApparitionWalkEvent.h"
+#include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Core/LCOAchievementSubsystem.h"
 #include "Game/LCOViewFocusComponent.h"
@@ -306,7 +307,7 @@ void ALCOApparitionWalkEvent::PlayEventSound(USoundBase* Sound, bool b2D) const
 
 	if (b2D || !IsValid(ApparitionActor))
 	{
-		UGameplayStatics::PlaySound2D(this, Sound);
+		LCOAudio::PlayGameplaySound2D(this, Sound);
 	}
 	else
 	{

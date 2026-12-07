@@ -582,7 +582,7 @@ void ALCOPlayerCharacter::Interact()
 {
 	// 메뉴(아이템, 수첩, 옵션)가 열려 있으면 상호작용 막기
 	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
-	if (PC && PC->IsInUIMode())
+	if (PC && (PC->IsInUIMode() || PC->IsActionRestricted()))
 	{
 		return;
 	}
@@ -780,29 +780,77 @@ void ALCOPlayerCharacter::SetPermanentMoveSpeedMultiplier(float Multiplier)
 	UpdateMoveSpeed();
 }
 
-bool ALCOPlayerCharacter::ApplyMoveSpeedBuff(float Amount, float Duration)
+bool ALCOPlayerCharacter::ApplyMoveSpeedBuff(float Amount, float Duration, FName SourceID)
 {
-	if (Amount <= 0.f || Duration <= 0.f)
-	{
-		return false;
-	}
-
-	// 중첩하지 않고 수치와 시간만 갱신
-	MoveSpeedBonus = Amount;
-	UpdateMoveSpeed();
-
-	GetWorldTimerManager().SetTimer(MoveSpeedBuffTimer, this, &ALCOPlayerCharacter::EndMoveSpeedBuff, Duration, false);
-
-	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] MoveSpeedBuff +%.0f for %.1fs"), Amount, Duration);
+	if (Amount <= 0.f || Duration <= 0.f || !GetWorld()) return false;
+	FTimedBuffEntry* Entry = MoveSpeedBuffs.FindByPredicate([SourceID](const FTimedBuffEntry& Buff) { return Buff.SourceID == SourceID; });
+	if (Entry) *Entry = {SourceID, Amount, GetWorld()->GetTimeSeconds() + Duration};
+	else MoveSpeedBuffs.Add({SourceID, Amount, GetWorld()->GetTimeSeconds() + Duration});
+	RefreshTimedBuffs();
 	return true;
+}
+
+bool ALCOPlayerCharacter::ApplyStaminaRegenBuff(float Multiplier, float Duration, FName SourceID)
+{
+	if (Multiplier <= 1.f || Duration <= 0.f || !GetWorld() || !StaminaComponent) return false;
+	FTimedBuffEntry* Entry = StaminaRegenBuffs.FindByPredicate([SourceID](const FTimedBuffEntry& Buff) { return Buff.SourceID == SourceID; });
+	if (Entry) *Entry = {SourceID, Multiplier, GetWorld()->GetTimeSeconds() + Duration};
+	else StaminaRegenBuffs.Add({SourceID, Multiplier, GetWorld()->GetTimeSeconds() + Duration});
+	RefreshTimedBuffs();
+	return true;
+}
+
+void ALCOPlayerCharacter::RefreshTimedBuffs()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	MoveSpeedBuffs.RemoveAll([Now](const FTimedBuffEntry& Buff) { return Buff.EndTime <= Now; });
+	StaminaRegenBuffs.RemoveAll([Now](const FTimedBuffEntry& Buff) { return Buff.EndTime <= Now; });
+	float Bonus = 0.f;
+	for (const FTimedBuffEntry& Buff : MoveSpeedBuffs) Bonus = FMath::Max(Bonus, Buff.Amount);
+	if (MoveSpeedBonus != Bonus)
+	{
+		MoveSpeedBonus = Bonus;
+		UpdateMoveSpeed();
+	}
+	if (StaminaComponent) StaminaComponent->SetTimedRegenMultiplier(GetStaminaRegenBuffMultiplier());
 }
 
 void ALCOPlayerCharacter::EndMoveSpeedBuff()
 {
-	MoveSpeedBonus = 0.f;
-	UpdateMoveSpeed();
+	MoveSpeedBuffs.Reset();
+	RefreshTimedBuffs();
+}
 
-	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] MoveSpeedBuff End"));
+float ALCOPlayerCharacter::GetBuffRemainingTime(const TArray<FTimedBuffEntry>& Buffs, double Now)
+{
+	float Amount = 0.f;
+	double EndTime = Now;
+	for (const FTimedBuffEntry& Buff : Buffs)
+	{
+		if (Buff.EndTime <= Now) continue;
+		if (Buff.Amount > Amount) { Amount = Buff.Amount; EndTime = Buff.EndTime; }
+		else if (Buff.Amount == Amount) EndTime = FMath::Max(EndTime, Buff.EndTime);
+	}
+	return static_cast<float>(EndTime - Now);
+}
+
+bool ALCOPlayerCharacter::IsStaminaRegenBuffActive() const
+{
+	return GetStaminaRegenBuffRemainingTime() > 0.f;
+}
+
+float ALCOPlayerCharacter::GetStaminaRegenBuffRemainingTime() const
+{
+	return GetBuffRemainingTime(StaminaRegenBuffs, GetWorld()->GetTimeSeconds());
+}
+
+float ALCOPlayerCharacter::GetStaminaRegenBuffMultiplier() const
+{
+	float Multiplier = 1.f;
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FTimedBuffEntry& Buff : StaminaRegenBuffs)
+		if (Buff.EndTime > Now) Multiplier = FMath::Max(Multiplier, Buff.Amount);
+	return Multiplier;
 }
 
 bool ALCOPlayerCharacter::ApplyMaxStaminaBuff(int32 Amount, float Duration)
@@ -842,7 +890,7 @@ void ALCOPlayerCharacter::EndMaxStaminaBuff()
 
 bool ALCOPlayerCharacter::IsMoveSpeedBuffActive() const
 {
-	return GetWorldTimerManager().IsTimerActive(MoveSpeedBuffTimer);
+	return GetMoveSpeedBuffRemainingTime() > 0.f;
 }
 
 bool ALCOPlayerCharacter::IsMaxStaminaBuffActive() const
@@ -852,7 +900,7 @@ bool ALCOPlayerCharacter::IsMaxStaminaBuffActive() const
 
 float ALCOPlayerCharacter::GetMoveSpeedBuffRemainingTime() const
 {
-	return FMath::Max(0.f, GetWorldTimerManager().GetTimerRemaining(MoveSpeedBuffTimer));
+	return GetBuffRemainingTime(MoveSpeedBuffs, GetWorld()->GetTimeSeconds());
 }
 
 float ALCOPlayerCharacter::GetMaxStaminaBuffRemainingTime() const
@@ -868,6 +916,7 @@ int32 ALCOPlayerCharacter::GetBaseMaxStamina() const
 
 void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 {
+	RefreshTimedBuffs();
 	const float BlendSpeed = 1.f / BuffEffectBlendTime;
 
 	const float NewMoveSpeedAlpha = FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed);
@@ -877,7 +926,7 @@ void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 		ApplyBuffPostProcess(MoveSpeedBuffPostProcessMID, MoveSpeedBuffAlpha * MoveSpeedBuffPostProcessIntensity);
 	}
 
-	const float NewMaxStaminaAlpha = FMath::FInterpConstantTo(MaxStaminaBuffAlpha, IsMaxStaminaBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed);
+	const float NewMaxStaminaAlpha = FMath::FInterpConstantTo(MaxStaminaBuffAlpha, IsStaminaRegenBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed);
 	if (NewMaxStaminaAlpha != MaxStaminaBuffAlpha)
 	{
 		MaxStaminaBuffAlpha = NewMaxStaminaAlpha;
@@ -1713,7 +1762,7 @@ bool ALCOPlayerCharacter::IsActionBlocked() const
 {
 	// 메뉴 열림 / 퍼즐 보기 / 숨는 중에는 웅크리기, 시점 전환, 촬영, 감각 막기 (F 상호작용은 별도 처리라 영향 없음)
 	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
-	return (PC && (PC->IsInUIMode() || PC->IsInPuzzleView())) || HidingComponent->IsHiding();
+	return (PC && (PC->IsInUIMode() || PC->IsInPuzzleView() || PC->IsActionRestricted())) || HidingComponent->IsHiding();
 }
 
 void ALCOPlayerCharacter::HandleHidingChanged(bool bIsHiding, ALCOHidingSpot* HidingSpot)
@@ -1947,6 +1996,8 @@ void ALCOPlayerCharacter::UpdateHeadBob(float DeltaSeconds)
 
 void ALCOPlayerCharacter::ToggleFlashlight()
 {
+	if (const ALCOPlayerController* ActionPC = Cast<ALCOPlayerController>(Controller))
+		if (ActionPC->IsActionRestricted()) return;
 	SetFlashlightOn(!bFlashlightOn);
 }
 
@@ -2304,4 +2355,28 @@ void ALCOPlayerCharacter::UpdateViewfinderZoomIn(float DeltaSeconds)
 	const FVector WorldDelta = (EyeTarget - Camera->GetComponentLocation()) * EasedAlpha;
 	const FTransform ParentTransform = Camera->GetAttachParent()->GetSocketTransform(Camera->GetAttachSocketName());
 	Camera->SetRelativeLocation(Camera->GetRelativeLocation() + ParentTransform.InverseTransformVectorNoScale(WorldDelta));
+}
+TArray<FLCOTimedBuffSaveEntry> ALCOPlayerCharacter::CaptureTimedBuffs(bool bRegen) const
+{
+	TArray<FLCOTimedBuffSaveEntry> Result;
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FTimedBuffEntry& Buff : (bRegen ? StaminaRegenBuffs : MoveSpeedBuffs))
+	{
+		if (Buff.EndTime <= Now) continue;
+		FLCOTimedBuffSaveEntry Saved;
+		Saved.SourceID = Buff.SourceID;
+		Saved.Amount = Buff.Amount;
+		Saved.RemainingTime = static_cast<float>(Buff.EndTime - Now);
+		Result.Add(Saved);
+	}
+	return Result;
+}
+
+void ALCOPlayerCharacter::RestoreTimedBuffs(const TArray<FLCOTimedBuffSaveEntry>& Move, const TArray<FLCOTimedBuffSaveEntry>& Regen)
+{
+	MoveSpeedBuffs.Reset();
+	StaminaRegenBuffs.Reset();
+	for (const FLCOTimedBuffSaveEntry& Buff : Move) ApplyMoveSpeedBuff(Buff.Amount, Buff.RemainingTime, Buff.SourceID);
+	for (const FLCOTimedBuffSaveEntry& Buff : Regen) ApplyStaminaRegenBuff(Buff.Amount, Buff.RemainingTime, Buff.SourceID);
+	RefreshTimedBuffs();
 }

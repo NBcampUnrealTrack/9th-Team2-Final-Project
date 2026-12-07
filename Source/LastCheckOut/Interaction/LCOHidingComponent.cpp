@@ -46,6 +46,16 @@ bool ULCOHidingComponent::EnterHiding(ALCOHidingSpot* HidingSpot)
 		}
 	}
 
+	// 숨어 있는 동안 시점 각도 고정
+	if (HidingSpot->LocksLookInput())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->SetIgnoreLookInput(true);
+			LookLockedController = PC;
+		}
+	}
+
 	UE_LOG(LogTemp, Log, TEXT("[LCOHidingComponent] %s EnterHiding %s"), *GetNameSafe(Character), *HidingSpot->GetName());
 
 	HidingSpot->NotifyEntered(Character);
@@ -60,10 +70,12 @@ void ULCOHidingComponent::ExitHiding(bool bForced)
 	if (!Character || !HidingSpot)
 	{
 		CurrentHidingSpot.Reset();
+		ReleaseLookLock();
 		return;
 	}
 
 	CurrentHidingSpot.Reset();
+	ReleaseLookLock();
 
 	// 충돌을 먼저 켜야 TeleportTo가 겹치지 않는 위치를 찾아준다
 	Character->SetActorEnableCollision(true);
@@ -98,8 +110,19 @@ void ULCOHidingComponent::ExitHiding(bool bForced)
 	OnHidingChanged.Broadcast(false, HidingSpot);
 }
 
+void ULCOHidingComponent::ReleaseLookLock()
+{
+	if (APlayerController* PC = LookLockedController.Get())
+	{
+		PC->SetIgnoreLookInput(false);
+	}
+	LookLockedController.Reset();
+}
+
 void ULCOHidingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReleaseLookLock();
+
 	// 숨은 상태로 캐릭터가 사라지면 옷장 점유 상태를 풀어준다
 	if (ALCOHidingSpot* HidingSpot = CurrentHidingSpot.Get())
 	{

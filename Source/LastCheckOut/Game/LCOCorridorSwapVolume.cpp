@@ -1,4 +1,5 @@
 #include "Game/LCOCorridorSwapVolume.h"
+#include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -285,6 +286,9 @@ void ALCOCorridorSwapVolume::LockPlayerForSeen()
 		return;
 	}
 
+	LockedPlayerController = PlayerController;
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController); LCOPC && LCOPC->IsLocalController())
+		LCOPC->SetActionRestricted(true, this);
 	PlayerController->SetIgnoreMoveInput(true);
 	PlayerController->SetIgnoreLookInput(true);
 	bPlayerLocked = true;
@@ -302,6 +306,9 @@ void ALCOCorridorSwapVolume::LockPlayerForSeen()
 
 void ALCOCorridorSwapVolume::UnlockPlayerForSeen()
 {
+	APlayerController* PlayerController = LockedPlayerController.Get();
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController)) LCOPC->SetActionRestricted(false, this);
+	LockedPlayerController.Reset();
 	SetSeenTargetInteractionBlocked(false);
 
 	if (!bPlayerLocked)
@@ -309,8 +316,6 @@ void ALCOCorridorSwapVolume::UnlockPlayerForSeen()
 		return;
 	}
 	bPlayerLocked = false;
-
-	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
 	if (!PlayerController)
 	{
 		return;

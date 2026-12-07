@@ -5,6 +5,9 @@
 #include "UI/LCOLocationCaptionWidget.h"
 #include "LCOTaxiIntroDirector.generated.h"
 
+class APlayerController;
+class ALCOPlayerController;
+
 class USoundBase;
 class UAudioComponent;
 class UCameraShakeBase;
@@ -264,6 +267,9 @@ protected:
 	float TravelFadeOutDuration = 1.5f;
 
 private:
+	TWeakObjectPtr<APlayerController> LockedPlayerController;
+	TWeakObjectPtr<ALCOPlayerController> IntroRestrictionController;
+	void SetIntroInputRestricted(bool bRestricted);
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);
 

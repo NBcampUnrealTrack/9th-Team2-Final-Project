@@ -10,6 +10,9 @@
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "TimerManager.h"
 #include "UI/LCODialogueWidget.h"
+#include "UI/LCOContainerWidget.h"
+#include "UI/LCOInventoryWidget.h"
+#include "UI/LCODialogueLogWidget.h"
 #include "UI/LCONotebookUISubsystem.h"
 #include "UI/LCONotebookWidget.h"
 #include "Story/LCOStorySubsystem.h"
@@ -21,6 +24,38 @@
 ULCODialogueSubsystem::ULCODialogueSubsystem()
 {
 	DialogueWidgetClass = TSoftClassPtr<ULCODialogueWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_Dialogue.WBP_Dialogue_C")));
+}
+
+void ULCODialogueSubsystem::CloseMenusForDialogue(APlayerController* PlayerController)
+{
+	if (!IsValid(PlayerController)) return;
+	TArray<UUserWidget*> Widgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, Widgets, UUserWidget::StaticClass(), false);
+	for (UUserWidget* Widget : Widgets)
+	{
+		if (!IsValid(Widget) || Widget->GetOwningPlayer() != PlayerController || !Widget->IsInViewport()) continue;
+		if (ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget)) Notebook->CloseNotebook();
+		else if (ULCOInventoryWidget* Inventory = Cast<ULCOInventoryWidget>(Widget)) Inventory->CloseInventory();
+		else if (ULCODialogueLogWidget* LogWidget = Cast<ULCODialogueLogWidget>(Widget)) LogWidget->CloseLog();
+		else if (ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget)) ContainerWidget->CloseContainer();
+	}
+}
+
+void ULCODialogueSubsystem::ReapplyActiveDialogueInput(APlayerController* PlayerController)
+{
+	if (!IsValid(PlayerController)) return;
+	TArray<UUserWidget*> Widgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, Widgets, ULCODialogueWidget::StaticClass(), false);
+	for (UUserWidget* Widget : Widgets)
+	{
+		ULCODialogueWidget* ActiveDialogueWidget = Cast<ULCODialogueWidget>(Widget);
+		if (ActiveDialogueWidget && ActiveDialogueWidget->GetOwningPlayer() == PlayerController
+			&& ActiveDialogueWidget->IsInViewport() && ActiveDialogueWidget->IsDialogueActive())
+		{
+			ActiveDialogueWidget->ReapplyDialogueInputAfterMenu();
+			break;
+		}
+	}
 }
 
 void ULCODialogueSubsystem::Initialize(FSubsystemCollectionBase& Collection)

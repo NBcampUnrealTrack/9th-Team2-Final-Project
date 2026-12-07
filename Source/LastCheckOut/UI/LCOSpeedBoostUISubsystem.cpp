@@ -162,19 +162,19 @@ void ULCOSpeedBoostUISubsystem::UnbindFromQuickSlot()
 void ULCOSpeedBoostUISubsystem::ResetBuffTracking()
 {
 	RecordedMoveSpeedAmount = 0.f;
-	RecordedMaxStaminaAmount = 0.f;
+	RecordedStaminaRegenAmount = 0.f;
 	CurrentEdgeBrightness = 0.f;
 	CurrentBrightnessAlpha = 0.f;
 	BrightnessTransitionStartAlpha = 0.f;
 	BrightnessTransitionTargetAlpha = 0.f;
 	BrightnessTransitionElapsed = 0.f;
 	CurrentMoveSpeedContribution = 0.f;
-	CurrentMaxStaminaContribution = 0.f;
+	CurrentStaminaRegenContribution = 0.f;
 	CurrentGlowColor = FLinearColor::Black;
 	bWasMoveSpeedBuffActive = false;
-	bWasMaxStaminaBuffActive = false;
+	bWasStaminaRegenBuffActive = false;
 	bMoveSpeedFadingOutAfterBuffEnd = false;
-	bMaxStaminaFadingOutAfterBuffEnd = false;
+	bStaminaRegenFadingOutAfterBuffEnd = false;
 }
 
 void ULCOSpeedBoostUISubsystem::HandleQuickSlotItemUsed(int32 SlotIndex, FName ItemID)
@@ -203,9 +203,9 @@ void ULCOSpeedBoostUISubsystem::HandleQuickSlotItemUsed(int32 SlotIndex, FName I
 			bMoveSpeedFadingOutAfterBuffEnd = false;
 			break;
 
-		case EBuffType::MaxStamina:
-			RecordedMaxStaminaAmount = FMath::Max(0.f, Effect.BuffAmount);
-			bMaxStaminaFadingOutAfterBuffEnd = false;
+		case EBuffType::StaminaRegenBoost:
+			RecordedStaminaRegenAmount = FMath::Max(0.f, Effect.BuffAmount);
+			bStaminaRegenFadingOutAfterBuffEnd = false;
 			break;
 
 		case EBuffType::None:
@@ -256,18 +256,18 @@ ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::Reso
 	}
 
 	const bool bMoveSpeedBuffActive = Character->IsMoveSpeedBuffActive();
-	const bool bMaxStaminaBuffActive = Character->IsMaxStaminaBuffActive();
+	const bool bStaminaRegenBuffActive = Character->IsStaminaRegenBuffActive();
 	const float CharacterAlpha = FMath::Clamp(Character->GetMoveSpeedBuffEffectAlpha(), 0.f, 1.f);
-	const float MaxStaminaAlpha = FMath::Clamp(Character->GetMaxStaminaBuffEffectAlpha(), 0.f, 1.f);
+	const float StaminaRegenAlpha = FMath::Clamp(Character->GetStaminaRegenBuffEffectAlpha(), 0.f, 1.f);
 
 	const float MoveSpeedContribution = ResolveMoveSpeedContribution(DeltaTime, Character, bMoveSpeedBuffActive, CharacterAlpha);
-	const float MaxStaminaContribution = ResolveMaxStaminaContribution(DeltaTime, Character, bMaxStaminaBuffActive, MaxStaminaAlpha);
-	const float TargetBrightness = FMath::Clamp(MoveSpeedContribution + MaxStaminaContribution, 0.f, 1.f);
+	const float StaminaRegenContribution = ResolveStaminaRegenContribution(DeltaTime, Character, bStaminaRegenBuffActive, StaminaRegenAlpha);
+	const float TargetBrightness = FMath::Clamp(MoveSpeedContribution + StaminaRegenContribution, 0.f, 1.f);
 
 	const bool bMoveSpeedVisible = bMoveSpeedBuffActive || MoveSpeedContribution > KINDA_SMALL_NUMBER;
-	const bool bMaxStaminaVisible = bMaxStaminaBuffActive || MaxStaminaContribution > KINDA_SMALL_NUMBER;
-	const bool bAnyBuffActive = bMoveSpeedBuffActive || bMaxStaminaBuffActive;
-	const FLinearColor TargetGlowColor = ResolveTargetGlowColor(bMoveSpeedVisible, bMaxStaminaVisible);
+	const bool bStaminaRegenVisible = bStaminaRegenBuffActive || StaminaRegenContribution > KINDA_SMALL_NUMBER;
+	const bool bAnyBuffActive = bMoveSpeedBuffActive || bStaminaRegenBuffActive;
+	const FLinearColor TargetGlowColor = ResolveTargetGlowColor(bMoveSpeedVisible, bStaminaRegenVisible);
 	const float ColorInterpSpeed = 1.f / FMath::Max(ColorInterpTime, KINDA_SMALL_NUMBER);
 
 	CurrentEdgeBrightness = TargetBrightness;
@@ -275,14 +275,14 @@ ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::Reso
 	CurrentGlowColor = FMath::CInterpTo(CurrentGlowColor, TargetGlowColor, DeltaTime, ColorInterpSpeed);
 
 	bWasMoveSpeedBuffActive = bMoveSpeedBuffActive;
-	bWasMaxStaminaBuffActive = bMaxStaminaBuffActive;
+	bWasStaminaRegenBuffActive = bStaminaRegenBuffActive;
 
 	FBuffPostProcessState State;
 	State.EdgeBrightness = CurrentEdgeBrightness;
 	State.BrightnessAlpha = BrightnessAlpha;
 	State.GlowColor = CurrentGlowColor;
 	State.bHasVisibleBuff = bMoveSpeedVisible
-		|| bMaxStaminaVisible
+		|| bStaminaRegenVisible
 		|| CurrentEdgeBrightness > KINDA_SMALL_NUMBER
 		|| BrightnessAlpha > KINDA_SMALL_NUMBER;
 	State.bAnyBuffActive = bAnyBuffActive;
@@ -291,10 +291,9 @@ ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::Reso
 
 float ULCOSpeedBoostUISubsystem::ResolveMoveSpeedContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bMoveSpeedBuffActive, float MoveSpeedAlpha)
 {
-	(void)Character;
-
 	if (bMoveSpeedBuffActive)
 	{
+		RecordedMoveSpeedAmount = Character->GetMoveSpeedBuffAmount();
 		CurrentMoveSpeedContribution = FMath::Clamp(RecordedMoveSpeedAmount / MoveSpeedFullBrightnessBonus, 0.f, 1.f) * MoveSpeedAlpha;
 		bMoveSpeedFadingOutAfterBuffEnd = false;
 	}
@@ -322,42 +321,43 @@ float ULCOSpeedBoostUISubsystem::ResolveMoveSpeedContribution(float DeltaTime, c
 	return FMath::Clamp(CurrentMoveSpeedContribution, 0.f, 1.f);
 }
 
-float ULCOSpeedBoostUISubsystem::ResolveMaxStaminaContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bMaxStaminaBuffActive, float MaxStaminaAlpha)
+float ULCOSpeedBoostUISubsystem::ResolveStaminaRegenContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bStaminaRegenBuffActive, float StaminaRegenAlpha)
 {
-	float MaxStaminaContribution = CurrentMaxStaminaContribution;
+	float StaminaRegenContribution = CurrentStaminaRegenContribution;
 
-	if (Character && bMaxStaminaBuffActive)
+	if (Character && bStaminaRegenBuffActive)
 	{
-		MaxStaminaContribution = FMath::Clamp(RecordedMaxStaminaAmount / MaxStaminaFullBrightnessBonus, 0.f, 1.f) * MaxStaminaAlpha;
-		bMaxStaminaFadingOutAfterBuffEnd = false;
+		RecordedStaminaRegenAmount = Character->GetStaminaRegenBuffMultiplier();
+		StaminaRegenContribution = FMath::Clamp((RecordedStaminaRegenAmount - 1.f) / FMath::Max(MaxRegenFullBrightnessMultiplier - 1.f, KINDA_SMALL_NUMBER), 0.f, 1.f) * StaminaRegenAlpha;
+		bStaminaRegenFadingOutAfterBuffEnd = false;
 	}
 	else
 	{
-		if (bWasMaxStaminaBuffActive)
+		if (bWasStaminaRegenBuffActive)
 		{
-			bMaxStaminaFadingOutAfterBuffEnd = true;
+			bStaminaRegenFadingOutAfterBuffEnd = true;
 		}
 
-		if (bMaxStaminaFadingOutAfterBuffEnd)
+		if (bStaminaRegenFadingOutAfterBuffEnd)
 		{
 			const float FadeSpeed = 1.f / SpeedBoostFallbackFadeOutTime;
-			MaxStaminaContribution = FMath::FInterpConstantTo(MaxStaminaContribution, 0.f, DeltaTime, FadeSpeed);
+			StaminaRegenContribution = FMath::FInterpConstantTo(StaminaRegenContribution, 0.f, DeltaTime, FadeSpeed);
 		}
 		else
 		{
-			MaxStaminaContribution = 0.f;
+			StaminaRegenContribution = 0.f;
 		}
 	}
 
-	if (!bMaxStaminaBuffActive && MaxStaminaContribution <= KINDA_SMALL_NUMBER)
+	if (!bStaminaRegenBuffActive && StaminaRegenContribution <= KINDA_SMALL_NUMBER)
 	{
-		MaxStaminaContribution = 0.f;
-		RecordedMaxStaminaAmount = 0.f;
-		bMaxStaminaFadingOutAfterBuffEnd = false;
+		StaminaRegenContribution = 0.f;
+		RecordedStaminaRegenAmount = 0.f;
+		bStaminaRegenFadingOutAfterBuffEnd = false;
 	}
 
-	CurrentMaxStaminaContribution = FMath::Clamp(MaxStaminaContribution, 0.f, 1.f);
-	return CurrentMaxStaminaContribution;
+	CurrentStaminaRegenContribution = FMath::Clamp(StaminaRegenContribution, 0.f, 1.f);
+	return CurrentStaminaRegenContribution;
 }
 
 float ULCOSpeedBoostUISubsystem::UpdateBrightnessAlpha(float DeltaTime, bool bAnyBuffActive)
@@ -389,9 +389,9 @@ float ULCOSpeedBoostUISubsystem::UpdateBrightnessAlpha(float DeltaTime, bool bAn
 	return FMath::Clamp(CurrentBrightnessAlpha, 0.f, 1.f);
 }
 
-FLinearColor ULCOSpeedBoostUISubsystem::ResolveTargetGlowColor(bool bMoveSpeedVisible, bool bMaxStaminaVisible) const
+FLinearColor ULCOSpeedBoostUISubsystem::ResolveTargetGlowColor(bool bMoveSpeedVisible, bool bStaminaRegenVisible) const
 {
-	if (bMoveSpeedVisible && bMaxStaminaVisible)
+	if (bMoveSpeedVisible && bStaminaRegenVisible)
 	{
 		return CombinedGlowColor;
 	}
@@ -401,7 +401,7 @@ FLinearColor ULCOSpeedBoostUISubsystem::ResolveTargetGlowColor(bool bMoveSpeedVi
 		return MoveSpeedGlowColor;
 	}
 
-	if (bMaxStaminaVisible)
+	if (bStaminaRegenVisible)
 	{
 		return MaxStaminaGlowColor;
 	}

@@ -22,6 +22,8 @@ class USoundBase;
 class UTexture2D;
 class UWidget;
 class UWrapBox;
+class UVerticalBox;
+enum class ELCOObjectiveTrack : uint8;
 
 UENUM(BlueprintType)
 enum class ELCONotebookTab : uint8
@@ -71,7 +73,7 @@ enum class ELCONotebookTab : uint8
  * - 항목의 GroupID(증언 = 말한 사람, 증거 = 발견 장소)별로 Panel_EntryList 안에 머리말 자동 생성
  * - 머리말 문구: UI.csv "NOTEBOOK_GROUP_<GroupID>", 순서: EntryGroupOrder, 모양: 추리 탭 머리말 설정 공용
  */
-UCLASS(Abstract)
+UCLASS(Abstract, Config = Game)
 class LASTCHECKOUT_API ULCONotebookWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -121,6 +123,7 @@ protected:
 	// 검색창에 포커스가 있을 때 검색창이 안 쓴 키(J, O, I 등)를 게임 입력으로 넘기지 않음
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	// 빈 곳을 클릭해도 키보드 포커스가 게임 화면으로 빠지지 않게
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	// 버튼 포커스 테두리 (Img_Focus_*) 갱신 (포커스가 바뀔 때만 불림, Tick 없음)
 	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
@@ -528,6 +531,9 @@ protected:
 	// 층 버튼 목록 (VerticalBox 권장)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> Panel_MapFloorList;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> Panel_ObjectiveCategoryList;
  
 	// Img_Map을 감싸는 SizeBox (이미지 비율 유지용)
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -658,7 +664,17 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> VBox_DetailChecklist;
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|Notebook|Checklist")
+	FLinearColor ChecklistDoneColor = FLinearColor(0.45f, 0.45f, 0.45f, 1.f);
+
 private:
+	void RefreshDetailChecklist(FName ObjectiveKey);
+	void RefreshObjectiveTrackingLabels();
+	UFUNCTION()
+	void HandleTrackedTrackChanged(ELCOObjectiveTrack Track);
+
 	// 입력
 	UFUNCTION()
 	void HandleNotebookRequested();
@@ -784,6 +800,11 @@ private:
 	//   빈 값 / 형식 오류 : 회색 아님 (형식 오류는 경고 로그 1회)
 	bool IsEntryDone(const FLCONotebookEntry& Entry) const;
 
+	void RebuildObjectiveCategoryList(const TArray<FLCONotebookEntry>& Objectives);
+	void SelectObjectiveCategory(int32 CategoryIndex);
+	bool CanStepObjectiveCategory() const;
+	UFUNCTION()
+	void HandleObjectiveCategoryClicked(int32 CategoryIndex);
 	void RebuildEntryList();
 	// bMarkRead = false: 상세만 보여 줌 (키보드 포커스로 지나갈 때. 읽음은 머문 시간 뒤에)
 	void SelectEntry(int32 ItemIndex, bool bMarkRead = true);
@@ -945,6 +966,12 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> MapFloorItemWidgets;
  
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ULCONotebookListItemWidget>> ObjectiveCategoryItemWidgets;
+	bool bObjectiveSubquestCategory = false;
+	bool bObjectiveCategoryFilterActive = false;
+	bool bPreferTrackedObjectiveSelection = false;
+
 	int32 SelectedMapFloorIndex = INDEX_NONE;
  
 	// 플레이어가 있는 구역/층 (없으면 INDEX_NONE)

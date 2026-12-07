@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Tickable.h"
+#include "Game/LCOWaypointMarker.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "LCOObjectiveGuideSubsystem.generated.h"
 
@@ -12,11 +13,33 @@ class UInventoryComponent;
 class ULCOObjectiveGuideWidget;
 class UWorld;
 
+USTRUCT(BlueprintType)
+struct FLCOActiveObjective
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly) ELCOObjectiveTrack Track = ELCOObjectiveTrack::Main;
+	UPROPERTY(BlueprintReadOnly) FName ObjectiveKey;
+};
+
+USTRUCT(BlueprintType)
+struct FLCOObjectiveDefinition
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere) ELCOObjectiveTrack Track = ELCOObjectiveTrack::Photo;
+	UPROPERTY(EditAnywhere) FName ObjectiveKey;
+	UPROPERTY(EditAnywhere) FName RequiredStateFlag;
+	UPROPERTY(EditAnywhere) FName RequiredCompletedObjective;
+	UPROPERTY(EditAnywhere) FName CompleteStateFlag;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOTrackedTrackChanged, ELCOObjectiveTrack, Track);
+
 /**
  * 이정표 UI 생성 / 표시 시점 관리 (LCOSenseUISubsystem처럼 DefaultGame.ini에 지정한 위젯을 뷰포트에 띄움)
  *
- * - 맵에 ALCOWaypointMarker가 있을 때만 동작. 한 맵에 여러 개면
- *   "표시 조건(RequiredStateFlag + RequiredCompletedObjective)을 만족하고 아직 달성하지 않은 마커 중 Order가 가장 작은 것"을 표시
+ * - Main / Photo / Bartender를 독립 진행하고 추적 중인 줄기 하나만 HUD에 표시
+ * - 마커 기반 줄기는 표시 조건을 만족하는 미달성 마커 중 Order 최소를 선택
+ * - 마커 없는 서브 줄기는 ObjectiveDefinitions 순서로 계산. 다른 맵의 현재 목표 키는 유지
  * - 표시하려는 순간 이미 달성 조건을 만족하면 연출 없이 달성 기록만 남기고 다음 마커로 넘어감
  * - 표시 중에 달성 조건을 만족하면 취소선 → 페이드 아웃 연출 후, 같은 맵의 다음 마커로 이어짐
  * - 달성 조건 변화 감지: 인벤토리 변경 / 수첩 변경 / 대화 종료 / 스토리 상태 플래그 변경
@@ -36,6 +59,18 @@ class LASTCHECKOUT_API ULCOObjectiveGuideSubsystem : public ULocalPlayerSubsyste
 	GENERATED_BODY()
 
 public:
+	ULCOObjectiveGuideSubsystem();
+	UFUNCTION(BlueprintCallable, Category = "LCO|ObjectiveGuide")
+	void SetTrackedTrack(ELCOObjectiveTrack Track);
+	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
+	ELCOObjectiveTrack GetTrackedTrack() const { return TrackedTrack; }
+	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
+	TArray<FLCOActiveObjective> GetActiveObjectives() const;
+	UPROPERTY(BlueprintAssignable, Category = "LCO|ObjectiveGuide")
+	FOnLCOTrackedTrackChanged OnTrackedTrackChanged;
+	const TMap<ELCOObjectiveTrack, FName>& GetCurrentObjectiveKeys() const { return CurrentObjectiveKeys; }
+	void RestoreObjectiveTracks(ELCOObjectiveTrack Track, const TMap<ELCOObjectiveTrack, FName>& Keys);
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
@@ -76,7 +111,7 @@ private:
 	void RestartCurrentWorld();
 
 	// 수첩 목표 탭에 이정표 목표 항목 추가 (ID = 목표 문구 키, 이미 있으면 무시)
-	// 달성 기록에 있는 목표를 모두 넣고(이어하기 / 이전 세이브 보충), ShownMarker가 있으면 지금 표시하는 목표도 넣음
+	// 달성 기록과 모든 줄기의 현재 목표를 넣음 (이어하기 / 이전 세이브 보충)
 	// 완료 표시는 NotebookTags.csv의 DoneWhen "GUIDE:<키>"로 수첩이 판정
 	void SyncNotebookObjectives(const ALCOWaypointMarker* ShownMarker = nullptr);
 	void AddNotebookObjective(FName ObjectiveKey, bool bIsNew);
@@ -92,7 +127,16 @@ private:
 
 	// 상태가 바뀔 때마다 호출: 표시 중이면 달성 확인, 아니면 다음에 표시할 마커를 고름
 	void RefreshGuide();
-	void ShowMarker(ALCOWaypointMarker* Marker);
+	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None);
+	void RecordObjectiveKey(FName Key);
+	ELCOObjectiveTrack ResolveObjectiveTrack(FName Key) const;
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|ObjectiveGuide")
+	TArray<FLCOObjectiveDefinition> ObjectiveDefinitions;
+	ELCOObjectiveTrack TrackedTrack = ELCOObjectiveTrack::Main;
+	TMap<ELCOObjectiveTrack, FName> CurrentObjectiveKeys;
+	TMap<FName, ELCOObjectiveTrack> KnownObjectiveTracks;
+	FName DisplayedObjectiveKey;
+	bool bReturnToMainAfterCompletion = false;
 
 	// 지금 표시 중인 위젯 제거 (달성 연출이 끝났거나 맵이 바뀔 때)
 	void RemoveGuideWidget();
@@ -166,6 +210,7 @@ private:
 
 	// 판정 중 다시 들어오지 않게 (달성 기록 → 수첩 변경 → 다시 판정)
 	bool bRefreshing = false;
+	bool bRefreshPending = false;
 
 	// 달성한 이정표 목표 문구 키 (맵을 오가도 유지, 세이브에 저장)
 	TArray<FName> CompletedGuideObjectives;

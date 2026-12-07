@@ -19,6 +19,7 @@
 ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
 {
     PrimaryComponentTick.bCanEverTick = false;
+    CaptureTraceChannel = ECC_GameTraceChannel1; // PhotoCapture 채널 (DefaultEngine.ini)
 
     // 촬영 실패 독백 기본값 (BP에서 바꿀 수 있음)
     // 대상 없음 / 이미 찍음은 카메라 UI(LCOCameraUIWidget)가 이미 띄우므로 넣지 않음
@@ -33,7 +34,27 @@ ULCOCameraCaptureComponent::FindCaptureTarget() const
 {
     float Distance = 0.0f;
     ULCOCameraCapturePointComponent* CapturePoint = TraceCaptureTarget(Distance);
-    return (CapturePoint && Distance <= GetMaxDistanceFor(CapturePoint)) ? CapturePoint : nullptr;
+    return (CapturePoint && IsCaptureDirectionValid(CapturePoint)
+        && Distance <= GetMaxDistanceFor(CapturePoint)) ? CapturePoint : nullptr;
+}
+
+bool ULCOCameraCaptureComponent::GetCaptureViewPoint(FVector& OutLocation, FRotator& OutRotation) const
+{
+    const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+    const APlayerController* PC = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+    if (!PC) return false;
+    PC->GetPlayerViewPoint(OutLocation, OutRotation);
+    return true;
+}
+
+bool ULCOCameraCaptureComponent::IsCaptureDirectionValid(const ULCOCameraCapturePointComponent* CapturePoint) const
+{
+    if (!CapturePoint) return false;
+    if (!CapturePoint->bRequireViewDirection) return true;
+    FVector ViewLocation;
+    FRotator ViewRotation;
+    return GetCaptureViewPoint(ViewLocation, ViewRotation)
+        && CapturePoint->IsViewDirectionValid(ViewRotation.Vector());
 }
 
 ULCOCameraCapturePointComponent*
@@ -77,7 +98,7 @@ ULCOCameraCaptureComponent::TraceCaptureTarget(float& OutDistance) const
     FVector ViewLocation;
     FRotator ViewRotation;
 
-    PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+    if (!GetCaptureViewPoint(ViewLocation, ViewRotation)) return nullptr;
 
     // 카메라와 캐릭터 사이의 거리를 계산한다. (3인칭이면 카메라가 캐릭터 뒤에 있음)
     const float CameraToPawn =
@@ -94,34 +115,63 @@ ULCOCameraCaptureComponent::TraceCaptureTarget(float& OutDistance) const
         Start + ViewRotation.Vector()
             * (CameraToPawn + FMath::Max(CaptureDistance, MaxTraceDistance));
 
-    // 충돌한 대상의 정보가 저장될 변수다.
-    FHitResult HitResult;
-
     // Line Trace가 플레이어 자신을 감지하지 않도록 제외한다.
     FCollisionQueryParams QueryParams;
     QueryParams.AddIgnoredActor(Owner);
 
-    // 카메라 정면 방향으로 Visibility 채널 Line Trace를 실행한다.
-    const bool bHit = World->LineTraceSingleByChannel(
-        HitResult,
+    // 기존 메시형 촬영 지점을 먼저 찾고, 이 결과를 촬영 박스의 가림 판정에도 재사용한다.
+    FHitResult VisibilityHit;
+    const bool bVisibilityHit = World->LineTraceSingleByChannel(
+        VisibilityHit,
         Start,
         End,
         ECC_Visibility,
         QueryParams
     );
 
-    // 아무것도 맞지 않았거나 충돌한 액터가 없다면 실패한다.
-    if (!bHit || !HitResult.GetActor())
+    if (bVisibilityHit && VisibilityHit.GetActor())
+    {
+        if (ULCOCameraCapturePointComponent* CapturePoint =
+            VisibilityHit.GetActor()->FindComponentByClass<ULCOCameraCapturePointComponent>())
+        {
+            OutDistance = FMath::Max(0.0f, VisibilityHit.Distance - CameraToPawn);
+            return CapturePoint;
+        }
+    }
+
+    // 메시형 지점이 없으면 촬영 전용 채널로 촬영 박스를 찾는다.
+    FHitResult CaptureHit;
+    const bool bCaptureHit = World->LineTraceSingleByChannel(
+        CaptureHit,
+        Start,
+        End,
+        CaptureTraceChannel,
+        QueryParams
+    );
+
+    if (!bCaptureHit || !CaptureHit.GetActor())
     {
         return nullptr;
     }
 
-    // 캐릭터 기준 거리 (카메라가 캐릭터 뒤에 있는 만큼은 빼고 계산)
-    OutDistance = FMath::Max(0.0f, HitResult.Distance - CameraToPawn);
+    ULCOCameraCapturePointComponent* CapturePoint =
+        CaptureHit.GetActor()->FindComponentByClass<ULCOCameraCapturePointComponent>();
+    if (!CapturePoint)
+    {
+        return nullptr;
+    }
 
-    // 충돌한 액터에 촬영 대상 컴포넌트가 있는지 확인한다.
-    return HitResult.GetActor()
-        ->FindComponentByClass<ULCOCameraCapturePointComponent>();
+    // 박스 안(충돌 거리 0)이면 허용한다. 밖에서는 박스보다 5cm 이상 앞선 장애물만 가림으로 본다.
+    constexpr float OcclusionTolerance = 5.0f;
+    if (CaptureHit.Distance > 0.0f && bVisibilityHit &&
+        VisibilityHit.Distance + OcclusionTolerance < CaptureHit.Distance)
+    {
+        return nullptr;
+    }
+
+    // 기존 거리 판정을 위해 카메라와 캐릭터 사이의 거리를 뺀다.
+    OutDistance = FMath::Max(0.0f, CaptureHit.Distance - CameraToPawn);
+    return CapturePoint;
 }
 
 float ULCOCameraCaptureComponent::GetMaxDistanceFor(const ULCOCameraCapturePointComponent* CapturePoint) const
@@ -132,7 +182,7 @@ float ULCOCameraCaptureComponent::GetMaxDistanceFor(const ULCOCameraCapturePoint
 ELCOCameraCaptureResult ULCOCameraCaptureComponent::CheckBeforeCapture(
     ULCOCameraCapturePointComponent* CapturePoint, float Distance) const
 {
-    if (!CapturePoint)
+    if (!CapturePoint || !IsCaptureDirectionValid(CapturePoint))
     {
         return ELCOCameraCaptureResult::NoTarget;
     }
@@ -195,7 +245,7 @@ ULCOCameraCaptureComponent::ValidateCapturePoint(
     OutRow = nullptr;
 
     // 1. 촬영 대상 확인
-    if (!CapturePoint)
+    if (!CapturePoint || !IsCaptureDirectionValid(CapturePoint))
     {
         return ELCOCameraCaptureResult::NoTarget;
     }
@@ -351,6 +401,7 @@ ULCOCameraCaptureComponent::ProcessCapture(
 
 bool ULCOCameraCaptureComponent::CaptureEntryDirect(FName EntryID)
 {
+    TGuardValue<bool> CaptureGuard(bProcessingCapture, true);
     UWorld* World = GetWorld();
     UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
     ULCONotebookSubsystem* NotebookSubsystem =
@@ -437,6 +488,7 @@ float ULCOCameraCaptureComponent::GetCooldownRemaining() const
 
 bool ULCOCameraCaptureComponent::Capture()
 {
+    TGuardValue<bool> CaptureGuard(bProcessingCapture, true);
     UWorld* World = GetWorld();
 
     if (!World)

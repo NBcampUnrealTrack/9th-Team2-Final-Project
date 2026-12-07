@@ -1,4 +1,5 @@
 #include "Game/LCOArrivalCinematic.h"
+#include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
@@ -230,6 +231,12 @@ void ALCOArrivalCinematic::HandlePullBackFinished()
 
 void ALCOArrivalCinematic::HandleDialogueFinished(FName DialogueID, bool bCompletedNormally)
 {
+	// 안전장치: 대화가 끝까지 가지 않고 닫혀도 완료와 똑같이 다음 단계로 진행 (아래 분기는 bCompletedNormally를 보지 않음)
+	if (!bCompletedNormally && (DialogueID == TaxiDialogueID || DialogueID == EndDialogueID))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOArrivalCinematic] Dialogue %s closed before completion -> continue anyway"), *DialogueID.ToString());
+	}
+
 	if (DialogueID == TaxiDialogueID && bStarted && !bTaxiDialogueFinished)
 	{
 		bTaxiDialogueFinished = true;
@@ -387,20 +394,24 @@ void ALCOArrivalCinematic::FinishCinematic()
 
 void ALCOArrivalCinematic::SetPlayerLocked(bool bLocked)
 {
-	if (bPlayerLocked == bLocked)
-	{
-		return;
-	}
-
-	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (bPlayerLocked == bLocked) return;
+	APlayerController* PlayerController = bLocked ? UGameplayStatics::GetPlayerController(this, 0) : LockedPlayerController.Get();
 	if (!PlayerController)
 	{
+		if (!bLocked)
+		{
+			bPlayerLocked = false;
+			LockedPlayerController.Reset();
+		}
 		return;
 	}
-
+	if (bLocked) LockedPlayerController = PlayerController;
+	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController); LCOPC && (!bLocked || LCOPC->IsLocalController()))
+		LCOPC->SetActionRestricted(bLocked, this);
 	PlayerController->SetIgnoreMoveInput(bLocked);
 	PlayerController->SetIgnoreLookInput(bLocked);
 	bPlayerLocked = bLocked;
+	if (!bLocked) LockedPlayerController.Reset();
 }
 
 void ALCOArrivalCinematic::SetHUDHidden(bool bHideHUD) const

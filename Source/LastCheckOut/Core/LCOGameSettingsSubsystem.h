@@ -346,6 +346,27 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
 	TArray<FLCOKeyMappingInfo> GetKeyMappings() const;
 
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
+	FKey GetBoundKey(FName MappingName, FKey Fallback) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
+	bool IsConfirmKey(const FKey& Key) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
+	bool IsCancelKey(const FKey& Key) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
+	static FKey GetBoundKeyForWorld(const UObject* WorldContextObject, FName MappingName, FKey Fallback);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
+	static bool IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
+	static bool IsCancelKeyForWorld(const UObject* WorldContextObject, const FKey& Key);
+
+	// Tutorial holds deliberately exclude left-click confirmation.
+	static bool IsConfirmHoldKeyForWorld(const UObject* WorldContextObject, const FKey& Key);
+
 	// 키 변경: 막을 키 검사 → 같은 키를 쓰던 액션이 있으면 서로 교체 → 저장
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Key")
 	ELCOKeyRemapResult RemapKey(FName MappingName, FKey NewKey, FName& OutSwappedMappingName);

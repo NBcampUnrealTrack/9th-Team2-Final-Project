@@ -1,4 +1,5 @@
 #include "LCOMainMenuWidget.h"
+#include "UI/LCOLoadingSubsystem.h"
 
 #include "Animation/WidgetAnimation.h"
 #include "Components/Button.h"
@@ -646,7 +647,7 @@ void ULCOMainMenuWidget::StartGameWithMode(ELCOGameStartMode InStartMode)
 	GetWorld()->GetTimerManager().SetTimer(StartGameTravelTimer, FTimerDelegate::CreateWeakLambda(this, [this, TargetLevel]()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartGame: Open %s"), *TargetLevel.ToString());
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TargetLevel);
+		GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(TargetLevel, FString());
 	}), StartGameTravelDelay, false);
 }
 

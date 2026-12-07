@@ -123,7 +123,7 @@ NOTEBOOK_GROUP_MaintenanceRoom,관리실,Maintenance Room,管理室,管理室,�
 NOTEBOOK_GROUP_Room205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
 "NOTEBOOK_GROUP_Annex, Room 407",별관 405호,"Annex, Room 405",別館405号室,别馆405号房,別館405號房,"Anexo, habitación 405","Annexe, chambre 405","Nebengebäude, Zimmer 405","Anexo, quarto 405","Sivurakennus, huone 405"
 NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
-"NOTEBOOK_GROUP_Annex, 4th Floor Hallway",별관 4층 복도,"Annex, 4th Floor Hallway",別館4階廊下,别馆4楼走廊,別館4樓走廊,"Anexo, pasillo de la tercera planta","Annexe, couloir du 3e étage","Nebengebäude, Flur im 3. Stock","Anexo, corredor do 3º andar","Sivurakennus, 4. kerroksen käytävä"
+"NOTEBOOK_GROUP_Annex, 4th Floor Hallway",별관 4층 복도,"Annex, 4th Floor Hallway",別館4階廊下,别馆4楼走廊,別館4樓走廊,"Anexo, pasillo del 4.º piso","Annexe, couloir du 4e étage","Nebengebäude, Flur im 4. Stock","Anexo, corredor do 4º andar","Sivurakennus, 4. kerroksen käytävä"
 NOTEBOOK_GROUP_Annex Janitor's Closet,별관 청소 창고,Annex Cleaning Storeroom,別館清掃倉庫,别馆清洁仓库,別館清潔倉庫,Almacén de limpieza del anexo,Réserve de ménage de l'annexe,Putzkammer im Nebengebäude,Depósito de limpeza do anexo,Sivurakennuksen siivousvarasto
 NOTEBOOK_GROUP_ArchiveRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
 NOTEBOOK_GROUP_BoilerRoom,보일러실,Boiler Room,ボイラー室,锅炉房,鍋爐房,Sala de calderas,Chaufferie,Heizungsraum,Sala da caldeira,Kattilahuone
@@ -133,11 +133,21 @@ SETTINGS_WINDOW_BORDERLESS,테두리 없는 창,Borderless Window,ボーダー�
 SETTINGS_WINDOW_WINDOWED,창 모드,Windowed,ウィンドウモード,窗口模式,視窗模式,Modo ventana,Fenêtré,Fenstermodus,Modo janela,Ikkunoitu
 SETTINGS_RESOLUTION,해상도,Resolution,解像度,分辨率,解析度,Resolución,Résolution,Auflösung,Resolução,Resoluutio
 SETTINGS_QUALITY,그래픽 품질,Graphics Quality,グラフィック品質,画质,畫質,Calidad gráfica,Qualité graphique,Grafikqualität,Qualidade gráfica,Grafiikan laatu
-SETTINGS_QUALITY_LOWEST,최저,Lowest,最低,最低,最低,Muy baja,Très faible,Sehr niedrig,Muito baixa,Erittäin matala
-SETTINGS_QUALITY_LOW,낮음,Low,低,低,低,Baja,Faible,Niedrig,Baixa,Matala
-SETTINGS_QUALITY_MEDIUM,중간,Medium,中,中,中,Media,Moyenne,Mittel,Média,Keskitaso
-SETTINGS_QUALITY_HIGH,높음,High,高,高,高,Alta,Élevée,Hoch,Alta,Korkea
-SETTINGS_QUALITY_EPIC,최고,Epic,最高,极高,極高,Épica,Épique,Episch,Épica,Erittäin korkea
+SETTINGS_QUALITY_SUPERLOWEST,저사양 모드,Low-Spec Mode,低スペックモード,低配模式,低規格模式,Modo de bajos requisitos,Mode basse configuration,Low-Spec-Modus,Modo para PCs modestos,Matalien vaatimusten tila
+SETTINGS_QUALITY_LOWEST,매우 낮음,Very Low,最低,极低,極低,Muy bajo,Très bas,Sehr niedrig,Muito baixo,Erittäin matala
+SETTINGS_QUALITY_LOW,낮음,Low,低,低,低,Bajo,Bas,Niedrig,Baixo,Matala
+SETTINGS_QUALITY_MEDIUM,보통,Medium,中,中,中,Medio,Moyen,Mittel,Médio,Keskitaso
+SETTINGS_QUALITY_HIGH,높음,High,高,高,高,Alto,Élevé,Hoch,Alto,Korkea
+SETTINGS_QUALITY_EPIC,매우 높음,Very High,最高,极高,極高,Muy alto,Très élevé,Sehr hoch,Muito alto,Erittäin korkea
+SETTINGS_UPSCALER,업스케일링,Upscaling,アップスケーリング,超分辨率,超解析度,Escalado,Mise à l'échelle,Hochskalierung,Escalonamento,Skaalaus
+SETTINGS_UPSCALER_OFF,끄기,Off,オフ,关闭,關閉,Desactivado,Désactivé,Aus,Desativado,Pois
+SETTINGS_UPSCALER_MODE,업스케일링 품질,Upscaling Quality,アップスケーリング品質,超分辨率质量,超解析度品質,Calidad de escalado,Qualité de mise à l'échelle,Hochskalierungsqualität,Qualidade do escalonamento,Skaalauksen laatu
+SETTINGS_UPSCALER_MODE_QUALITY,품질,Quality,クオリティ,质量,品質,Calidad,Qualité,Qualität,Qualidade,Laatu
+SETTINGS_UPSCALER_MODE_BALANCED,균형,Balanced,バランス,平衡,平衡,Equilibrado,Équilibré,Ausgewogen,Equilibrado,Tasapainoinen
+SETTINGS_UPSCALER_MODE_PERFORMANCE,성능,Performance,パフォーマンス,性能,效能,Rendimiento,Performance,Leistung,Desempenho,Suorituskyky
+SETTINGS_RTX_ONLY,RTX 전용,RTX only,RTX専用,仅限 RTX,僅限 RTX,Solo RTX,RTX uniquement,Nur RTX,Somente RTX,Vain RTX
+SETTINGS_UPSCALER_DRIVER_UPDATE,그래픽 드라이버 업데이트 필요,Graphics driver update required,グラフィックドライバーの更新が必要です,需要更新显卡驱动,需要更新顯示卡驅動程式,Se requiere actualizar el controlador gráfico,Mise à jour du pilote graphique requise,Grafiktreiber-Update erforderlich,É necessário atualizar o driver de vídeo,Näytönohjaimen ajuri on päivitettävä
+SETTINGS_UPSCALER_UNSUPPORTED,이 PC에서 지원되지 않음,Not supported on this PC,このPCでは使用できません,此电脑不支持,此電腦不支援,No compatible con este PC,Non pris en charge sur ce PC,Auf diesem PC nicht unterstützt,Não compatível com este PC,Ei tuettu tällä tietokoneella
 SETTINGS_BRIGHTNESS,밝기,Brightness,明るさ,亮度,亮度,Brillo,Luminosité,Helligkeit,Brilho,Kirkkaus
 SETTINGS_VSYNC,수직 동기화,V-Sync,垂直同期,垂直同步,垂直同步,Sincronización vertical,Synchronisation verticale,V-Sync,Sincronização vertical,Pystytahdistus
 SETTINGS_FRAME_LIMIT,프레임 제한,Frame Rate Limit,フレームレート制限,帧率限制,幀率限制,Límite de FPS,Limite d'images,Bildratenbegrenzung,Limite de quadros,Ruudunpäivitysraja
@@ -153,6 +163,7 @@ SETTINGS_GRAPHICS_CONFIRM,이 디스플레이 설정을 유지하시겠습니까
 SETTINGS_GRAPHICS_CONFIRM_COUNTDOWN,{0}초 후 이전 설정으로 돌아갑니다,Reverting in {0} seconds,{0}秒後に元の設定に戻ります,{0}秒后恢复之前的设置,{0}秒後恢復先前的設定,Se restablecerá en {0} segundos,Retour dans {0} secondes,Zurücksetzen in {0} Sekunden,Revertendo em {0} segundos,Palautetaan {0} sekunnin kuluttua
 SETTINGS_GRAPHICS_KEEP,유지,Keep,維持,保留,保留,Mantener,Conserver,Beibehalten,Manter,Säilytä
 SETTINGS_GRAPHICS_REVERT,되돌리기,Revert,元に戻す,恢复,還原,Revertir,Rétablir,Rückgängig,Reverter,Palauta
+SETTINGS_RESTART_REQUIRED,일부 설정은 게임을 다시 시작해야 적용됩니다.,Some settings will take effect after restarting the game.,一部の設定はゲームの再起動後に反映されます。,部分设置将在重启游戏后生效。,部分設定將在重新啟動遊戲後生效。,Algunos ajustes se aplicarán al reiniciar el juego.,Certains paramètres prendront effet après le redémarrage du jeu.,Einige Einstellungen werden erst nach einem Neustart des Spiels wirksam.,Algumas configurações serão aplicadas após reiniciar o jogo.,"Osa asetuksista tulee voimaan, kun peli käynnistetään uudelleen."
 KEYBIND_MOVE_FORWARD,앞으로 이동,Move Forward,前進,向前移动,向前移動,Avanzar,Avancer,Vorwärts,Mover para frente,Liiku eteenpäin
 KEYBIND_MOVE_BACKWARD,뒤로 이동,Move Backward,後退,向后移动,向後移動,Retroceder,Reculer,Rückwärts,Mover para trás,Liiku taaksepäin
 KEYBIND_MOVE_LEFT,왼쪽 이동,Move Left,左移動,向左移动,向左移動,Mover a la izquierda,Aller à gauche,Nach links,Mover para a esquerda,Liiku vasemmalle
@@ -161,6 +172,7 @@ KEYBIND_MOVE,이동,Move,移動,移动,移動,Moverse,Se déplacer,Bewegen,Mover
 KEYBIND_SPRINT,달리기,Sprint,ダッシュ,冲刺,衝刺,Correr,Courir,Sprinten,Correr,Juokse
 KEYBIND_CROUCH,앉기,Crouch,しゃがむ,蹲下,蹲下,Agacharse,S'accroupir,Ducken,Agachar,Kyykisty
 KEYBIND_INTERACT,상호작용,Interact,インタラクト,互动,互動,Interactuar,Interagir,Interagieren,Interagir,Vuorovaikuta
+KEYBIND_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
 KEYBIND_SENSE,감각,Sense,感覚,感知,感知,Sentido,Sens,Sinn,Sentido,Aisti
 KEYBIND_CAPTURE,촬영,Take Photo,撮影,拍照,拍照,Tomar foto,Prendre une photo,Foto aufnehmen,Tirar foto,Ota kuva
 KEYBIND_TOGGLEVIEW,시점 전환,Toggle View,視点切替,切换视角,切換視角,Cambiar vista,Changer de vue,Ansicht wechseln,Alternar visão,Vaihda näkymää
@@ -183,12 +195,30 @@ OBJECTIVE_C1_ENTER_HOTEL,호텔로 들어가자,Enter the hotel,ホテルに入�
 OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に会おう,去见经理,去見經理,Reúnete con el gerente,Rencontrer le directeur,Den Direktor treffen,Encontre o gerente,Tapaa johtaja
 OBJECTIVE_C1_REPORT_COMPANY,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
 OBJECTIVE_C1_INVESTIGATE_TRAIL,산책로를 조사하자,Investigate the trail,遊歩道を調べよう,调查步道,調查步道,Investiga el sendero,Examiner le sentier,Den Wanderweg untersuchen,Investigue a trilha,Tutki polku
+OBJECTIVE_C1_FIND_TRAIL_SPOT,사고 지점을 찾자,Find the accident site,事故現場を探そう,寻找事故地点,尋找事故地點,Encuentra el lugar del accidente,Trouver le lieu de l'accident,Den Unfallort finden,Encontre o local do acidente,Etsi onnettomuuspaikka
 OBJECTIVE_C1_ASK_WITNESSES,사고 당일 행적을 알아보자,Find out what happened that day,事故当日の足取りを調べよう,调查事故当天的行踪,調查事故當天的行蹤,Averigua qué pasó el día del accidente,Retracer la journée de l'accident,Den Ablauf des Unfalltags herausfinden,Descubra o que aconteceu no dia do acidente,Selvitä onnettomuuspäivän tapahtumat
 OBJECTIVE_C1_INVESTIGATE_FALL,실족사를 조사하자,Look into the accidental fall,転落死を調べよう,调查失足坠亡事故,調查失足墜亡事故,Investiga la muerte por caída accidental,Enquêter sur la chute mortelle,Den tödlichen Sturz untersuchen,Investigue a morte por queda acidental,Tutki putoamiskuolemaa
 OBJECTIVE_C1_FIND_WITNESS,피해자를 봤던 다른 증인을 찾자,Find others who saw the victim,被害者を見た他の証人を探そう,寻找其他见过死者的证人,尋找其他見過被害人的證人,Busca a otros testigos que vieran a la víctima,Trouver d'autres témoins qui ont vu la victime,"Weitere Zeugen finden, die das Opfer gesehen haben",Encontre outras testemunhas que viram a vítima,"Etsi muita todistajia, jotka näkivät uhrin"
 OBJECTIVE_C1_RESPONSIBILITY,사고의 책임 소재를 가리자,Determine who was responsible for the accident,事故の責任の所在を明らかにしよう,查明事故的责任归属,查明事故的責任歸屬,Determina de quién fue la responsabilidad del accidente,Établir les responsabilités de l'accident,Die Verantwortung für den Unfall klären,Determine de quem foi a responsabilidade pelo acidente,"Selvitä, kuka on vastuussa onnettomuudesta"
 OBJECTIVE_C1_TOWARD_CLOSURE,조사 종결을 향해,Toward closing the case,調査の終結に向けて,准备结束调查,準備結束調查,Hacia el cierre de la investigación,Vers la clôture de l'enquête,Auf dem Weg zum Abschluss der Ermittlung,Rumo ao encerramento da investigação,Kohti tutkinnan päättämistä
 OBJECTIVE_C1_CLOSE_CASE,조사를 종결하자,Close the investigation,調査を終わらせよう,结束调查,結束調查,Cierra la investigación,Clore l'enquête,Die Ermittlung abschließen,Encerre a investigação,Päätä tutkinta
+OBJECTIVE_SUB_PHOTO_OUTDOOR,야외 현장을 촬영하자,Photograph the outdoor sites,屋外の現場を撮影しよう,拍摄户外现场,拍攝戶外現場,Fotografía los lugares exteriores,Photographier les lieux extérieurs,Die Orte im Freien fotografieren,Fotografe os locais externos,Kuvaa ulkoalueet
+OBJECTIVE_SUB_PHOTO_MAIN,호텔 안을 촬영하자,Photograph the hotel interior,ホテルの中を撮影しよう,拍摄酒店内部,拍攝飯店內部,Fotografía el interior del hotel,Photographier l'intérieur de l'hôtel,Das Innere des Hotels fotografieren,Fotografe o interior do hotel,Kuvaa hotellin sisätilat
+OBJECTIVE_SUB_PHOTO_REPORT,선배에게 전화하자,Call my senior colleague,先輩に電話しよう,给前辈打电话,給前輩打電話,Llama a mi colega sénior,Appeler mon collègue senior,Meinen Senior-Kollegen anrufen,Ligue para o colega sênior,Soita vanhemmalle kollegalle
+OBJECTIVE_SUB_BARTENDER_LIQUEUR,리큐르를 찾아오자,Fetch the liqueur,リキュールを取ってこよう,去拿利口酒,去拿利口酒,Trae el licor,Rapporter la liqueur,Den Likör holen,Traga o licor,Hae liköri
+OBJECTIVE_SUB_BARTENDER_COFFEE,커피를 찾아오자,Fetch the coffee,コーヒーを取ってこよう,去拿咖啡,去拿咖啡,Trae el café,Rapporter le café,Den Kaffee holen,Traga o café,Hae kahvi
+PHOTO_SPOT_PHOTO_OUT_ANNEX,별관 입구,Annex entrance,別館の入口,别馆入口,別館入口,Entrada del anexo,Entrée de l'annexe,Eingang des Nebengebäudes,Entrada do anexo,Sivurakennuksen sisäänkäynti
+PHOTO_SPOT_PHOTO_OUT_TRAIL,산책로 전경,Trail overview,遊歩道の全景,步道全景,步道全景,Vista del sendero,Vue du sentier,Blick auf den Wanderweg,Vista da trilha,Näkymä polulle
+PHOTO_SPOT_PHOTO_MAIN_LOBBY,메인 로비,Main lobby,メインロビー,主大堂,主大廳,Vestíbulo principal,Hall principal,Hauptlobby,Saguão principal,Pääaula
+PHOTO_SPOT_PHOTO_MAIN_HALL,서브 홀,Side hall,サブホール,副厅,副廳,Sala secundaria,Salle annexe,Nebenhalle,Salão secundário,Sivuhalli
+PHOTO_SPOT_PHOTO_MAIN_GARDEN,정원,Garden,庭園,花园,花園,Jardín,Jardin,Garten,Jardim,Puutarha
+PHOTO_SPOT_PHOTO_MAIN_RESTAURANT,레스토랑,Restaurant,レストラン,餐厅,餐廳,Restaurante,Restaurant,Restaurant,Restaurante,Ravintola
+PHOTO_SPOT_PHOTO_MAIN_BAR,바,Bar,バー,酒吧,酒吧,Bar,Bar,Bar,Bar,Baari
+PHOTO_SPOT_PHOTO_MAIN_BANQUET,연회장,Banquet hall,宴会場,宴会厅,宴會廳,Salón de banquetes,Salle de banquet,Festsaal,Salão de banquetes,Juhlasali
+NOTEBOOK_OBJECTIVE_SUBQUEST_TAG,[의뢰],[Request],[依頼],[委托],[委託],[Encargo],[Demande],[Auftrag],[Pedido],[Pyyntö]
+NOTEBOOK_OBJECTIVE_TRACKING,추적 중,Tracking,追跡中,追踪中,追蹤中,Siguiendo,Suivi,Verfolgt,Acompanhando,Seurannassa
+NOTEBOOK_OBJECTIVE_CAT_MAIN,메인,Main,メイン,主线,主線,Principal,Principal,Haupt,Principal,Pää
+NOTEBOOK_OBJECTIVE_CAT_SUBQUEST,의뢰,Requests,依頼,委托,委託,Encargos,Demandes,Aufträge,Pedidos,Pyynnöt
 DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
 NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
 NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu

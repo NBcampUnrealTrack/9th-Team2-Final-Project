@@ -16,6 +16,8 @@
 #include "Components/WrapBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
+#include "UObject/Package.h"
 
 void ULCONotebookTagClickProxy::HandleClicked()
 {
@@ -191,12 +193,23 @@ void ULCONotebookListItemWidget::SetFittedTexture(UImage* Image, UTexture2D* Tex
 
 	Image->SetBrushFromTexture(Texture, /*bMatchSize=*/true);
 
-	const bool bSquareIcon = FMath::Abs(Texture->GetSizeX() - Texture->GetSizeY()) <= 1;
+	// 사진 / 아이콘 판단: 정사각 여부가 아니라 "카메라로 찍은 사진인지"로 판단
+	// (예전에는 정사각이 아니면 사진으로 보고 꽉 채워서, 거의 정사각인 증거 아이콘의 위아래가 잘렸음)
+	// 촬영 사진은 ULCOPhotoSubsystem이 런타임에 만든 임시 텍스처 → 서브시스템 목록 또는 임시 패키지로 확인
+	bool bCapturedPhoto = Texture->GetOutermost() == GetTransientPackage();
+	if (!bCapturedPhoto)
+	{
+		if (const ULCOPhotoSubsystem* PhotoSubsystem = ULCOPhotoSubsystem::Get(Image))
+		{
+			bCapturedPhoto = PhotoSubsystem->IsCapturedPhoto(Texture);
+		}
+	}
+
 	if (Box)
 	{
-		Box->SetStretch(bSquareIcon ? EStretch::ScaleToFit : EStretch::ScaleToFill);
+		Box->SetStretch(bCapturedPhoto ? EStretch::ScaleToFill : EStretch::ScaleToFit);
 	}
-	Image->SetRenderScale(FVector2D(bSquareIcon ? IconScale : 1.f));
+	Image->SetRenderScale(FVector2D(bCapturedPhoto ? 1.f : IconScale));
 }
 
 void ULCONotebookListItemWidget::SetPlaceholderIcon(UTexture2D* InIcon)
@@ -265,9 +278,14 @@ void ULCONotebookListItemWidget::ApplyTitleText()
 		}
 	}
 
-	Txt_Title->SetText(Suffix.IsEmpty()
-		? BaseTitle
-		: FText::Format(FText::FromString(TEXT("{0} {1}")), BaseTitle, Suffix));
+	FText Title = BaseTitle;
+	const UGameInstance* GI = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Loc = GI ? GI->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		if (bObjectiveSubquest) Title = FText::Format(FText::FromString(TEXT("{0} {1}")), Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_SUBQUEST_TAG")), Title);
+		if (bObjectiveTracking && !bIsDone) Title = FText::Format(FText::FromString(TEXT("{0} ({1})")), Title, Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_TRACKING")));
+	}
+	Txt_Title->SetText(Suffix.IsEmpty() ? Title : FText::Format(FText::FromString(TEXT("{0} {1}")), Title, Suffix));
 
 	UpdateStrikeLine();
 }
@@ -344,7 +362,14 @@ void ULCONotebookListItemWidget::UpdateStrikeLine()
 	if (FSlateApplication::IsInitialized())
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		TitleWidth = FontMeasure->Measure(BaseTitle.ToString(), Txt_Title->GetFont()).X;
+		FString StrikeTitle = BaseTitle.ToString();
+		const UGameInstance* GI = GetGameInstance();
+		const ULCOLocalizationSubsystem* Loc = GI ? GI->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+		if (bObjectiveSubquest && Loc)
+		{
+			StrikeTitle = Loc->GetUIText(TEXT("NOTEBOOK_OBJECTIVE_SUBQUEST_TAG")).ToString() + TEXT(" ") + StrikeTitle;
+		}
+		TitleWidth = FontMeasure->Measure(StrikeTitle, Txt_Title->GetFont()).X;
 	}
 
 	FSlateBrush StrikeBrush;
@@ -427,4 +452,11 @@ void ULCONotebookListItemWidget::NotifyTagClicked(FName TagKey)
 void ULCONotebookListItemWidget::HandleItemClicked()
 {
 	OnItemClicked.Broadcast(ItemIndex);
+}
+
+void ULCONotebookListItemWidget::SetObjectiveStatus(bool bSubquest, bool bTracking)
+{
+	bObjectiveSubquest = bSubquest;
+	bObjectiveTracking = bTracking;
+	ApplyTitleText();
 }

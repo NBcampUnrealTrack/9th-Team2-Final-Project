@@ -57,8 +57,9 @@ public:
 
 	static ULCOMonologueSubsystem* Get(const UObject* WorldContextObject);
 
-	bool Show(const FText& Text, float Duration = -1.0f);
-	bool ShowImmediate(const FText& Text, float Duration = -1.0f);
+	// LogTextKey: UI.csv 키로 들어온 독백이면 그 키 (대화 로그가 현재 언어로 다시 표시). 없으면 문장 그대로 기록
+	bool Show(const FText& Text, float Duration = -1.0f, FName LogTextKey = NAME_None);
+	bool ShowImmediate(const FText& Text, float Duration = -1.0f, FName LogTextKey = NAME_None);
 	void Clear();
 
 private:

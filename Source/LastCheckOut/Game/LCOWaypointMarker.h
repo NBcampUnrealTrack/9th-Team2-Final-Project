@@ -8,6 +8,14 @@ class UBillboardComponent;
 
 // 이정표 목표가 끝나는 조건
 UENUM(BlueprintType)
+enum class ELCOObjectiveTrack : uint8
+{
+	Main,
+	Photo,
+	Bartender
+};
+
+UENUM(BlueprintType)
 enum class ELCOWaypointCompleteCondition : uint8
 {
 	// 조건 없음: 맵 이동 트리거로 맵을 떠날 때 달성 (bCompleteOnLeaveMap이 켜져 있을 때). 예: 호텔로 들어가자
@@ -27,6 +35,9 @@ enum class ELCOWaypointCompleteCondition : uint8
 
 	// 대화 이벤트 CompleteValue를 받은 적이 있음 (수첩의 EVENT: 판정과 같은 기록)
 	DialogueEvent				UMETA(DisplayName = "Dialogue Event"),
+
+	// CompleteValue is a photo quest SpotID already registered in the notebook.
+	PhotoSpotCaptured			UMETA(DisplayName = "Photo Spot Captured"),
 };
 
 // 이정표 지점 (목표 위치 표시용)
@@ -42,6 +53,9 @@ class LASTCHECKOUT_API ALCOWaypointMarker : public AActor
 
 public:
 	ALCOWaypointMarker();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Waypoint")
+	ELCOObjectiveTrack Track = ELCOObjectiveTrack::Main;
 
 	virtual void PostLoad() override;
 

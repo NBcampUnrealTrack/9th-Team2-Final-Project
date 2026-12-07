@@ -1,4 +1,5 @@
 #include "Player/LCOSenseComponent.h"
+#include "Core/LCOAudio.h"
 
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
@@ -178,7 +179,7 @@ void ULCOSenseComponent::ActivateSense()
 
 	if (SenseActivateSound)
 	{
-		UGameplayStatics::PlaySound2D(this, SenseActivateSound);
+		LCOAudio::PlayGameplaySound2D(this, SenseActivateSound);
 	}
 
 	// 위치 / 켜짐 / 아이템 조건 / 겹침 우선순위는 감지 볼륨 쪽에서 판정 (OnSensed 전에 결정)

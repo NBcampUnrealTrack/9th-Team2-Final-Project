@@ -49,6 +49,10 @@ class LASTCHECKOUT_API ULCODialogueSubsystem : public ULocalPlayerSubsystem
 public:
 	ULCODialogueSubsystem();
 
+	// Close gameplay menus immediately; pause/options menus retain ownership of their input.
+	static void CloseMenusForDialogue(APlayerController* PlayerController);
+	static void ReapplyActiveDialogueInput(APlayerController* PlayerController);
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;

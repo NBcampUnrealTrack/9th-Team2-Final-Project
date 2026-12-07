@@ -1,4 +1,5 @@
 #include "LCOGameMode.h"
+#include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "LastCheckOut/Core/LCOGameInstance.h"
 #include "LastCheckOut/Story/LCOStorySubsystem.h"
@@ -24,6 +25,7 @@
 #include "AI/Chasing/LCOChasingManager.h"
 #include "Game/LCOTimeOfDayPresetAsset.h"
 #include "Story/LCOStoryIDs.h"
+#include "UI/LCODialogueLogSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -168,6 +170,12 @@ void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 		NotebookSubsystem->ClearAll();
 	}
 
+	// 1-0) 대화 로그 비우기 (세이브에 없는 세션 기록)
+	if (ULCODialogueLogSubsystem* DialogueLog = LCOGameInstance->GetSubsystem<ULCODialogueLogSubsystem>())
+	{
+		DialogueLog->Clear();
+	}
+
 	// 1-1) 이번 플레이 사진(Saved/Photos/_Session) 비우기 (기존 세이브 슬롯 사진은 다음 저장 때 교체)
 	if (ULCOPhotoSubsystem* PhotoSubsystem = LCOGameInstance->GetSubsystem<ULCOPhotoSubsystem>())
 	{
@@ -250,7 +258,7 @@ void ALCOGameMode::TravelToLevel(TSoftObjectPtr<UWorld> Level, FName PlayerStart
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] TravelToLevel: %s (Entry = %s, AutoSave = %s)"),
 		*Level.ToString(), *PlayerStartTag.ToString(), bAutoSaveOnArrival ? TEXT("true") : TEXT("false"));
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, Level, true, Options);
+	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(Level, Options);
 }
 
 void ALCOGameMode::HandleMatchHasStarted()
@@ -316,6 +324,8 @@ bool ALCOGameMode::CapturePlayerCarryData(FLCOPlayerCarryData& OutData) const
 
 	// 버프 (수치 + 남은 시간). 적용 중이 아니면 0으로 남음
 	// 도착 직후 로딩 중이라 아직 적용 대기 중인 버프가 있으면 그 값을 그대로 보관 (도착 자동 저장 등)
+	OutData.MoveSpeedBuffs = PendingMoveSpeedBuffs.IsEmpty() ? Player->CaptureTimedBuffs(false) : PendingMoveSpeedBuffs;
+	OutData.StaminaRegenBuffs = PendingStaminaRegenBuffs.IsEmpty() ? Player->CaptureTimedBuffs(true) : PendingStaminaRegenBuffs;
 	if (PendingMoveSpeedBuffTime > 0.f)
 	{
 		OutData.MoveSpeedBuffAmount = PendingMoveSpeedBuffAmount;
@@ -404,6 +414,8 @@ void ALCOGameMode::RestorePlayerCarryData()
 	Player->SetViewMode(Data.ViewMode);
 
 	// 4) 버프: 로딩 화면이 끝난 뒤 남은 시간만큼 다시 적용 (로딩 중에는 줄어들지 않음)
+	PendingMoveSpeedBuffs = Data.MoveSpeedBuffs;
+	PendingStaminaRegenBuffs = Data.StaminaRegenBuffs;
 	PendingMoveSpeedBuffAmount = Data.MoveSpeedBuffAmount;
 	PendingMoveSpeedBuffTime = Data.MoveSpeedBuffRemainingTime;
 	PendingMaxStaminaBuffAmount = Data.MaxStaminaBuffAmount;
@@ -624,6 +636,8 @@ void ALCOGameMode::ReachEnding(FName EndingID)
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
 	if (PlayerController)
 	{
+		if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController); LCOPC && LCOPC->IsLocalController())
+			LCOPC->SetActionRestricted(true, this);
 		PlayerController->SetIgnoreMoveInput(true);
 		PlayerController->SetIgnoreLookInput(true);
 	}
@@ -710,7 +724,7 @@ void ALCOGameMode::FinishEnding()
 void ALCOGameMode::ApplyPendingBuffsWhenLoaded()
 {
 	// 대기 중인 버프가 없으면 종료
-	if (PendingMoveSpeedBuffTime <= 0.f && PendingMaxStaminaBuffTime <= 0.f)
+	if (PendingMoveSpeedBuffs.IsEmpty() && PendingStaminaRegenBuffs.IsEmpty() && PendingMoveSpeedBuffTime <= 0.f && PendingMaxStaminaBuffTime <= 0.f)
 	{
 		GetWorldTimerManager().ClearTimer(PendingBuffTimer);
 		return;
@@ -736,7 +750,8 @@ void ALCOGameMode::ApplyPendingBuffsWhenLoaded()
 		return;
 	}
 
-	if (PendingMoveSpeedBuffTime > 0.f)
+	Player->RestoreTimedBuffs(PendingMoveSpeedBuffs, PendingStaminaRegenBuffs);
+	if (PendingMoveSpeedBuffs.IsEmpty() && PendingMoveSpeedBuffTime > 0.f)
 	{
 		Player->ApplyMoveSpeedBuff(PendingMoveSpeedBuffAmount, PendingMoveSpeedBuffTime);
 	}
@@ -750,6 +765,8 @@ void ALCOGameMode::ApplyPendingBuffsWhenLoaded()
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] ApplyPendingBuffsWhenLoaded: MoveSpeedBuff = %.1fs, MaxStaminaBuff = %.1fs"),
 		PendingMoveSpeedBuffTime, PendingMaxStaminaBuffTime);
 
+	PendingMoveSpeedBuffs.Reset();
+	PendingStaminaRegenBuffs.Reset();
 	PendingMoveSpeedBuffAmount = 0.f;
 	PendingMoveSpeedBuffTime = 0.f;
 	PendingMaxStaminaBuffAmount = 0;
@@ -776,7 +793,7 @@ void ALCOGameMode::ReturnToMainMenu()
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] ReturnToMainMenu: Open %s"), *MainMenuLevel.ToString());
 
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, MainMenuLevel);
+	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(MainMenuLevel, FString());
 }
 
 void ALCOGameMode::TryAutoSaveOnArrival()

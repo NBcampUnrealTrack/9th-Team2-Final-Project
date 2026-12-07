@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "LCOArrivalCinematic.generated.h"
 
+class APlayerController;
+
 class ULevelSequence;
 class ULevelSequencePlayer;
 class ALevelSequenceActor;
@@ -74,6 +76,7 @@ protected:
 	FName EndDialogueNode = TEXT("FIRST_01");
 
 private:
+	TWeakObjectPtr<APlayerController> LockedPlayerController;
 	UFUNCTION()
 	void HandleTunnelFinished();
 

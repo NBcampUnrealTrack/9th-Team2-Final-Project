@@ -1,4 +1,6 @@
 #include "Game/LCOTaxiIntroDirector.h"
+#include "Player/LCOPlayerController.h"
+#include "Core/LCOAudio.h"
 #include "Game/LCOGameMode.h"
 #include "Game/LCOTaxiScrollSegment.h"
 #include "Game/LCOArrivalCinematic.h"
@@ -58,6 +60,7 @@ void ALCOTaxiIntroDirector::BeginPlay()
 		return;
 	}
 
+	SetIntroInputRestricted(true);
 	SetQuickSlotHUDHidden(this, true);
 
 	// 창밖 배경 조각 (로딩 화면 동안 미리 배치)
@@ -131,6 +134,8 @@ void ALCOTaxiIntroDirector::ScheduleIntroDialogue()
 
 void ALCOTaxiIntroDirector::BeginIntroSequence()
 {
+	// Retry after controller creation when BeginPlay had no local controller yet.
+	SetIntroInputRestricted(true);
 	// BeginPlay 때 폰이 아직 없었을 수 있어서 한 번 더
 	SetQuickSlotHUDHidden(this, true);
 
@@ -245,7 +250,7 @@ void ALCOTaxiIntroDirector::PlayArrivalBGM_Implementation()
 		return;
 	}
 
-	ArrivalBGMComponent = UGameplayStatics::CreateSound2D(this, ArrivalBGM, ArrivalBGMVolume, 
+	ArrivalBGMComponent = LCOAudio::CreateGameplaySound2D(this, ArrivalBGM, ArrivalBGMVolume,
 		1.f, 0.f, nullptr, false, true);
 	
 	if (!ArrivalBGMComponent)
@@ -387,7 +392,32 @@ void ALCOTaxiIntroDirector::PlayTaxiDepartureSound_Implementation()
 
 	// Log Test
 	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] PlayTaxiDepartureSound: %s"), *TaxiDepartureSound->GetName());
-	UGameplayStatics::PlaySound2D(this, TaxiDepartureSound, DepartureSoundVolume);
+	LCOAudio::PlayGameplaySound2D(this, TaxiDepartureSound, DepartureSoundVolume);
+}
+
+void ALCOTaxiIntroDirector::SetIntroInputRestricted(bool bRestricted)
+{
+	if (!bRestricted)
+	{
+		if (ALCOPlayerController* LCOPC = IntroRestrictionController.Get())
+		{
+			LCOPC->SetDialogueLogBlocked(false, this);
+			LCOPC->SetActionRestricted(false, this);
+		}
+		IntroRestrictionController.Reset();
+		return;
+	}
+	if (bInputUnlockRequested) return;
+	ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
+	if (!LCOPC || !LCOPC->IsLocalController()) return;
+	if (ALCOPlayerController* PreviousController = IntroRestrictionController.Get(); PreviousController && PreviousController != LCOPC)
+	{
+		PreviousController->SetDialogueLogBlocked(false, this);
+		PreviousController->SetActionRestricted(false, this);
+	}
+	IntroRestrictionController = LCOPC;
+	LCOPC->SetActionRestricted(true, this);
+	LCOPC->SetDialogueLogBlocked(true, this);
 }
 
 void ALCOTaxiIntroDirector::LockPlayerInput()
@@ -403,6 +433,8 @@ void ALCOTaxiIntroDirector::LockPlayerInput()
 		return;
 	}
 
+	LockedPlayerController = PlayerController;
+	SetIntroInputRestricted(true);
 	if (bLockPlayerMovement)
 	{
 		PlayerController->SetIgnoreMoveInput(true);
@@ -484,6 +516,8 @@ void ALCOTaxiIntroDirector::BeginLookAtDriver()
 	// 회전 중에는 마우스 시점 입력 막기 (대화가 끝날 때까지 유지)
 	if (!bLookLockedByDriver)
 	{
+		LockedPlayerController = PlayerController;
+		SetIntroInputRestricted(true);
 		PlayerController->SetIgnoreLookInput(true);
 		bLookLockedByDriver = true;
 	}
@@ -539,13 +573,16 @@ void ALCOTaxiIntroDirector::TickLookAtDriver()
 
 void ALCOTaxiIntroDirector::UnlockPlayerInput()
 {
+	APlayerController* LockedController = LockedPlayerController.Get();
+	SetIntroInputRestricted(false);
+	LockedPlayerController.Reset();
 	SetQuickSlotHUDHidden(this, false);
 	bInputUnlockRequested = true;
 	GetWorldTimerManager().ClearTimer(LockInputTimerHandle);
 	GetWorldTimerManager().ClearTimer(LookAtDriverTimerHandle);
 
 	// 기사 쪽 시점 고정 / 좌석 각도 제한 / 캐릭터 고정 해제
-	APlayerController* LookController = UGameplayStatics::GetPlayerController(this, 0);
+	APlayerController* LookController = LockedController;
 	if (bLookLockedByDriver && LookController)
 	{
 		LookController->SetIgnoreLookInput(false);
@@ -569,7 +606,7 @@ void ALCOTaxiIntroDirector::UnlockPlayerInput()
 	}
 	bInputLocked = false;
 
-	if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0))
+	if (APlayerController* PlayerController = LockedController)
 	{
 		if (bLockPlayerMovement)
 		{
@@ -587,6 +624,7 @@ void ALCOTaxiIntroDirector::UnlockPlayerInput()
 
 void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UnlockPlayerInput();
 	GetWorldTimerManager().ClearTimer(StartDialogueTimerHandle);
 	GetWorldTimerManager().ClearTimer(ArrivalFadeTimerHandle);
 	GetWorldTimerManager().ClearTimer(ArrivalBGMTimerHandle);
@@ -633,6 +671,7 @@ void ALCOTaxiIntroDirector::StartIntroDialogue()
 	if (!DialogueSubsystem)
 	{
 		UE_LOG(LogTemp, Error, TEXT("[LCOTaxiIntroDirector] Dialogue subsystem not found; intro stopped"));
+		UnlockPlayerInput();
 		return;
 	}
 
@@ -687,9 +726,11 @@ void ALCOTaxiIntroDirector::HandleDialogueFinished(FName FinishedDialogueID, boo
 		return;
 	}
 
+	// 안전장치: 대화가 끝까지 가지 않고 닫혀도(다른 UI가 대화를 닫는 등) 택시에 갇히지 않게 그대로 다음 맵으로 진행
+	// (예전에는 여기서 return → 위에서 종료 알림 바인딩을 이미 해제했기 때문에 다시 시작할 방법이 없어 진행 불가)
 	if (!bCompletedNormally)
 	{
-		return;
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Dialogue closed before completion -> continue to next level anyway"));
 	}
 	bDialogueCompleted = true;
 
@@ -715,12 +756,14 @@ void ALCOTaxiIntroDirector::TravelToNextLevel()
 	if (!GameMode)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] LCOGameMode not found"));
+		UnlockPlayerInput();
 		return;
 	}
 
 	if (NextLevel.IsNull())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] NextLevel is not set"));
+		UnlockPlayerInput();
 		return;
 	}
 
@@ -750,7 +793,7 @@ void ALCOTaxiIntroDirector::StartDrivingEffects()
 	// 엔진 루프 사운드
 	if (EngineLoopSound)
 	{
-		EngineLoopComponent = UGameplayStatics::CreateSound2D(this, EngineLoopSound, EngineLoopVolume,
+		EngineLoopComponent = LCOAudio::CreateGameplaySound2D(this, EngineLoopSound, EngineLoopVolume,
 			1.f, 0.f, nullptr, false, true);
 		if (EngineLoopComponent)
 		{

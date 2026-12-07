@@ -1,4 +1,5 @@
 #include "Game/LCOMonologueTriggerVolume.h"
+#include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -154,7 +155,7 @@ void ALCOMonologueTriggerVolume::PlayContent()
 
 	if (MonologueSound)
 	{
-		UGameplayStatics::PlaySound2D(this, MonologueSound);
+		LCOAudio::PlayGameplaySound2D(this, MonologueSound);
 	}
 
 	// 대화창이 없으면 회전 직후 해제 (하단 독백은 걸으면서 봄)

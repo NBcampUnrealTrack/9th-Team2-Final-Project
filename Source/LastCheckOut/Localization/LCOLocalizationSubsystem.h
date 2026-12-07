@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetUIText(FName Key) const;
 
+	// Resolve existing interaction literals (including BP overrides) through INTERACT_* rows.
+	// Unrecognized custom text is preserved.
+	FText GetInteractionText(const FText& Prompt) const;
+
 	// Also resolves token-bearing literal/fallback text when it is displayed.
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText ResolvePlayerNameTokens(const FText& Text) const;

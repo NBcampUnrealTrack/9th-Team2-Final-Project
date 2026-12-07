@@ -2,6 +2,9 @@
 #include "LCOInteractionReceiver.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Localization/LCOLocalizationSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 ULCOInteractComponent::ULCOInteractComponent()
@@ -69,17 +72,21 @@ bool ULCOInteractComponent::CanInteract(AActor* Interactor) const
 
 FText ULCOInteractComponent::GetInteractPrompt(AActor* Interactor) const
 {
+	FText Prompt = InteractPrompt;
 	// 대상이 상태별 문구를 주면 우선 사용
 	if (AActor* Target = GetInteractionTarget())
 	{
 		const FText TargetPrompt = ILCOInteractionReceiver::Execute_GetInteractionPrompt(Target, const_cast<ULCOInteractComponent*>(this), Interactor);
 		if (!TargetPrompt.IsEmpty())
 		{
-			return TargetPrompt;
+			Prompt = TargetPrompt;
 		}
 	}
 
-	return InteractPrompt;
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	return Localization ? Localization->GetInteractionText(Prompt) : Prompt;
 }
 
 void ULCOInteractComponent::BeginPlay()

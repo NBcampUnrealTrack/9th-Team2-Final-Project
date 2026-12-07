@@ -483,13 +483,18 @@ FText ULCOInteractionPromptSubsystem::GetPromptText(ULCOInteractComponent* Focus
 	}
 
 	ULCOLocalizationSubsystem* LocalizationSubsystem = GetLocalizationSubsystem();
-	AActor* FocusedActor = FocusedComponent->GetOwner();
+	AActor* InteractionTarget = FocusedComponent->GetInteractionTarget();
+	AActor* FocusedActor = InteractionTarget ? InteractionTarget : FocusedComponent->GetOwner();
 
 	if (const ALCODoor* Door = Cast<ALCODoor>(FocusedActor))
 	{
+		if (Door->IsLocked())
+		{
+			return FocusedComponent->GetInteractPrompt(Interactor);
+		}
 		return LocalizationSubsystem
 			? LocalizationSubsystem->GetUIText(Door->IsOpen() ? TEXT("INTERACT_CLOSE_DOOR") : TEXT("INTERACT_OPEN_DOOR"))
-			: FocusedComponent->GetInteractPrompt();
+			: FocusedComponent->GetInteractPrompt(Interactor);
 	}
 
 	if (const ALCODrawerContainer* Drawer = Cast<ALCODrawerContainer>(FocusedActor))
@@ -512,14 +517,17 @@ FText ULCOInteractionPromptSubsystem::GetPromptText(ULCOInteractComponent* Focus
 			: FocusedComponent->GetInteractPrompt(Interactor);
 	}
 
-	if (Cast<ALCOContainer>(FocusedActor))
+	if (const ALCOContainer* Container = Cast<ALCOContainer>(FocusedActor))
 	{
+		if (Container->IsLocked())
+		{
+			return FocusedComponent->GetInteractPrompt(Interactor);
+		}
 		return LocalizationSubsystem
 			? LocalizationSubsystem->GetUIText(TEXT("INTERACT_EXAMINE"))
-			: FocusedComponent->GetInteractPrompt();
+			: FocusedComponent->GetInteractPrompt(Interactor);
 	}
 
-	AActor* InteractionTarget = FocusedComponent->GetInteractionTarget();
 	if (Cast<ALCOPhone>(InteractionTarget ? InteractionTarget : FocusedActor))
 	{
 		if (LocalizationSubsystem)

@@ -250,6 +250,32 @@ FText ULCOLocalizationSubsystem::GetUIText(FName Key) const
 	return GetLocalizedText(UITextRows, Key);
 }
 
+FText ULCOLocalizationSubsystem::GetInteractionText(const FText& Prompt) const
+{
+	if (Prompt.IsEmpty())
+	{
+		return Prompt;
+	}
+
+	const FString PromptString = Prompt.ToString();
+	for (const TPair<FName, FLCOLocalizedTextRow>& Row : UITextRows)
+	{
+		const FString KeyString = Row.Key.ToString();
+		if (!KeyString.StartsWith(TEXT("INTERACT_")))
+		{
+			continue;
+		}
+
+		const FString* SourceText = Row.Value.TextByLanguage.Find(KoreanLanguage);
+		if (PromptString == KeyString || (SourceText && PromptString == *SourceText))
+		{
+			return GetUIText(Row.Key);
+		}
+	}
+
+	return Prompt;
+}
+
 TArray<FName> ULCOLocalizationSubsystem::GetUITextKeysWithPrefix(const FString& Prefix) const
 {
 	TArray<FName> Keys;

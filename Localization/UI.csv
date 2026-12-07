@@ -20,6 +20,28 @@ INTERACT_USE,사용하기,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,K
 INTERACT_LOOK,살펴보기,Look,見てみる,查看,查看,Mirar,Regarder,Ansehen,Olhar,Katso
 INTERACT_OPEN_DRAWER,열기,Open,開ける,打开,打開,Abrir,Ouvrir,Öffnen,Abrir,Avaa
 INTERACT_CLOSE_DRAWER,닫기,Close,閉める,关上,關上,Cerrar,Fermer,Schließen,Fechar,Sulje
+INTERACT_INACTIVE,작동하지 않는다,It doesn't work,動かない,无法运作,無法運作,No funciona,Ça ne marche pas,Funktioniert nicht,Não funciona,Ei toimi
+INTERACT_NEED_FUSE,퓨즈가 필요하다,I need a fuse,ヒューズが必要だ,需要保险丝,需要保險絲,Necesito un fusible,Il me faut un fusible,Ich brauche eine Sicherung,Preciso de um fusível,Tarvitsen sulakkeen
+INTERACT_CHESS_PLACE,체스말 놓기,Place Chess Piece,駒を置く,放置棋子,放置棋子,Colocar pieza,Poser une pièce,Figur setzen,Colocar peça,Aseta nappula
+INTERACT_CHESS_NO_PIECE,놓을 체스말이 없다,I have no piece to place,置ける駒がない,没有可放的棋子,沒有可放的棋子,No tengo piezas para colocar,Je n'ai aucune pièce à poser,Ich habe keine Figur zum Setzen,Não tenho peças para colocar,Minulla ei ole nappulaa asetettavaksi
+INTERACT_TURN_ON,켜기,Turn On,つける,打开,打開,Encender,Allumer,Einschalten,Ligar,Kytke päälle
+INTERACT_TURN_OFF,끄기,Turn Off,消す,关闭,關閉,Apagar,Éteindre,Ausschalten,Desligar,Kytke pois
+INTERACT_NEED_KEYCARD,카드키가 필요하다,I need a keycard,カードキーが必要だ,需要房卡,需要房卡,Necesito una tarjeta llave,Il me faut une carte-clé,Ich brauche eine Schlüsselkarte,Preciso de um cartão-chave,Tarvitsen avainkortin
+INTERACT_LOCKED,잠겨 있다,It's locked,鍵がかかっている,锁着,鎖著,Está cerrado con llave,C'est verrouillé,Abgeschlossen,Está trancado,Lukossa
+INTERACT_UNLOCK_WITH_KEY,열쇠로 열기,Unlock with Key,鍵で開ける,用钥匙打开,用鑰匙打開,Abrir con llave,Ouvrir avec la clé,Mit Schlüssel öffnen,Abrir com a chave,Avaa avaimella
+INTERACT_MUSIC_ON,음악 틀기,Play Music,音楽をかける,播放音乐,播放音樂,Poner música,Mettre de la musique,Musik abspielen,Tocar música,Soita musiikkia
+INTERACT_MUSIC_OFF,음악 끄기,Stop Music,音楽を止める,关掉音乐,關掉音樂,Quitar la música,Couper la musique,Musik ausschalten,Parar a música,Lopeta musiikki
+INTERACT_HIDE,숨기,Hide,隠れる,躲藏,躲藏,Esconderse,Se cacher,Verstecken,Esconder-se,Piiloudu
+INTERACT_EXIT,나가기,Exit,出る,出去,出去,Salir,Sortir,Hinausgehen,Sair,Poistu
+INTERACT_PLAY_PIANO,피아노 치기,Play Piano,ピアノを弾く,弹钢琴,彈鋼琴,Tocar el piano,Jouer du piano,Klavier spielen,Tocar piano,Soita pianoa
+INTERACT_OPEN_DRAWER_FULL,서랍 열기,Open Drawer,引き出しを開ける,打开抽屉,打開抽屜,Abrir cajón,Ouvrir le tiroir,Schublade öffnen,Abrir gaveta,Avaa laatikko
+INTERACT_CLOSE_DRAWER_FULL,서랍 닫기,Close Drawer,引き出しを閉める,关上抽屉,關上抽屜,Cerrar cajón,Fermer le tiroir,Schublade schließen,Fechar gaveta,Sulje laatikko
+INTERACT_CASSETTE_INSERT,카세트 재생,Play Cassette,カセットを再生,播放磁带,播放錄音帶,Reproducir casete,Lire la cassette,Kassette abspielen,Tocar fita,Toista kasetti
+INTERACT_PLAY,재생,Play,再生,播放,播放,Reproducir,Lire,Abspielen,Tocar,Toista
+INTERACT_STOP,정지,Stop,停止,停止,停止,Detener,Arrêter,Stoppen,Parar,Pysäytä
+INTERACT_NEED_CASSETTE,카세트테이프가 필요하다,I need a cassette tape,カセットテープが必要だ,需要磁带,需要錄音帶,Necesito una cinta de casete,Il me faut une cassette,Ich brauche eine Kassette,Preciso de uma fita cassete,Tarvitsen kasetin
+INTERACT_LIGHT_ON,불 켜기,Turn On Light,明かりをつける,开灯,開燈,Encender la luz,Allumer la lumière,Licht einschalten,Acender a luz,Sytytä valo
+INTERACT_LIGHT_OFF,불 끄기,Turn Off Light,明かりを消す,关灯,關燈,Apagar la luz,Éteindre la lumière,Licht ausschalten,Apagar a luz,Sammuta valo
 MENU_NEW_GAME,새 게임,New Game,ニューゲーム,新游戏,新遊戲,Nueva partida,Nouvelle partie,Neues Spiel,Novo jogo,Uusi peli
 MENU_CONTINUE,이어하기,Continue,続きから,继续,繼續,Continuar,Continuer,Fortsetzen,Continuar,Jatka
 MENU_SETTINGS,설정,Settings,設定,设置,設定,Ajustes,Paramètres,Einstellungen,Configurações,Asetukset

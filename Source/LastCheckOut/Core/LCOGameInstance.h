@@ -80,6 +80,9 @@ public:
 	// 게임 실행 시 1회 호출. GameInstance 적용 여부 확인용 로그
 	virtual void Init() override;
 	virtual void Shutdown() override;
+
+	// Runtime only: never reset by new game, menu travel, or save loading.
+	bool bTeamIntroShown = false;
 	
 	// 시작 방식 설정 (메인 메뉴 시작 버튼 LCOMainMenuWidget에서 NewGame으로 설정)
 	UFUNCTION(BlueprintCallable, Category = "LCO|GameStart")

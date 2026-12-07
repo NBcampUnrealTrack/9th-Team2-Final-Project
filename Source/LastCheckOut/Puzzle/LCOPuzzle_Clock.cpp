@@ -1,4 +1,6 @@
 #include "Puzzle/LCOPuzzle_Clock.h"
+#include "Core/LCOGameSettingsSubsystem.h"
+#include "UI/LCOKeyHintBarWidget.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Player/LCOPlayerController.h"
 #include "Camera/CameraComponent.h"
@@ -23,6 +25,7 @@ namespace
 ALCOPuzzle_Clock::ALCOPuzzle_Clock()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	KeyHintWidgetClass = ULCOKeyHintBarWidget::StaticClass();
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	ViewCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ViewCamera"));
@@ -159,10 +162,7 @@ void ALCOPuzzle_Clock::HandleTickingFinished()
 
 void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsViewing())
-	{
-		ExitClockView();
-	}
+	ExitClockView();
 
 	GetWorldTimerManager().ClearTimer(ChimeTimerHandle);
 	GetWorldTimerManager().ClearTimer(TickingStartTimerHandle);
@@ -179,6 +179,7 @@ void ALCOPuzzle_Clock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ALCOPuzzle_Clock::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (IsViewing() && !IsValid(ViewingController)) ExitClockView();
 
 	// 바늘 회전 애니메이션
 	if (IsHandsAnimating())
@@ -285,8 +286,13 @@ void ALCOPuzzle_Clock::EnterClockView(AActor* Interactor)
 	if (InputComponent)
 	{
 		InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ALCOPuzzle_Clock::HandleLeftClick);
-		InputComponent->BindKey(ExitKey, IE_Pressed, this, &ALCOPuzzle_Clock::HandleExitInput);
+		const FKey CancelKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Cancel"), EKeys::RightMouseButton);
+		InputComponent->BindKey(CancelKey, IE_Pressed, this, &ALCOPuzzle_Clock::HandleExitInput);
+		if (CancelKey != EKeys::Gamepad_FaceButton_Right)
+			InputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &ALCOPuzzle_Clock::HandleExitInput);
 	}
+
+	ShowKeyHints();
 
 	UpdateTickEnabled();
 
@@ -294,8 +300,23 @@ void ALCOPuzzle_Clock::EnterClockView(AActor* Interactor)
 	OnClockViewEntered();
 }
 
+void ALCOPuzzle_Clock::ShowKeyHints()
+{
+	HideKeyHints();
+	if (!bShowKeyHints || !KeyHintWidgetClass || !IsValid(ViewingController) || !ViewingController->IsLocalPlayerController()) return;
+	KeyHintWidget = CreateWidget<ULCOKeyHintBarWidget>(ViewingController.Get(), KeyHintWidgetClass);
+	if (KeyHintWidget) KeyHintWidget->AddToPlayerScreen(50);
+}
+
+void ALCOPuzzle_Clock::HideKeyHints()
+{
+	if (IsValid(KeyHintWidget)) KeyHintWidget->RemoveFromParent();
+	KeyHintWidget = nullptr;
+}
+
 void ALCOPuzzle_Clock::ExitClockView()
 {
+	HideKeyHints();
 	if (!IsViewing())
 	{
 		return;

@@ -183,6 +183,7 @@ private:
 	FTimerHandle CaughtTimeoutTimer;
 
 	bool bCaughtSequenceActive = false;
+	bool bFinishingCaughtSequence = false;
 	TWeakObjectPtr<AActor> CaughtPlayer;
 #pragma endregion
 

@@ -1,4 +1,6 @@
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Core/LCOPlayerNameSubsystem.h"
+#include "Engine/GameInstance.h"
 
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
@@ -237,9 +239,32 @@ void ULCOLocalizationSubsystem::RestoreProjectFonts()
 	FlushFontsAndRedraw();
 }
 
+FText ULCOLocalizationSubsystem::ResolvePlayerNameTokens(const FText& Text) const
+{
+	const ULCOPlayerNameSubsystem* Names = GetGameInstance()->GetSubsystem<ULCOPlayerNameSubsystem>();
+	return Names ? Names->ResolveTokens(Text) : Text;
+}
+
 FText ULCOLocalizationSubsystem::GetUIText(FName Key) const
 {
 	return GetLocalizedText(UITextRows, Key);
+}
+
+TArray<FName> ULCOLocalizationSubsystem::GetUITextKeysWithPrefix(const FString& Prefix) const
+{
+	TArray<FName> Keys;
+	for (const TPair<FName, FLCOLocalizedTextRow>& Row : UITextRows)
+	{
+		if (Row.Key.ToString().StartsWith(Prefix, ESearchCase::CaseSensitive))
+		{
+			Keys.Add(Row.Key);
+		}
+	}
+	Keys.Sort([](const FName& A, const FName& B)
+	{
+		return A.ToString() < B.ToString();
+	});
+	return Keys;
 }
 
 FText ULCOLocalizationSubsystem::GetDialogueText(FName Key) const
@@ -282,22 +307,22 @@ FText ULCOLocalizationSubsystem::GetNotebookEntryTitle(FName EntryID, const FTex
 {
 	if (EntryID.IsNone())
 	{
-		return Fallback;
+		return ResolvePlayerNameTokens(Fallback);
 	}
 
 	const FText Text = GetNotebookText(FName(*(EntryID.ToString() + TEXT("_TITLE"))));
-	return Text.IsEmpty() ? Fallback : Text;
+	return Text.IsEmpty() ? ResolvePlayerNameTokens(Fallback) : Text;
 }
 
 FText ULCOLocalizationSubsystem::GetNotebookEntryDescription(FName EntryID, const FText& Fallback) const
 {
 	if (EntryID.IsNone())
 	{
-		return Fallback;
+		return ResolvePlayerNameTokens(Fallback);
 	}
 
 	const FText Text = GetNotebookText(FName(*(EntryID.ToString() + TEXT("_DESC"))));
-	return Text.IsEmpty() ? Fallback : Text;
+	return Text.IsEmpty() ? ResolvePlayerNameTokens(Fallback) : Text;
 }
 
 void ULCOLocalizationSubsystem::SetLanguage(FName LanguageCode)
@@ -564,16 +589,20 @@ FText ULCOLocalizationSubsystem::GetLocalizedText(const TMap<FName, FLCOLocalize
 		return bFallbackToKey ? FText::FromName(Key) : FText::GetEmpty();
 	}
 
+	// Default name rows must remain raw to avoid recursively resolving themselves.
+	const bool bDefaultName = Key == TEXT("PLAYER_DEFAULT_NAME") || Key == TEXT("PLAYER_DEFAULT_CALLNAME");
 	const FString* LocalizedString = Row->TextByLanguage.Find(CurrentLanguage);
 	if (LocalizedString && !LocalizedString->IsEmpty())
 	{
-		return FText::FromString(*LocalizedString);
+		const FText Text = FText::FromString(*LocalizedString);
+		return bDefaultName ? Text : ResolvePlayerNameTokens(Text);
 	}
 
 	const FString* FallbackString = Row->TextByLanguage.Find(KoreanLanguage);
 	if (FallbackString && !FallbackString->IsEmpty())
 	{
-		return FText::FromString(*FallbackString);
+		const FText Text = FText::FromString(*FallbackString);
+		return bDefaultName ? Text : ResolvePlayerNameTokens(Text);
 	}
 
 	return bFallbackToKey ? FText::FromName(Key) : FText::GetEmpty();

@@ -11,7 +11,7 @@ class UTextBlock;
  * 일시정지 메뉴 위젯 베이스 (계속하기 / 설정 / 메인메뉴로 / 게임 종료)
  * - 디자인은 WBP_PauseMenu(부모 클래스 = 이 클래스)에서 진행
  * - 게임 맵에서 위젯을 한 번 생성만 해두면,
- *   LCOPlayerController의 OnOptionsRequested(O 키)에 자동 바인딩되어 열기/닫기 토글
+ *   Automatically binds to LCOPlayerController::OnOptionsRequested (ESC / editor O).
  * - 커서/입력 처리는 LCOPlayerController::SetUIMode()에 맡김
  */
 UCLASS(Abstract)
@@ -33,6 +33,7 @@ public:
 	void TogglePauseMenu();
 
 	void UnbindFromOptionsInput();
+	bool HandleCloseInput();
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PauseMenu")
 	bool IsPauseMenuOpen() const { return IsInViewport(); }
@@ -41,6 +42,8 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	// 메인메뉴로 버튼을 눌렀을 때 열 레벨 (WBP 클래스 디폴트에서 지정)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|PauseMenu")
@@ -74,6 +77,9 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_Quit;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
+
 	// 설정창이 열려 있는 동안 숨길 내용 (메뉴 버튼 묶음 / 키 안내. 메인 메뉴 MenuContent와 같은 방식)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> MenuContent;
@@ -82,7 +88,7 @@ protected:
 	TObjectPtr<UWidget> KeyHints;
 
 private:
-	// LCOPlayerController::OnOptionsRequested (O 키) 수신
+	// LCOPlayerController::OnOptionsRequested (ESC / editor O).
 	UFUNCTION()
 	void HandleOptionsRequested();
 

@@ -44,6 +44,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|PhoneMenu")
 	bool IsSaveFeedbackActive() const { return bWaitingForSaveResult || bShowingSaveResult; }
 
+	UFUNCTION(BlueprintPure, Category = "LCO|PhoneMenu")
+	bool IsMenuActive() const { return bMenuActive; }
+
 	// Lock pause from the initial darkening through the final return to gameplay.
 	bool IsPauseBlockedByReport() const { return bMenuActive && (bWaitingForReport || IsSaveFeedbackActive()); }
 

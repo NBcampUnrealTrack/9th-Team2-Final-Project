@@ -1,4 +1,5 @@
 #include "LCOGameMode.h"
+#include "Core/LCOPlayerNameSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "LastCheckOut/Core/LCOGameInstance.h"
@@ -164,6 +165,11 @@ void ALCOGameMode::StartGame()
 
 void ALCOGameMode::StartNewGameProgress(ULCOGameInstance* LCOGameInstance)
 {
+	if (ULCOPlayerNameSubsystem* Names = LCOGameInstance->GetSubsystem<ULCOPlayerNameSubsystem>())
+	{
+		Names->SetCustomName(FString());
+		Names->SetNameDecided(false);
+	}
 	// 1) 수첩 기록 전체 삭제
 	if (ULCONotebookSubsystem* NotebookSubsystem = LCOGameInstance->GetNotebookSubsystem())
 	{

@@ -20,6 +20,7 @@
 #include "Player/LCOPlayerController.h"
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Player/LCOStaminaComponent.h"
+#include "UI/LCOStaminaBarWidget.h"
 #include "TimerManager.h"
 #include "UI/LCOInteractionWidget.h"
 #include "UI/LCOUIWidgetLookup.h"
@@ -29,12 +30,6 @@
 #include "UI/LCOSenseUISubsystem.h"
 #include "UI/LCOSenseWidget.h"
 #include "GameFramework/Pawn.h"
-
-namespace
-{
-	const FLinearColor LCOStaminaNormalColor(0.78f, 0.68f, 0.48f, 1.f);
-	const FLinearColor LCOStaminaExhaustedColor(1.f, 0.05f, 0.03f, 1.f);
-}
 
 void ULCOInteractionPromptSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -172,7 +167,8 @@ void ULCOInteractionPromptSubsystem::HandleSprintStateChanged(bool bIsSprinting)
 
 void ULCOInteractionPromptSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
-	if (InteractionWidget && InteractionWidget->GetWorld() == World)
+	if ((InteractionWidget && InteractionWidget->GetWorld() == World)
+		|| (StaminaBarWidget && StaminaBarWidget->GetWorld() == World))
 	{
 		CleanupInteractionPrompt();
 	}
@@ -180,6 +176,10 @@ void ULCOInteractionPromptSubsystem::HandleWorldCleanup(UWorld* World, bool bSes
 	if (StaminaProgressBar && StaminaProgressBar->GetWorld() == World)
 	{
 		StaminaProgressBar = nullptr;
+	}
+	if (BoundPlayerController.IsValid() && BoundPlayerController->GetWorld() == World)
+	{
+		UnbindFromPlayerController();
 	}
 }
 
@@ -231,6 +231,10 @@ void ULCOInteractionPromptSubsystem::CleanupInteractionPrompt()
 	FocusedInteractionComponent.Reset();
 	BlockingWidgets.Empty();
 	StaminaProgressBar = nullptr;
+	LegacyStaminaSearchCooldown = 0.f;
+	if (IsValid(StaminaBarWidget)) StaminaBarWidget->RemoveFromParent();
+	StaminaBarWidget = nullptr;
+	StaminaWidgetStatus = TEXT("CleanedUp");
 
 	if (!IsValid(InteractionWidget))
 	{
@@ -342,7 +346,6 @@ void ULCOInteractionPromptSubsystem::BindToStaminaOwner(ALCOPlayerCharacter* Cha
 
 	BoundStaminaCharacter = Character;
 	BoundStaminaComponent = StaminaComponent;
-	bStaminaExhausted = StaminaComponent ? StaminaComponent->IsExhausted() : false;
 
 	if (Character)
 	{
@@ -355,6 +358,7 @@ void ULCOInteractionPromptSubsystem::BindToStaminaOwner(ALCOPlayerCharacter* Cha
 		StaminaComponent->OnStaminaChanged.RemoveDynamic(this, &ThisClass::HandleStaminaChanged);
 		StaminaComponent->OnStaminaChanged.AddDynamic(this, &ThisClass::HandleStaminaChanged);
 	}
+	RefreshStaminaBar();
 }
 
 void ULCOInteractionPromptSubsystem::UnbindFromStaminaOwner()
@@ -371,7 +375,7 @@ void ULCOInteractionPromptSubsystem::UnbindFromStaminaOwner()
 
 	BoundStaminaCharacter.Reset();
 	BoundStaminaComponent.Reset();
-	bStaminaExhausted = false;
+	if (IsValid(StaminaBarWidget)) StaminaBarWidget->SetStaminaSource(nullptr);
 }
 
 void ULCOInteractionPromptSubsystem::BindToFocusedInteractComponent(ULCOInteractComponent* InteractComponent)
@@ -401,55 +405,64 @@ void ULCOInteractionPromptSubsystem::UnbindFromFocusedInteractComponent()
 	BoundFocusedInteractComponent.Reset();
 }
 
-void ULCOInteractionPromptSubsystem::RefreshStaminaBar()
+void ULCOInteractionPromptSubsystem::EnsureStaminaBarWidget()
 {
-	ULCOStaminaComponent* StaminaComponent = BoundStaminaComponent.Get();
-	if (!StaminaComponent)
+	APlayerController* PlayerController = BoundPlayerController.Get();
+	if (!PlayerController)
 	{
-		if (StaminaProgressBar)
-		{
-			StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
-		}
+		StaminaWidgetStatus = TEXT("NoController");
 		return;
 	}
-
-	UpdateStaminaBar(
-		StaminaComponent->GetCurrentStamina(),
-		StaminaComponent->GetMaxStamina(),
-		StaminaComponent->GetStaminaPercent());
-}
-
-void ULCOInteractionPromptSubsystem::UpdateStaminaBar(int32 CurrentStamina, int32 MaxStamina, float Percent)
-{
-	if (!StaminaProgressBar)
+	if (!PlayerController->IsLocalPlayerController() || !ShouldCreateInteractionPromptForWorld(PlayerController->GetWorld()))
 	{
-		StaminaProgressBar = FindExistingStaminaBar(BoundPlayerController.Get());
-		if (!StaminaProgressBar)
+		StaminaWidgetStatus = TEXT("ControllerOrWorldNotReady");
+		return;
+	}
+	if (IsValid(StaminaBarWidget) && (StaminaBarWidget->GetOwningPlayer() != PlayerController || StaminaBarWidget->GetWorld() != PlayerController->GetWorld()))
+	{
+		StaminaBarWidget->RemoveFromParent();
+		StaminaBarWidget = nullptr;
+	}
+	if (!IsValid(StaminaBarWidget))
+	{
+		StaminaBarWidget = CreateWidget<ULCOStaminaBarWidget>(PlayerController, ULCOStaminaBarWidget::StaticClass());
+	}
+	if (StaminaBarWidget)
+	{
+		StaminaBarWidget->SetStaminaSource(BoundStaminaCharacter.Get());
+		if (!StaminaBarWidget->IsInViewport())
 		{
-			return;
+			const bool bAdded = StaminaBarWidget->AddToPlayerScreen(5);
+			StaminaWidgetStatus = bAdded && StaminaBarWidget->IsInViewport() ? TEXT("Added") : TEXT("AddToPlayerScreenFailed");
+		}
+		else
+		{
+			StaminaWidgetStatus = TEXT("Ready");
 		}
 	}
+	else
+	{
+		StaminaWidgetStatus = TEXT("CreateWidgetFailed");
+	}
+}
 
-	StaminaProgressBar->SetPercent(FMath::Clamp(Percent, 0.f, 1.f));
-
+void ULCOInteractionPromptSubsystem::RefreshStaminaBar()
+{
+	EnsureStaminaBarWidget();
+	if (!IsValid(StaminaProgressBar)) StaminaProgressBar = FindExistingStaminaBar(BoundPlayerController.Get());
+	if (IsValid(StaminaProgressBar)) StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
 	if (const ULCOStaminaComponent* StaminaComponent = BoundStaminaComponent.Get())
 	{
-		bStaminaExhausted = StaminaComponent->IsExhausted();
+		UpdateStaminaBar(StaminaComponent->GetCurrentStamina(), StaminaComponent->GetMaxStamina(), StaminaComponent->GetStaminaPercent());
 	}
-	else if (CurrentStamina <= 0)
-	{
-		bStaminaExhausted = true;
-	}
-	else if (CurrentStamina >= FMath::CeilToInt(MaxStamina * GetDefault<ULCOStaminaComponent>()->GetRecoverThresholdPercent()))
-	{
-		bStaminaExhausted = false;
-	}
+}
 
-	StaminaProgressBar->SetFillColorAndOpacity(bStaminaExhausted ? LCOStaminaExhaustedColor : LCOStaminaNormalColor);
-
-	const bool bIsSprinting = BoundStaminaCharacter.IsValid() && BoundStaminaCharacter->IsSprinting();
-	const bool bIsBelowMax = MaxStamina > 0 && CurrentStamina < MaxStamina;
-	StaminaProgressBar->SetVisibility((bIsSprinting || bIsBelowMax) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+void ULCOInteractionPromptSubsystem::UpdateStaminaBar(int32 /*CurrentStamina*/, int32 /*MaxStamina*/, float Percent)
+{
+	EnsureStaminaBarWidget();
+	if (!IsValid(StaminaProgressBar)) StaminaProgressBar = FindExistingStaminaBar(BoundPlayerController.Get());
+	if (IsValid(StaminaProgressBar)) StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
+	if (StaminaBarWidget) StaminaBarWidget->SetStaminaPercent(Percent);
 }
 
 UProgressBar* ULCOInteractionPromptSubsystem::FindExistingStaminaBar(APlayerController* PlayerController) const
@@ -630,6 +643,59 @@ bool ULCOInteractionPromptSubsystem::TickCrosshair(float DeltaTime)
 	if (!LocalPlayer)
 	{
 		return true;
+	}
+
+	if (IsValid(StaminaProgressBar))
+	{
+		if (StaminaProgressBar->GetVisibility() != ESlateVisibility::Collapsed) StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	LegacyStaminaSearchCooldown -= DeltaTime;
+	if (LegacyStaminaSearchCooldown <= 0.f)
+	{
+		LegacyStaminaSearchCooldown = 0.5f;
+		// Recover if the controller/pawn was not ready during initialization or map-load callbacks.
+		APlayerController* CurrentController = LocalPlayer->GetPlayerController(GetWorld());
+		if (CurrentController && ShouldCreateInteractionPromptForWorld(CurrentController->GetWorld()))
+		{
+			if (BoundPlayerController.Get() != CurrentController)
+			{
+				TryCreateInteractionPrompt(CurrentController);
+			}
+			else
+			{
+				ALCOPlayerCharacter* CurrentCharacter = Cast<ALCOPlayerCharacter>(CurrentController->GetPawn());
+				if (BoundStaminaCharacter.Get() != CurrentCharacter || BoundStaminaComponent.Get() != (CurrentCharacter ? CurrentCharacter->GetStamina() : nullptr))
+				{
+					BindToPawn(CurrentController->GetPawn());
+				}
+			}
+		}
+		if (!IsValid(StaminaProgressBar)) StaminaProgressBar = FindExistingStaminaBar(BoundPlayerController.Get());
+		if (IsValid(StaminaProgressBar)) StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
+		if (!IsValid(StaminaBarWidget) || !StaminaBarWidget->IsInViewport()) EnsureStaminaBarWidget();
+	}
+
+	// Log from the subsystem ticker, so a missing, zero-sized or culled widget is still diagnosable.
+	if (ULCOStaminaBarWidget::IsDebugEnabled())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastStaminaDebugTime >= 0.5)
+		{
+			LastStaminaDebugTime = Now;
+			if (IsValid(StaminaBarWidget))
+			{
+				StaminaBarWidget->LogDebugState(*StaminaWidgetStatus);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Log, TEXT("[StaminaBar] Created=0 InViewport=0 Status=%s Geometry=(0,0) TargetPercent=-1 VisibilityAlpha=0 Suppressed=1 Reasons=WidgetMissing PC=%s Source=%s"),
+					*StaminaWidgetStatus, *GetNameSafe(BoundPlayerController.Get()), *GetNameSafe(BoundStaminaCharacter.Get()));
+			}
+		}
+	}
+	else
+	{
+		LastStaminaDebugTime = 0.0;
 	}
 
 	UWidget* Crosshair = CrosshairWidget.Get();

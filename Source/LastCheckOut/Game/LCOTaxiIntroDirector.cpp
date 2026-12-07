@@ -1,4 +1,5 @@
 #include "Game/LCOTaxiIntroDirector.h"
+#include "UI/LCONameInputWidget.h"
 #include "Player/LCOPlayerController.h"
 #include "Core/LCOAudio.h"
 #include "Game/LCOGameMode.h"
@@ -55,6 +56,7 @@ void ALCOTaxiIntroDirector::BeginPlay()
 	ULCOStorySubsystem* StorySubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOStorySubsystem>() : nullptr;
 	if (!PlayedStateFlag.IsNone() && StorySubsystem && StorySubsystem->HasStateFlag(PlayedStateFlag))
 	{
+		HideActorsAfterIntro();
 		// Log Test
 		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Already played (%s) -> skip"), *PlayedStateFlag.ToString());
 		return;
@@ -139,25 +141,42 @@ void ALCOTaxiIntroDirector::BeginIntroSequence()
 	// BeginPlay 때 폰이 아직 없었을 수 있어서 한 번 더
 	SetQuickSlotHUDHidden(this, true);
 
-	// 검은 화면에서 위치 자막 먼저 (한 번만)
-	if (bStartScreenBlack && !bLocationCaptionShown && LocationCaptionClass && LocationCaptionLines.Num() > 0)
+	if (IsValid(ArrivalCinematic))
 	{
-		bLocationCaptionShown = true;
-
-		APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
-		LocationCaptionWidget = PlayerController ? CreateWidget<ULCOLocationCaptionWidget>(PlayerController, LocationCaptionClass) : nullptr;
-		if (LocationCaptionWidget)
-		{
-			LocationCaptionWidget->AddToViewport(50);
-			LocationCaptionWidget->OnCaptionFinished.AddUniqueDynamic(this, &ThisClass::HandleLocationCaptionFinished);
-			LocationCaptionWidget->StartCaption(LocationCaptionLines, ClockStartHour * 3600 + ClockStartMinute * 60 + ClockStartSecond);
-			return;
-		}
-
-		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Location caption widget creation failed -> skip"));
+		if (bArrivalSequenceStarted) return;
+		bArrivalSequenceStarted = true;
+		bArrivalCinematicReady = false;
+		// Create the overlay before starting the cinematic: missing/zero-length shots may notify synchronously.
+		bLocationCaptionFinished = !StartLocationCaption(true);
+		ArrivalCinematic->OnReadyForDialogue.AddUniqueDynamic(this, &ThisClass::HandleArrivalCinematicReady);
+		ArrivalCinematic->OnPullBackStarted.AddUniqueDynamic(this, &ThisClass::HandleArrivalPullBackStarted);
+		ArrivalCinematic->StartCinematic(true);
+		TriggerArrivalFadeIn();
+		return;
 	}
 
+	// Without a cinematic, retain the black-screen caption -> fade-in -> dialogue ordering.
+	if (bStartScreenBlack && StartLocationCaption(false)) return;
 	ContinueIntroSequence();
+}
+
+bool ALCOTaxiIntroDirector::StartLocationCaption(bool bHoldCaption)
+{
+	if (bLocationCaptionShown || !LocationCaptionClass || LocationCaptionLines.IsEmpty()) return false;
+	bLocationCaptionShown = true;
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	LocationCaptionWidget = PlayerController ? CreateWidget<ULCOLocationCaptionWidget>(PlayerController, LocationCaptionClass) : nullptr;
+	if (!LocationCaptionWidget)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Location caption widget creation failed -> skip"));
+		return false;
+	}
+
+	LocationCaptionWidget->bHoldUntilDismissed = bHoldCaption;
+	LocationCaptionWidget->AddToViewport(50);
+	LocationCaptionWidget->OnCaptionFinished.AddUniqueDynamic(this, &ThisClass::HandleLocationCaptionFinished);
+	LocationCaptionWidget->StartCaption(LocationCaptionLines, ClockStartHour * 3600 + ClockStartMinute * 60 + ClockStartSecond);
+	return true;
 }
 
 void ALCOTaxiIntroDirector::HandleLocationCaptionFinished()
@@ -169,20 +188,17 @@ void ALCOTaxiIntroDirector::HandleLocationCaptionFinished()
 		LocationCaptionWidget = nullptr;
 	}
 
+	if (bArrivalSequenceStarted)
+	{
+		bLocationCaptionFinished = true;
+		TryStartArrivalDialogue();
+		return;
+	}
 	ContinueIntroSequence();
 }
 
 void ALCOTaxiIntroDirector::ContinueIntroSequence()
 {
-	// 야외맵 도착 연출: 연출 시작 + 페이드 인 → 본관 화면이 되면 대화 (HandleArrivalCinematicReady)
-	if (IsValid(ArrivalCinematic))
-	{
-		ArrivalCinematic->OnReadyForDialogue.AddUniqueDynamic(this, &ThisClass::HandleArrivalCinematicReady);
-		ArrivalCinematic->StartCinematic();
-		TriggerArrivalFadeIn();
-		return;
-	}
-
 	if (!bStartScreenBlack)
 	{
 		StartIntroDialogue();
@@ -216,7 +232,47 @@ void ALCOTaxiIntroDirector::HandleArrivalCinematicReady()
 	{
 		ArrivalCinematic->OnReadyForDialogue.RemoveDynamic(this, &ThisClass::HandleArrivalCinematicReady);
 	}
+	bArrivalCinematicReady = true;
+	TryStartArrivalDialogue();
+}
 
+void ALCOTaxiIntroDirector::HandleArrivalPullBackStarted()
+{
+	if (IsValid(ArrivalCinematic))
+	{
+		ArrivalCinematic->OnPullBackStarted.RemoveDynamic(this, &ThisClass::HandleArrivalPullBackStarted);
+	}
+	if (!LocationCaptionWidget) return;
+	if (CaptionDismissDelayAfterPullBack <= 0.f)
+	{
+		DismissArrivalCaption();
+	}
+	else
+	{
+		GetWorldTimerManager().SetTimer(CaptionDismissTimerHandle, this, &ThisClass::DismissArrivalCaption,
+			CaptionDismissDelayAfterPullBack, false);
+	}
+}
+
+void ALCOTaxiIntroDirector::DismissArrivalCaption()
+{
+	GetWorldTimerManager().ClearTimer(CaptionDismissTimerHandle);
+	if (LocationCaptionWidget)
+	{
+		LocationCaptionWidget->DismissCaption(CaptionDismissFadeTime);
+	}
+	else
+	{
+		bLocationCaptionFinished = true;
+		TryStartArrivalDialogue();
+	}
+}
+
+void ALCOTaxiIntroDirector::TryStartArrivalDialogue()
+{
+	if (!bArrivalSequenceStarted || !bArrivalCinematicReady || !bLocationCaptionFinished
+		|| bArrivalDialogueRequested || bInputUnlockRequested) return;
+	bArrivalDialogueRequested = true;
 	StartIntroDialogue();
 }
 
@@ -292,6 +348,23 @@ void ALCOTaxiIntroDirector::HandleDialogueNodeConfirmed(FName ConfirmedDialogueI
 		return;
 	}
 
+	if (ConfirmedDialogueID == TEXT("TaxiDriver") && NodeID == TEXT("NAME_01") && !NameInputWidget)
+	{
+		ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(this);
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		NameInputWidget = PC ? CreateWidget<ULCONameInputWidget>(PC, ULCONameInputWidget::StaticClass()) : nullptr;
+		if (NameInputWidget && Dialogue && Dialogue->WaitForExternalInput(this, ConfirmedDialogueID, NodeID))
+		{
+			NameInputWidget->OnNameConfirmed.AddUniqueDynamic(this, &ThisClass::HandleNameConfirmed);
+			NameInputWidget->AddToViewport(1000);
+		}
+		else
+		{
+			NameInputWidget = nullptr;
+			UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Name input unavailable; retain current name"));
+		}
+	}
+
 	// 검은 화면 대사를 넘길 때 페이드 인
 	if (bStartScreenBlack && !FadeInNodeID.IsNone() && NodeID == FadeInNodeID)
 	{
@@ -304,6 +377,20 @@ void ALCOTaxiIntroDirector::HandleDialogueNodeConfirmed(FName ConfirmedDialogueI
 		bDepartureSoundPlayed = true;
 		PlayTaxiDepartureSound();
 	}
+}
+
+void ALCOTaxiIntroDirector::HandleNameConfirmed()
+{
+	CloseNameInput();
+	if (ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(this)) Dialogue->ResumeExternalInput(this);
+}
+
+void ALCOTaxiIntroDirector::CloseNameInput()
+{
+	if (!NameInputWidget) return;
+	NameInputWidget->OnNameConfirmed.RemoveDynamic(this, &ThisClass::HandleNameConfirmed);
+	NameInputWidget->RemoveFromParent();
+	NameInputWidget = nullptr;
 }
 
 void ALCOTaxiIntroDirector::HandleDialogueNodeEntered(FName EnteredDialogueID, FName NodeID)
@@ -571,6 +658,20 @@ void ALCOTaxiIntroDirector::TickLookAtDriver()
 	StartIntroDialogue();
 }
 
+void ALCOTaxiIntroDirector::HideActorsAfterIntro()
+{
+	for (AActor* IntroActor : HideAfterIntroActors)
+	{
+		if (!IsValid(IntroActor))
+		{
+			continue;
+		}
+
+		IntroActor->SetActorHiddenInGame(true);
+		IntroActor->SetActorEnableCollision(false);
+	}
+}
+
 void ALCOTaxiIntroDirector::UnlockPlayerInput()
 {
 	APlayerController* LockedController = LockedPlayerController.Get();
@@ -624,10 +725,12 @@ void ALCOTaxiIntroDirector::UnlockPlayerInput()
 
 void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseNameInput();
 	UnlockPlayerInput();
 	GetWorldTimerManager().ClearTimer(StartDialogueTimerHandle);
 	GetWorldTimerManager().ClearTimer(ArrivalFadeTimerHandle);
 	GetWorldTimerManager().ClearTimer(ArrivalBGMTimerHandle);
+	GetWorldTimerManager().ClearTimer(CaptionDismissTimerHandle);
 	GetWorldTimerManager().ClearTimer(LockInputTimerHandle);
 	GetWorldTimerManager().ClearTimer(LookAtDriverTimerHandle);
 	GetWorldTimerManager().ClearTimer(TunnelMoveTimerHandle);
@@ -635,6 +738,12 @@ void ALCOTaxiIntroDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(DrivingTimerHandle);
 	GetWorldTimerManager().ClearTimer(TravelFadeTimerHandle);
 	RestoreSeatedLookLimit();
+
+	if (IsValid(ArrivalCinematic))
+	{
+		ArrivalCinematic->OnReadyForDialogue.RemoveDynamic(this, &ThisClass::HandleArrivalCinematicReady);
+		ArrivalCinematic->OnPullBackStarted.RemoveDynamic(this, &ThisClass::HandleArrivalPullBackStarted);
+	}
 
 	if (LocationCaptionWidget)
 	{
@@ -698,6 +807,8 @@ void ALCOTaxiIntroDirector::HandleDialogueFinished(FName FinishedDialogueID, boo
 		return;
 	}
 
+	CloseNameInput();
+
 	UE_LOG(LogTemp, Warning, TEXT("[LCOTaxiIntroDirector] Dialogue finished: %s (Completed = %s)"),
 		*FinishedDialogueID.ToString(), bCompletedNormally ? TEXT("true") : TEXT("false"));
 
@@ -722,6 +833,7 @@ void ALCOTaxiIntroDirector::HandleDialogueFinished(FName FinishedDialogueID, boo
 	if (NextLevel.IsNull())
 	{
 		StopDrivingEffects(TravelFadeOutDuration);
+		HideActorsAfterIntro();
 		UnlockPlayerInput();
 		return;
 	}

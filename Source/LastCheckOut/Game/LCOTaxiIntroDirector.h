@@ -13,6 +13,7 @@ class UAudioComponent;
 class UCameraShakeBase;
 class ALCOTaxiScrollSegment;
 class ALCOArrivalCinematic;
+class ULCONameInputWidget;
 
 // 게임 인트로 (택시 맵) 진행 담당 (Taxi 맵에 1개 배치)
 // - 로딩 화면이 사라진 뒤 StartDelay 뒤에 택시 기사 대화를 자동으로 시작 (로딩이 없으면 맵 시작 기준)
@@ -87,6 +88,10 @@ protected:
 
 	// ---------- 호텔 도착 ----------
 
+	// 인트로가 끝나면 숨길 액터 (예: 야외맵에 세워 둔 택시). 숨김 + 충돌 끔
+	UPROPERTY(EditInstanceOnly, Category = "LCO|TaxiIntro|Arrival")
+	TArray<TObjectPtr<AActor>> HideAfterIntroActors;
+
 	// 맵 시작부터 검은 화면 유지 → StartDelay 뒤 페이드 인 → 끝나면 대화 시작
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival")
 	bool bStartScreenBlack = false;
@@ -94,7 +99,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival", meta = (ClampMin = "0.0", Units = "s"))
 	float ArrivalFadeInDuration = 1.5f;
 
-	// 검은 화면에서 대화 전에 보여 줄 위치 자막 (WBP_LocationCaption). 비우면 자막 없음
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival", meta = (ClampMin = "0.0", Units = "s"))
+	float CaptionDismissDelayAfterPullBack = 2.33f;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival", meta = (ClampMin = "0.0", Units = "s"))
+	float CaptionDismissFadeTime = 0.6f;
+
+	// Location caption: overlays the arrival cinematic, or precedes the fade-in without a cinematic.
 	UPROPERTY(EditAnywhere, Category = "LCO|TaxiIntro|Arrival")
 	TSubclassOf<ULCOLocationCaptionWidget> LocationCaptionClass;
 
@@ -280,13 +291,17 @@ private:
 	void HandleDialogueNodeConfirmed(FName ConfirmedDialogueID, FName NodeID);
 
 	UFUNCTION()
+	void HandleNameConfirmed();
+	void CloseNameInput();
+
+	UFUNCTION()
 	void HandleDialogueNodeEntered(FName EnteredDialogueID, FName NodeID);
 
 	// 터널 보이기 + 이동 시작 / 매 프레임 이동
 	void StartTunnelApproach();
 	void TickTunnelApproach();
 
-	// 검은 화면이면 (자막 →) 페이드 인 후, 아니면 바로 대화 시작
+	// Start the cinematic and caption together, or retain the black-screen caption path.
 	void BeginIntroSequence();
 
 	// 자막 이후 진행
@@ -295,15 +310,23 @@ private:
 	UFUNCTION()
 	void HandleLocationCaptionFinished();
 
-	// 도착 연출이 본관 화면까지 준비되면 대화 시작
+	// Record camera readiness; dialogue also waits for caption dismissal.
 	UFUNCTION()
 	void HandleArrivalCinematicReady();
+
+	UFUNCTION()
+	void HandleArrivalPullBackStarted();
+
+	bool StartLocationCaption(bool bHoldCaption);
+	void DismissArrivalCaption();
+	void TryStartArrivalDialogue();
 
 	// 페이드 인 1회 + 끝나면 브금
 	void TriggerArrivalFadeIn();
 
 	// 이동 · 시점 잠금 해제 (NextLevel이 없을 때)
 	void UnlockPlayerInput();
+	void HideActorsAfterIntro();
 
 	// 이동 · 시점 잠금 (BeginPlay 다음 프레임. PlayerController BeginPlay의 입력 초기화 이후에 걸어야 유지됨)
 	void LockPlayerInput();
@@ -341,6 +364,7 @@ private:
 	FTimerHandle StartDialogueTimerHandle;
 	FTimerHandle ArrivalFadeTimerHandle;
 	FTimerHandle ArrivalBGMTimerHandle;
+	FTimerHandle CaptionDismissTimerHandle;
 	FTimerHandle LockInputTimerHandle;
 	FTimerHandle LookAtDriverTimerHandle;
 	FTimerHandle TunnelMoveTimerHandle;
@@ -387,7 +411,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOLocationCaptionWidget> LocationCaptionWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<ULCONameInputWidget> NameInputWidget;
+
 	bool bLocationCaptionShown = false;
+	bool bArrivalSequenceStarted = false;
+	bool bArrivalCinematicReady = false;
+	bool bLocationCaptionFinished = false;
+	bool bArrivalDialogueRequested = false;
 	bool bTravelStarted = false;
 	bool bArrivalFadePlayed = false;
 	bool bDepartureSoundPlayed = false;

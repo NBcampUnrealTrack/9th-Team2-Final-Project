@@ -1,8 +1,19 @@
 #include "LCOMainMenuWidget.h"
+#include "UI/LCOTeamIntroWidget.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Engine/StreamableManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
 #include "UI/LCOLoadingSubsystem.h"
 
 #include "Animation/WidgetAnimation.h"
 #include "Components/Button.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/OverlaySlot.h"
@@ -16,6 +27,50 @@
 #include "Save/LCOSaveManager.h"
 #include "UI/Settings/LCOSettingsWidget.h"
 #include "UI/LCOUIDebug.h"
+
+namespace
+{
+	bool IsMainMenuWindowActive(const ULCOMainMenuWidget* Widget)
+	{
+		if (!FSlateApplication::IsInitialized()) return false;
+		const UGameInstance* GI = Widget ? Widget->GetGameInstance() : nullptr;
+		const UGameViewportClient* Viewport = GI ? GI->GetGameViewportClient() : nullptr;
+		return Viewport && Viewport->GetWindow().IsValid()
+			&& Viewport->GetWindow() == FSlateApplication::Get().GetActiveTopLevelRegularWindow();
+	}
+}
+
+// During the post-intro title, route input before a remaining loading cover or stale focus.
+// This never forwards input to gameplay and is removed when the menu state begins.
+class FLCOMainMenuInputProcessor final : public IInputProcessor
+{
+public:
+	explicit FLCOMainMenuInputProcessor(ULCOMainMenuWidget* InMenu) : Menu(InMenu) {}
+	virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
+	virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
+	{
+		ULCOMainMenuWidget* Widget = GetTitleMenu();
+		return Widget && Widget->NativeOnKeyDown(Widget->GetCachedGeometry(), Event).IsEventHandled();
+	}
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override
+	{
+		ULCOMainMenuWidget* Widget = GetTitleMenu();
+		return Widget && Widget->NativeOnMouseButtonDown(Widget->GetCachedGeometry(), Event).IsEventHandled();
+	}
+	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& App, const FPointerEvent& Event) override
+	{
+		return HandleMouseButtonDownEvent(App, Event);
+	}
+private:
+	ULCOMainMenuWidget* GetTitleMenu() const
+	{
+		ULCOMainMenuWidget* Widget = Menu.Get();
+		return IsInGameThread() && Widget && Widget->IsInViewport() && Widget->bRestoreMenuInputAfterIntro
+			&& (Widget->bInTitle || Widget->bTitleTransitioning) && !Widget->IsSettingsWidgetOpen()
+			&& IsMainMenuWindowActive(Widget) ? Widget : nullptr;
+	}
+	TWeakObjectPtr<ULCOMainMenuWidget> Menu;
+};
 
 void ULCOMainMenuWidget::NativeOnInitialized()
 {
@@ -49,6 +104,13 @@ void ULCOMainMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 
 	bIsTransitioning = false;
+	SetIsFocusable(true);
+	bTeamIntroActive = false;
+	bRestoreMenuInputAfterIntro = false;
+	NextTitleInputRejectionLogTime = 0.0;
+	TitleInputBlockedUntil = 0.0;
+	MenuBGMNotBefore = 0.0;
+	bMenuBGMPending = false;
 
 	BindLocalizationEvents();
 	RefreshLocalizedText();
@@ -84,7 +146,7 @@ void ULCOMainMenuWidget::NativeConstruct()
 	}
 
 	// 이번 실행에서 타이틀을 이미 지났으면(게임 → 메인 메뉴) 바로 메뉴
-	const ULCOGameInstance* LCOGameInstance = Cast<ULCOGameInstance>(GetGameInstance());
+	ULCOGameInstance* LCOGameInstance = Cast<ULCOGameInstance>(GetGameInstance());
 	const bool bSkipTitle = !TitleContent || (LCOGameInstance && LCOGameInstance->HasShownTitleScreen());
 	if (bSkipTitle)
 	{
@@ -98,10 +160,83 @@ void ULCOMainMenuWidget::NativeConstruct()
 	// 바로 지금도 한 번, 레벨 BP SetInputMode 이후 다음 프레임에 한 번 더
 	ApplyStateFocus();
 	ApplyStateFocusNextTick();
+
+	const bool bAllowIntro = GetWorld() && (!GetWorld()->IsPlayInEditor() || bPlayTeamIntroInEditor);
+	if (TeamIntroWidgetClass && LCOGameInstance && !LCOGameInstance->bTeamIntroShown && bAllowIntro)
+	{
+		LCOGameInstance->bTeamIntroShown = true;
+		TeamIntroWidget = CreateWidget<ULCOTeamIntroWidget>(GetOwningPlayer(), TeamIntroWidgetClass);
+		if (TeamIntroWidget)
+		{
+			TeamIntroWidget->OnIntroFinished.AddDynamic(this, &ThisClass::OnTeamIntroFinished);
+			bTeamIntroActive = true;
+			TeamIntroWidget->AddToViewport(1000);
+			ApplyStateFocus();
+			return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[LCOTeamIntro] Could not create intro widget"));
+	}
+	StartMenuBGM();
+}
+
+void ULCOMainMenuWidget::OnTeamIntroFinished()
+{
+	if (!bTeamIntroActive) return;
+	bTeamIntroActive = false;
+	bRestoreMenuInputAfterIntro = true;
+	if (TeamIntroWidget)
+	{
+		MenuBGMNotBefore = TeamIntroWidget->GetLogoSoundEndTime();
+		TeamIntroWidget->OnIntroFinished.RemoveDynamic(this, &ThisClass::OnTeamIntroFinished);
+		// Keep the overlay available for NativeDestruct while it reveals the menu.
+	}
+	SetIsEnabled(true);
+	TitleInputBlockedUntil = FPlatformTime::Seconds() + 0.2;
+	if (FSlateApplication::IsInitialized()) FSlateApplication::Get().ReleaseAllPointerCapture();
+	ApplyStateFocus();
+	ApplyStateFocusNextTick();
+	if (bInTitle && FSlateApplication::IsInitialized() && !TitleInputProcessor.IsValid())
+	{
+		TitleInputProcessor = MakeShared<FLCOMainMenuInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(TitleInputProcessor, 0);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[LCOMainMenu] Intro handoff: t=%.3f, inputReady=%.3f, bgmReady=%.3f"),
+		FPlatformTime::Seconds(), TitleInputBlockedUntil, MenuBGMNotBefore);
+	// Restore input before audio preparation; cold audio loads must never block title input.
+	StartMenuBGM();
+}
+
+void ULCOMainMenuWidget::UnregisterTitleInput()
+{
+	if (TitleInputProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(TitleInputProcessor);
+	}
+	TitleInputProcessor.Reset();
 }
 
 void ULCOMainMenuWidget::NativeDestruct()
 {
+	UnregisterTitleInput();
+	bTeamIntroActive = false;
+	bRestoreMenuInputAfterIntro = false;
+	if (MenuBGMLoadHandle.IsValid()) MenuBGMLoadHandle->CancelHandle();
+	MenuBGMLoadHandle.Reset();
+	if (IsValid(TeamIntroWidget))
+	{
+		TeamIntroWidget->OnIntroFinished.RemoveDynamic(this, &ThisClass::OnTeamIntroFinished);
+		TeamIntroWidget->RemoveFromParent();
+		SetIsEnabled(true);
+	}
+	TeamIntroWidget = nullptr;
+	bMenuBGMPending = false;
+	if (IsValid(MenuBGMComponent))
+	{
+		if (MenuBGMComponent->IsPlaying()) MenuBGMComponent->FadeOut(0.3f, 0.f);
+		else MenuBGMComponent->DestroyComponent();
+	}
+	MenuBGMComponent = nullptr;
+
 	UnbindLocalizationEvents();
 
 	if (FocusTickerHandle.IsValid())
@@ -123,14 +258,39 @@ void ULCOMainMenuWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+FReply ULCOMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (bTeamIntroActive || bInTitle || bTitleTransitioning) return NativeOnKeyDown(InGeometry, InKeyEvent);
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOMainMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bTeamIntroActive || bInTitle || bTitleTransitioning) return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+FReply ULCOMainMenuWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bTeamIntroActive || bInTitle || bTitleTransitioning) return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	return Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
+}
+
 FReply ULCOMainMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	LCO_UI_DEBUG_LOG(TEXT("[MainMenu.KeyDown] Key=%s SettingsOpen=%d"), *InKeyEvent.GetKey().ToString(), IsSettingsWidgetOpen() ? 1 : 0);
+	if (bTeamIntroActive)
+	{
+		if (TeamIntroWidget && !InKeyEvent.IsRepeat()) TeamIntroWidget->RequestSkip(InKeyEvent.GetKey().GetFName());
+		LogTitleInputRejected(TEXT("IntroIncomplete: forwarded input to skip"));
+		return FReply::Handled();
+	}
 
 	// 타이틀: 키보드 / 패드 아무 키 → 메뉴로 (전환 중 입력은 삼킴)
 	if (bInTitle || bTitleTransitioning)
 	{
-		BeginTitleToMenu();
+		if (!InKeyEvent.IsRepeat()) BeginTitleToMenu();
+		else LogTitleInputRejected(TEXT("StateFlags: repeated key input"));
 		return FReply::Handled();
 	}
 
@@ -145,6 +305,12 @@ FReply ULCOMainMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 
 FReply ULCOMainMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (bTeamIntroActive)
+	{
+		if (TeamIntroWidget) TeamIntroWidget->RequestSkip(InMouseEvent.GetEffectingButton().GetFName());
+		LogTitleInputRejected(TEXT("IntroIncomplete: forwarded input to skip"));
+		return FReply::Handled();
+	}
 	if (bInTitle || bTitleTransitioning)
 	{
 		BeginTitleToMenu();
@@ -192,6 +358,7 @@ void ULCOMainMenuWidget::EnterTitleState()
 
 void ULCOMainMenuWidget::EnterMenuState()
 {
+	UnregisterTitleInput();
 	bInTitle = false;
 	bTitleTransitioning = false;
 
@@ -222,6 +389,24 @@ void ULCOMainMenuWidget::EnterMenuState()
 void ULCOMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (bTeamIntroActive && (!IsValid(TeamIntroWidget) || !TeamIntroWidget->IsInViewport() || TeamIntroWidget->HasFinishedIntro()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] Recovering intro handoff after overlay completion/removal: t=%.3f"), FPlatformTime::Seconds());
+		OnTeamIntroFinished();
+	}
+	// Focus can be overwritten by the level BP or deferred Slate work after enabling a widget.
+	if (bRestoreMenuInputAfterIntro && bInTitle && !IsSettingsWidgetOpen() && IsMainMenuWindowActive(this)
+		&& !HasKeyboardFocus() && (!GetOwningPlayer() || !HasUserFocus(GetOwningPlayer())))
+	{
+		LogTitleInputRejected(TEXT("NoFocus: restoring title input"));
+		ApplyStateFocus();
+	}
+
+	if (bMenuBGMPending && FPlatformTime::Seconds() >= MenuBGMNotBefore)
+	{
+		StartMenuBGM();
+	}
 
 	// InDeltaTime = Slate 실제 시간 (월드 시간 배율 / 일시정지와 무관)
 
@@ -283,8 +468,19 @@ void ULCOMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 void ULCOMainMenuWidget::BeginTitleToMenu()
 {
-	if (!bInTitle || bTitleTransitioning)
+	if (bTeamIntroActive)
 	{
+		LogTitleInputRejected(TEXT("IntroIncomplete"));
+		return;
+	}
+	if (FPlatformTime::Seconds() < TitleInputBlockedUntil)
+	{
+		LogTitleInputRejected(TEXT("InputCooldown"));
+		return;
+	}
+	if (!bInTitle || bTitleTransitioning || bIsTransitioning)
+	{
+		LogTitleInputRejected(TEXT("StateFlags"));
 		return;
 	}
 
@@ -373,21 +569,47 @@ void ULCOMainMenuWidget::ApplyStateFocusNextTick()
 	}));
 }
 
+void ULCOMainMenuWidget::LogTitleInputRejected(const TCHAR* Reason)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Now < NextTitleInputRejectionLogTime) return;
+	NextTitleInputRejectionLogTime = Now + 1.0;
+	UE_LOG(LogTemp, Log, TEXT("[LCOMainMenu] Title input rejected: reason=%s t=%.3f intro=%d title=%d titleTransition=%d travel=%d focus=%d enabled=%d cooldown=%.3f bgmWait=%.3f"),
+		Reason, Now, bTeamIntroActive ? 1 : 0, bInTitle ? 1 : 0, bTitleTransitioning ? 1 : 0, bIsTransitioning ? 1 : 0,
+		(HasKeyboardFocus() || (GetOwningPlayer() && HasUserFocus(GetOwningPlayer()))) ? 1 : 0, GetIsEnabled() ? 1 : 0,
+		FMath::Max(0.0, TitleInputBlockedUntil - Now), FMath::Max(0.0, MenuBGMNotBefore - Now));
+}
+
 void ULCOMainMenuWidget::ApplyStateFocus()
 {
+	if (bTeamIntroActive && IsValid(TeamIntroWidget))
+	{
+		if (GetOwningPlayer()) TeamIntroWidget->SetUserFocus(GetOwningPlayer());
+		TeamIntroWidget->SetKeyboardFocus();
+		return;
+	}
 	if (IsSettingsWidgetOpen())
 	{
 		return;
 	}
 
-	if (bInTitle || bTitleTransitioning)
+	UWidget* FocusTarget = (bInTitle || bTitleTransitioning) ? static_cast<UWidget*>(this) : Btn_NewGame.Get();
+	if (FocusTarget)
 	{
-		// 위젯 자체가 키를 받음 (WBP bIsFocusable = true)
-		SetKeyboardFocus();
-	}
-	else if (Btn_NewGame)
-	{
-		Btn_NewGame->SetKeyboardFocus();
+		if (FocusTarget == this) SetIsFocusable(true);
+		if (APlayerController* PC = GetOwningPlayer())
+		{
+			if (bRestoreMenuInputAfterIntro)
+			{
+				FInputModeUIOnly InputMode;
+				InputMode.SetWidgetToFocus(FocusTarget->TakeWidget());
+				InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+				PC->SetInputMode(InputMode);
+				PC->bShowMouseCursor = true;
+			}
+			FocusTarget->SetUserFocus(PC);
+		}
+		FocusTarget->SetKeyboardFocus();
 	}
 
 	LCO_UI_DEBUG_FOCUS(TEXT("MainMenu.ApplyStateFocus"));
@@ -528,6 +750,7 @@ void ULCOMainMenuWidget::HandleContinueClicked()
 	}
 
 	bIsTransitioning = true;
+	FadeOutMenuBGM();
 	BP_OnStartTransition();
 	PlayPersistentStartGameSound();
 
@@ -539,6 +762,7 @@ void ULCOMainMenuWidget::HandleContinueClicked()
 		if (!DelayedSaveManager || !DelayedSaveManager->StartContinue())
 		{
 			bIsTransitioning = false;
+			StartMenuBGM();
 			UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartContinue failed"));
 		}
 	}), StartGameTravelDelay, false);
@@ -637,6 +861,7 @@ void ULCOMainMenuWidget::StartGameWithMode(ELCOGameStartMode InStartMode)
 	}
 
 	bIsTransitioning = true;
+	FadeOutMenuBGM();
 
 	// GameMode::StartGame에서 이 값을 읽어 새 게임/이어하기 분기
 	LCOGameInstance->SetStartMode(InStartMode);
@@ -649,6 +874,64 @@ void ULCOMainMenuWidget::StartGameWithMode(ELCOGameStartMode InStartMode)
 		UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] StartGame: Open %s"), *TargetLevel.ToString());
 		GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->BeginTravel(TargetLevel, FString());
 	}), StartGameTravelDelay, false);
+}
+
+void ULCOMainMenuWidget::StartMenuBGM()
+{
+	if (bTeamIntroActive || FPlatformTime::Seconds() < MenuBGMNotBefore)
+	{
+		bMenuBGMPending = true;
+		return;
+	}
+	bMenuBGMPending = false;
+	if (IsValid(MenuBGMComponent) && MenuBGMComponent->IsPlaying()) return;
+	if (IsValid(MenuBGMComponent)) MenuBGMComponent->DestroyComponent();
+	MenuBGMComponent = nullptr;
+	if (MenuBGM.IsNull() || !GetWorld()) return;
+
+	USoundBase* Sound = MenuBGM.Get();
+	if (!Sound)
+	{
+		bMenuBGMPending = true;
+		if (MenuBGMLoadHandle.IsValid()) return;
+		MenuBGMLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MenuBGM.ToSoftObjectPath(),
+			FStreamableDelegate::CreateWeakLambda(this, [this]()
+			{
+				MenuBGMLoadHandle.Reset();
+				if (!bMenuBGMPending || bIsTransitioning || !IsInViewport()) return;
+				if (!MenuBGM.Get())
+				{
+					bMenuBGMPending = false;
+					UE_LOG(LogTemp, Warning, TEXT("[LCOMainMenu] Menu BGM not found: %s"), *MenuBGM.ToString());
+					return;
+				}
+				StartMenuBGM();
+			}));
+		if (!MenuBGMLoadHandle.IsValid()) bMenuBGMPending = false;
+		return;
+	}
+
+	MenuBGMComponent = UGameplayStatics::CreateSound2D(this, Sound, MenuBGMVolume, 1.f, 0.f, nullptr,
+		/*bPersistAcrossLevelTransition*/ true, /*bAutoDestroy*/ true);
+	if (!MenuBGMComponent) return;
+	MenuBGMComponent->bIsUISound = true;
+	MenuBGMComponent->bIgnoreForFlushing = true;
+	MenuBGMComponent->bStopWhenOwnerDestroyed = false;
+	MenuBGMComponent->FadeIn(MenuBGMFadeInSeconds, 1.f);
+}
+
+void ULCOMainMenuWidget::FadeOutMenuBGM()
+{
+	bMenuBGMPending = false;
+	if (MenuBGMLoadHandle.IsValid()) MenuBGMLoadHandle->CancelHandle();
+	MenuBGMLoadHandle.Reset();
+	if (IsValid(MenuBGMComponent))
+	{
+		if (MenuBGMComponent->IsPlaying()) MenuBGMComponent->FadeOut(MenuBGMFadeOutSeconds, 0.f);
+		else MenuBGMComponent->DestroyComponent();
+	}
+	// Auto-destroy keeps the fading voice alive until its fade completes, even after travel.
+	MenuBGMComponent = nullptr;
 }
 
 void ULCOMainMenuWidget::PlayPersistentStartGameSound()

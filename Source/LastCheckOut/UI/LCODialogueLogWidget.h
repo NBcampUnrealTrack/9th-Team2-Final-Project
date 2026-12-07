@@ -67,6 +67,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog")
 	float NameColumnGap = 16.f;
 
+	// Additional space between entries; does not change text line spacing.
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog", meta = (ClampMin = "0.0"))
+	float EntrySpacing = 10.f;
+
 	// 로그 창 뒤 화면 전체를 덮는 반투명 배경
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog")
 	FLinearColor BackdropColor = FLinearColor(0.f, 0.f, 0.f, 0.6f);

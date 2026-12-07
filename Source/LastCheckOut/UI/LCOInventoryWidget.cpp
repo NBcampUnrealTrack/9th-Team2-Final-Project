@@ -561,6 +561,8 @@ void ULCOInventoryWidget::UnbindLocalizationEvents()
 
 void ULCOInventoryWidget::RefreshLocalizedTexts()
 {
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{

@@ -9,6 +9,10 @@
 #include "Engine/TargetPoint.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Interaction/LCOHidingComponent.h"
+#include "Player/LCOPlayerController.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "Interaction/LCOHidingSpot.h"
 #include "Kismet/GameplayStatics.h"
@@ -421,6 +425,14 @@ bool ALCOChasingManager::BeginCaughtSequence(AActor* InCaughtPlayer)
 	bCaughtSequenceActive = true;
 	CaughtPlayer = InCaughtPlayer;
 
+	if (const APawn* PlayerPawn = Cast<APawn>(InCaughtPlayer))
+	{
+		if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerPawn->GetController()))
+		{
+			LCOPC->ForceCloseInteractiveUI();
+		}
+	}
+
 	// 관리인을 멈추고 의심도를 고정해 연출 중에 상태가 바뀌지 않게 한다.
 	TArray<AActor*> Caretakers;
 	UGameplayStatics::GetAllActorsOfClass(this, ALCOCaretaker::StaticClass(), Caretakers);
@@ -456,18 +468,39 @@ bool ALCOChasingManager::BeginCaughtSequence(AActor* InCaughtPlayer)
 
 void ALCOChasingManager::FinishCaughtSequence()
 {
-	if (!bCaughtSequenceActive)
+	if (!bCaughtSequenceActive || bFinishingCaughtSequence)
 	{
 		return;
 	}
 
-	bCaughtSequenceActive = false;
+	TGuardValue<bool> FinishingGuard(bFinishingCaughtSequence, true);
 	GetWorldTimerManager().ClearTimer(CaughtTimeoutTimer);
 
 	// 플레이어를 시작 지점으로 이동
 	AActor* Player = CaughtPlayer.Get();
 	CaughtPlayer.Reset();
-	TeleportPlayerToStart(this, Cast<APawn>(Player));
+	APawn* PlayerPawn = Cast<APawn>(Player);
+	ULCOHidingComponent* Hiding = PlayerPawn ? PlayerPawn->FindComponentByClass<ULCOHidingComponent>() : nullptr;
+	if (Hiding && Hiding->IsHiding())
+	{
+		// ExitHiding first restores the exit transform and releases the hiding spot.
+		Hiding->ExitHiding(true);
+		if (!PlayerPawn->GetActorEnableCollision()) PlayerPawn->SetActorEnableCollision(true);
+		if (PlayerPawn->IsHidden()) PlayerPawn->SetActorHiddenInGame(false);
+		if (ACharacter* PlayerCharacter = Cast<ACharacter>(PlayerPawn))
+		{
+			if (UCharacterMovementComponent* Movement = PlayerCharacter->GetCharacterMovement())
+			{
+				if (Movement->MovementMode != MOVE_Walking) Movement->SetMovementMode(MOVE_Walking);
+			}
+		}
+		if (APlayerController* PC = Cast<APlayerController>(PlayerPawn->GetController()))
+		{
+			// Cancel the hiding camera's pending blend before teleporting to the start.
+			PC->SetViewTarget(PlayerPawn);
+		}
+	}
+	TeleportPlayerToStart(this, PlayerPawn);
 
 	// 관리인을 최초 위치로 되돌리고 순찰로 복귀
 	TArray<AActor*> Caretakers;
@@ -491,6 +524,7 @@ void ALCOChasingManager::FinishCaughtSequence()
 	}
 	EndChasing(ELCOChasingEndReason::Caught);
 
+	bCaughtSequenceActive = false;
 	OnCaughtSequenceFinished.Broadcast(Player);
 }
 

@@ -257,6 +257,11 @@ private:
 void ULCOLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Collection.InitializeDependency<ULCOLocalizationSubsystem>();
+	if (ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	{
+		Localization->OnLanguageChanged.AddDynamic(this, &ThisClass::HandleLanguageChanged);
+	}
 	LoadingBGM = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/BGM/BGM_Loading_Ambience_Loop.BGM_Loading_Ambience_Loop")));
 	if (GEngine)
 	{
@@ -278,6 +283,10 @@ void ULCOLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULCOLoadingSubsystem::Deinitialize()
 {
+	if (ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
+	{
+		Localization->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
+	}
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadingTicker);
 	ClearFadingScreens();
 	if (GEngine) GEngine->OnTravelFailure().RemoveAll(this);
@@ -315,6 +324,7 @@ void ULCOLoadingSubsystem::BeginTravelInternal(TSoftObjectPtr<UWorld> Level, FNa
 		ScreenStartTime = LoadingStartTime;
 		ActiveTipText = SelectLoadingTipText();
 	}
+	ConfigureLoadingTips();
 	ActiveWorld.Reset();
 	PreloadState.Reset();
 	OpenLevelIssuedTime = 0.0;
@@ -378,6 +388,7 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 		ActiveTipText = SelectLoadingTipText();
 		ScreenStartTime = TravelStartTime;
 	}
+	ConfigureLoadingTips();
 
 	// This guard exists underneath MoviePlayer before LoadMap can present a new world.
 	// PostLoadMap adds the UMG replacement FIRST, then removes this guard.
@@ -1234,6 +1245,12 @@ void ULCOLoadingSubsystem::ReleasePlayerInput()
 	InputBlockers.Reset();
 }
 
+bool ULCOLoadingSubsystem::IsLoadingScreenVisible() const
+{
+	return OverlayContent.IsValid() || TravelGuard.IsValid() || !FadingScreens.IsEmpty()
+		|| (IsMoviePlayerEnabled() && GetMoviePlayer()->IsMovieCurrentlyPlaying());
+}
+
 void ULCOLoadingSubsystem::RemoveScreens()
 {
 	if (UGameViewportClient* Viewport = ScreenViewport.Get())
@@ -1407,25 +1424,65 @@ void ULCOLoadingSubsystem::HandleWorldCleanup(UWorld* World, bool /*bSessionEnde
 	}
 }
 
-FText ULCOLoadingSubsystem::SelectLoadingTipText() const
+FText ULCOLoadingSubsystem::SelectLoadingTipText()
 {
-	static const FName TipKeys[] =
-	{
-		TEXT("LOADING_TIP_001"),
-		TEXT("LOADING_TIP_002"),
-		TEXT("LOADING_TIP_003"),
-		TEXT("LOADING_TIP_004")
-	};
-
-	const FName SelectedTipKey = TipKeys[FMath::RandRange(0, UE_ARRAY_COUNT(TipKeys) - 1)];
 	const UGameInstance* GameInstance = GetGameInstance();
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance
 		? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>()
 		: nullptr;
+	TArray<FName> TipKeys = LocalizationSubsystem
+		? LocalizationSubsystem->GetUITextKeysWithPrefix(TEXT("LOADING_TIP_"))
+		: TArray<FName>();
+	if (TipKeys.IsEmpty())
+	{
+		TipKeys =
+		{
+			TEXT("LOADING_TIP_001"),
+			TEXT("LOADING_TIP_002"),
+			TEXT("LOADING_TIP_003"),
+			TEXT("LOADING_TIP_004")
+		};
+	}
+	if (TipKeys.IsEmpty()) return FText::GetEmpty();
 
+	ActiveTipKeys = MoveTemp(TipKeys);
+	ActiveTipStartIndex = FMath::RandRange(0, ActiveTipKeys.Num() - 1);
+	const FName SelectedTipKey = ActiveTipKeys[ActiveTipStartIndex];
 	return LocalizationSubsystem
 		? LocalizationSubsystem->GetUIText(SelectedTipKey)
 		: FText::FromName(SelectedTipKey);
+}
+
+void ULCOLoadingSubsystem::ConfigureLoadingTips()
+{
+	ActiveScreenState->TipStartIndex = ActiveTipStartIndex;
+	ActiveScreenState->TipRotateSeconds = ULCOLoadingSettings::Get()->TipRotateSeconds;
+	RefreshLoadingTipTexts();
+}
+
+void ULCOLoadingSubsystem::HandleLanguageChanged(FName /*NewLanguage*/)
+{
+	// Preserve the session's key order, random start and elapsed time.
+	RefreshLoadingTipTexts();
+}
+
+void ULCOLoadingSubsystem::RefreshLoadingTipTexts()
+{
+	const ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
+	TArray<FText> Texts;
+	for (const FName Key : ActiveTipKeys)
+	{
+		Texts.Add(Localization ? Localization->GetUIText(Key) : FText::FromName(Key));
+	}
+	for (const auto& State : { ActiveScreenState, FadingScreenState })
+	{
+		if (State.IsValid())
+		{
+			FScopeLock Lock(&State->TipMutex);
+			State->TipTexts = Texts;
+		}
+	}
+	if (Texts.IsValidIndex(ActiveTipStartIndex)) ActiveTipText = Texts[ActiveTipStartIndex];
 }
 
 void ULCOLoadingSubsystem::StartLoadingBGM()

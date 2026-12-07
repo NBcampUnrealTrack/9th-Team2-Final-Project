@@ -1,6 +1,6 @@
 ﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 SigolYouth_NAME,시골 청년,Country Youth,田舎の青年,乡村青年,鄉村青年,Joven de campo,Jeune campagnard,Landjunge,Jovem do interior,Maaseudun nuorukainen
-Protagonist_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+Protagonist_NAME,{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName}
 Narrator_NAME,,,,,,,,,,
 YOUTH_FIRST_01,로비를 어수선하게 돌아다니던 남자다.,It's the man who'd been wandering restlessly around the lobby.,ロビーを落ち着きなく歩き回っていた男だ。,是刚才在大堂里晃来晃去的那个男人。,是剛才在大廳裡晃來晃去的那個男人。,Es el hombre que deambulaba inquieto por el vestíbulo.,C'est l'homme qui errait de façon agitée dans le hall.,"Es ist der Mann, der unruhig durch die Lobby gelaufen war.",É o homem que andava de um lado para o outro no saguão.,"Hän on se mies, joka oli harhaillut levottomasti aulassa."
 YOUTH_FIRST_02,"""어, 안녕하세요. 그런데 옷차림을 보니까 여행 오신 분은 아닌 것 같은데요?""","""Oh, hi there. But judging by your clothes, you're not here on vacation, are you?""",「あ、こんにちは。でも、その格好を見ると、旅行で来た人じゃなさそうですね？」,“啊，您好。不过看您这身打扮，好像不是来旅游的吧？”,「啊，您好。不過看您這身打扮，好像不是來旅遊的吧？」,"""Ah, hola. Aunque, por su ropa, no parece que haya venido de vacaciones, ¿no?""","""Oh, bonjour. Mais à voir votre tenue, vous n'êtes pas ici en vacances, si ?""","""Oh, hallo. Aber Ihrer Kleidung nach sind Sie wohl nicht im Urlaub hier, oder?""","""Ah, olá. Mas, pela roupa, o senhor não parece estar aqui a passeio, né?""","""Ai, hei. Mutta vaatteista päätellen ette taida olla täällä lomalla?"""

@@ -665,6 +665,9 @@ protected:
 	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UVerticalBox> VBox_DetailChecklist;
 	UPROPERTY(Config, EditAnywhere, Category = "LCO|Notebook|Checklist")
 	FLinearColor ChecklistDoneColor = FLinearColor(0.45f, 0.45f, 0.45f, 1.f);

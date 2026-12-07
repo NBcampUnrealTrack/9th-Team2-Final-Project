@@ -93,12 +93,12 @@ void ULCODialogueLogSubsystem::AddEntry(FLCODialogueLogEntry&& Entry)
 
 FText ULCODialogueLogSubsystem::ResolveEntryText(const FLCODialogueLogEntry& Entry) const
 {
+	const ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
 	if (Entry.Source == ELCODialogueLogTextSource::Literal)
 	{
-		return Entry.LiteralText;
+		return Localization ? Localization->ResolvePlayerNameTokens(Entry.LiteralText) : Entry.LiteralText;
 	}
 
-	const ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
 	if (!Localization)
 	{
 		return FText::FromName(Entry.TextKey);

@@ -1,6 +1,6 @@
 ﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 FrontDesk_NAME,프론트 직원,Front Desk Clerk,フロント係,前台员工,櫃檯人員,Recepcionista,Réceptionniste,Rezeptionistin,Recepcionista,Vastaanottovirkailija
-Protagonist_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+Protagonist_NAME,{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName}
 Narrator_NAME,,,,,,,,,,
 FRONTDESK_FIRST_01,프론트 데스크에는 직원이 앉아 있었다.,A staff member was sitting at the front desk.,フロントには従業員が座っていた。,前台坐着一名员工。,櫃檯坐著一名員工。,Detrás del mostrador de recepción había una empleada sentada.,Une employée était assise à la réception.,An der Rezeption saß eine Angestellte.,Havia uma funcionária sentada na recepção.,Vastaanottotiskin takana istui työntekijä.
 FRONTDESK_FIRST_02,"""안녕하세요. 보험 조사 때문에 방문한 사람입니다.""","""Hello. I'm here for an insurance investigation.""",「こんにちは。保険の調査で伺った者です。」,“您好。我是为保险调查而来的。”,「您好。我是為了保險調查而來的。」,"""Hola. Vengo por una investigación del seguro.""","""Bonjour. Je viens dans le cadre d'une enquête d'assurance.""","""Guten Tag. Ich bin wegen einer Versicherungsermittlung hier.""","""Olá. Vim por causa de uma investigação do seguro.""","""Päivää. Tulin tänne vakuutustutkinnan vuoksi."""

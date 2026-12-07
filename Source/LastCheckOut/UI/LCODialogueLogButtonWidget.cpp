@@ -60,9 +60,11 @@ void ULCODialogueLogButtonWidget::BuildWidgetTree()
 		return;
 	}
 
-	UObject* FontAsset = FontObject.LoadSynchronous();
-	const FSlateFontInfo LabelFont(FontAsset, 18);
-	const FSlateFontInfo KeyFont(FontAsset, 16);
+	// "기록 L" 버튼: 대사 본문과 같은 나눔명조
+	UObject* FontAsset = LoadObject<UObject>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"));
+	if (!FontAsset) FontAsset = FontObject.LoadSynchronous();
+	const FSlateFontInfo LabelFont(FontAsset, 14);
+	const FSlateFontInfo KeyFont(FontAsset, 12);
 
 	// 전체 화면 캔버스는 클릭을 통과시키고 버튼만 받음
 	RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("LogButtonRoot"));
@@ -72,7 +74,7 @@ void ULCODialogueLogButtonWidget::BuildWidgetTree()
 	// 클릭 받는 부분 (Border는 포커스를 받지 않아 대화창 포커스 유지). 클릭은 NativeOnMouseButtonDown에서 처리
 	LogButton = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DialogueLogButton"));
 	LogButton->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.55f));
-	LogButton->SetPadding(FMargin(12.f, 8.f));
+	LogButton->SetPadding(FMargin(10.f, 6.f));
 	LogButton->SetVisibility(ESlateVisibility::Visible);
 
 	UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
@@ -92,7 +94,7 @@ void ULCODialogueLogButtonWidget::BuildWidgetTree()
 	// 키 안내 "L" (작은 테두리 칸)
 	UBorder* KeyBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	KeyBadge->SetBrushColor(FLinearColor(1.f, 1.f, 1.f, 0.18f));
-	KeyBadge->SetPadding(FMargin(8.f, 2.f));
+	KeyBadge->SetPadding(FMargin(6.f, 1.f));
 	UTextBlock* KeyText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	KeyText->SetFont(KeyFont);
 	KeyText->SetText(FText::FromString(TEXT("L")));

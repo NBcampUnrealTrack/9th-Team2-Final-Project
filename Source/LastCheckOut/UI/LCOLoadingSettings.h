@@ -15,6 +15,9 @@ public:
 
 	static const ULCOLoadingSettings* Get() { return GetDefault<ULCOLoadingSettings>(); }
 
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Tips", meta = (ClampMin = "0.3", Units = "s"))
+	float TipRotateSeconds = 7.0f;
+
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.0", Units = "s"))
 	float LoadingBGMFadeInSeconds = 0.5f;
 

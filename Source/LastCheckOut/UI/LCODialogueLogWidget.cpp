@@ -25,7 +25,6 @@
 #include "UI/LCODialogueWidget.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOLoadingSubsystem.h"
-#include "UI/LCOPhoneMenuWidget.h"
 
 namespace
 {
@@ -79,7 +78,8 @@ bool ULCODialogueLogWidget::CanOpenFor(APlayerController* PlayerController)
 	// 인벤토리 / 수첩 / 퍼즐 등 다른 UI 창이 열려 있으면 열지 않음 (대화는 UI 모드를 쓰지 않으므로 대화 중에는 열림)
 	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController))
 	{
-		if (LCOPC->IsDialogueLogBlocked() || LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView())
+		if (LCOPC->IsDialogueLogBlocked() || LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView()
+			|| LCOPC->IsPhoneMenuOpen() || LCOPC->IsContainerOpen())
 		{
 			return false;
 		}
@@ -94,18 +94,6 @@ bool ULCODialogueLogWidget::CanOpenFor(APlayerController* PlayerController)
 			{
 				return false;
 			}
-		}
-	}
-
-	// 휴대폰 보고 중에는 일시정지 메뉴처럼 막음 (보고 / 저장 흐름이 끝난 뒤에 열기)
-	TArray<UUserWidget*> PhoneWidgets;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PlayerController, PhoneWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
-	for (UUserWidget* Widget : PhoneWidgets)
-	{
-		const ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
-		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == PlayerController && PhoneMenu->IsInViewport() && PhoneMenu->IsPauseBlockedByReport())
-		{
-			return false;
 		}
 	}
 
@@ -322,7 +310,7 @@ FReply ULCODialogueLogWidget::NativeOnKeyDown(const FGeometry& InGeometry, const
 
 FReply ULCODialogueLogWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	if (IsInViewport() && (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())))
 	{
 		CloseLog();
 		return FReply::Handled();
@@ -332,7 +320,7 @@ FReply ULCODialogueLogWidget::NativeOnPreviewMouseButtonDown(const FGeometry& In
 
 FReply ULCODialogueLogWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
 	{
 		CloseLog();
 		return FReply::Handled();
@@ -493,13 +481,14 @@ void ULCODialogueLogWidget::BuildWidgetTree()
 
 	CloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("LogCloseButton"));
 	CloseButton->SetBackgroundColor(FLinearColor(1.f, 1.f, 1.f, 0.08f));
-	UTextBlock* CloseLabel = MakeText(TitleFont, LineTextColor, false);
+	// 닫기 X: 대사 본문과 같은 나눔명조
+	UTextBlock* CloseLabel = MakeText(FSlateFontInfo(LoadObject<UObject>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font")), 18), LineTextColor, false);
 	CloseLabel->SetText(FText::FromString(TEXT("X")));
 	CloseLabel->SetJustification(ETextJustify::Center);
 	CloseButton->AddChild(CloseLabel);
 	USizeBox* CloseSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LogCloseSize"));
-	CloseSize->SetWidthOverride(48.f);
-	CloseSize->SetHeightOverride(48.f);
+	CloseSize->SetWidthOverride(32.f);
+	CloseSize->SetHeightOverride(32.f);
 	CloseSize->AddChild(CloseButton);
 	if (UHorizontalBoxSlot* CloseSlot = Header->AddChildToHorizontalBox(CloseSize))
 	{
@@ -569,7 +558,7 @@ void ULCODialogueLogWidget::AddEntryRow(const FLCODialogueLogEntry& Entry)
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	if (UVerticalBoxSlot* RowSlot = EntryBox->AddChildToVerticalBox(Row))
 	{
-		RowSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 18.f));
+		RowSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 18.f + FMath::Max(0.f, EntrySpacing)));
 	}
 
 	const bool bChoice = Entry.Type == ELCODialogueLogEntryType::Choice;

@@ -24,4 +24,4 @@ Q2_DONE_01,Line,Bartender,BARTENDER_Q2_DONE_01,Q2_DONE_02,,,,,false,,,,,TAKE_Cof
 Q2_DONE_02,Line,Bartender,BARTENDER_Q2_DONE_02,Q2_DONE_03,,,,,false,,,,,FLAG_BT_Q2_Done
 SHELF_01,Line,Narrator,BARTENDER_SHELF_01,,,,,,true,,,,,
 COFFEE_SHELF_01,Line,Narrator,BARTENDER_COFFEE_SHELF_01,,,,,,true,,,,,GIVE_Coffee_Grounds
-Q2_DONE_03,Line,Narrator,BARTENDER_Q2_DONE_03,,,,,,true,,,,,GIVE_EnergyDrink*2
+Q2_DONE_03,Line,Narrator,BARTENDER_Q2_DONE_03,,,,,,true,,,,,GIVE_EnergyDrink*3

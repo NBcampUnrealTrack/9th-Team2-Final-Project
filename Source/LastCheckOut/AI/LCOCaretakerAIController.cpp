@@ -1,4 +1,5 @@
 #include "AI/LCOCaretakerAIController.h"
+#include "NPC/LCONPCDebug.h"
 
 #include "AI/Chasing/LCOChasingManager.h"
 #include "Interaction/LCOHidingSpot.h"
@@ -614,14 +615,24 @@ void ALCOCaretakerAIController::DrawDebugInfo() const
 	DrawDebugSphere(World, Origin, CatchDistance, 16, FColor::Red, false, -1.f, 0, 2.f);
 
 	// 상태 텍스트
-	DrawDebugString(World, Origin + FVector(0.f, 0.f, 120.f), UEnum::GetDisplayValueAsText(CurrentState).ToString(), nullptr, StateColor, 0.f, true, 1.5f);
+#if !UE_BUILD_SHIPPING
+	if (LCONPCDebug::IsTextEnabled())
+	{
+		DrawDebugString(World, Origin + FVector(0.f, 0.f, 120.f), UEnum::GetDisplayValueAsText(CurrentState).ToString(), nullptr, StateColor, 0.f, true, 1.5f);
+	}
+#endif
 
 	// 플레이어 의심도 수치와 구간
 	if (BoundSuspicion.IsValid())
 	{
-		DrawDebugString(World, Origin + FVector(0.f, 0.f, 150.f),
-			FString::Printf(TEXT("Suspicion %.0f (%s)"), BoundSuspicion->GetSuspicion(), *UEnum::GetDisplayValueAsText(BoundSuspicion->GetSuspicionLevel()).ToString()),
-			nullptr, FColor::White, 0.f, true, 1.2f);
+#if !UE_BUILD_SHIPPING
+		if (LCONPCDebug::IsTextEnabled())
+		{
+			DrawDebugString(World, Origin + FVector(0.f, 0.f, 150.f),
+				FString::Printf(TEXT("Suspicion %.0f (%s)"), BoundSuspicion->GetSuspicion(), *UEnum::GetDisplayValueAsText(BoundSuspicion->GetSuspicionLevel()).ToString()),
+				nullptr, FColor::White, 0.f, true, 1.2f);
+		}
+#endif
 	}
 
 	const UBlackboardComponent* BB = GetBlackboardComponent();
@@ -638,8 +649,13 @@ void ALCOCaretakerAIController::DrawDebugInfo() const
 		const FColor LineColor = Distance <= CatchDistance ? FColor::Red : FColor::Yellow;
 
 		DrawDebugLine(World, Origin, TargetLocation, LineColor, false, -1.f, 0, 3.f);
-		DrawDebugString(World, (Origin + TargetLocation) * 0.5f,
-			FString::Printf(TEXT("%.0f / Catch %.0f"), Distance, CatchDistance), nullptr, LineColor, 0.f, true, 1.2f);
+#if !UE_BUILD_SHIPPING
+		if (LCONPCDebug::IsTextEnabled())
+		{
+			DrawDebugString(World, (Origin + TargetLocation) * 0.5f,
+				FString::Printf(TEXT("%.0f / Catch %.0f"), Distance, CatchDistance), nullptr, LineColor, 0.f, true, 1.2f);
+		}
+#endif
 	}
 
 	// 마지막으로 본 위치
@@ -647,7 +663,12 @@ void ALCOCaretakerAIController::DrawDebugInfo() const
 	{
 		const FVector LastKnown = BB->GetValueAsVector(LCOBlackboardKeys::LastKnownLocation);
 		DrawDebugSphere(World, LastKnown, 40.f, 8, FColor::Yellow, false, -1.f, 0, 2.f);
-		DrawDebugString(World, LastKnown + FVector(0.f, 0.f, 60.f), TEXT("LastKnown"), nullptr, FColor::Yellow, 0.f, true, 1.2f);
+#if !UE_BUILD_SHIPPING
+		if (LCONPCDebug::IsTextEnabled())
+		{
+			DrawDebugString(World, LastKnown + FVector(0.f, 0.f, 60.f), TEXT("LastKnown"), nullptr, FColor::Yellow, 0.f, true, 1.2f);
+		}
+#endif
 	}
 #endif
 }

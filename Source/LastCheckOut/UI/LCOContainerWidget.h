@@ -128,6 +128,12 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Interact;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
+
 private:
 	UFUNCTION()
 	void HandleCloseButtonClicked();

@@ -677,3 +677,18 @@ bool ULCODialogueSubsystem::ShouldCreateDialogueForWorld(const UWorld* World) co
 {
 	return World && World->IsGameWorld();
 }
+
+bool ULCODialogueSubsystem::WaitForExternalInput(UObject* Owner, FName DialogueID, FName NodeID)
+{
+	return DialogueWidget && DialogueWidget->WaitForExternalInput(Owner, DialogueID, NodeID);
+}
+
+void ULCODialogueSubsystem::ResumeExternalInput(UObject* Owner)
+{
+	if (DialogueWidget) DialogueWidget->ResumeExternalInput(Owner);
+}
+
+bool ULCODialogueSubsystem::IsWaitingForExternalInput() const
+{
+	return DialogueWidget && DialogueWidget->IsWaitingForExternalInput();
+}

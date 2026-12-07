@@ -5,6 +5,10 @@
 #include "Containers/Ticker.h"
 #include "LCOMainMenuWidget.generated.h"
 
+struct FStreamableHandle;
+class IInputProcessor;
+class ULCOTeamIntroWidget;
+class UAudioComponent;
 class UButton;
 class UImage;
 class UPanelWidget;
@@ -45,6 +49,9 @@ protected:
 
 	// 설정창이 SettingsHost 안에 있을 때 설정창에서 처리되지 않은 Esc가 여기까지 올라옴 → 설정창 닫기
 	// (키 설정 줄이 키 입력 대기 중이면 KeySelector가 Esc를 먼저 받으므로 여기로 오지 않음)
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	// 타이틀 상태: 마우스 클릭도 "아무 입력"
@@ -72,6 +79,27 @@ protected:
 	
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu")
 	TSoftObjectPtr<UWorld> NewGameLevel;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|TeamIntro")
+	TSubclassOf<ULCOTeamIntroWidget> TeamIntroWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|TeamIntro")
+	bool bPlayTeamIntroInEditor = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|BGM")
+	TSoftObjectPtr<USoundBase> MenuBGM = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/BGM/BGM_MainMenu_SafeSpace_Loop.BGM_MainMenu_SafeSpace_Loop")));
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|BGM", meta = (ClampMin = "0.0"))
+	float MenuBGMVolume = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|BGM", meta = (ClampMin = "0.0", Units = "s"))
+	float MenuBGMFadeInSeconds = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu|BGM", meta = (ClampMin = "0.0", Units = "s"))
+	float MenuBGMFadeOutSeconds = 1.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> MenuBGMComponent;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|MainMenu")
 	FString SaveSlotName = TEXT("LCO_Save_0");
@@ -211,6 +239,25 @@ protected:
 	TObjectPtr<UWidgetAnimation> Anim_BackgroundZoom;
 
 private:
+	friend class FLCOMainMenuInputProcessor;
+	void UnregisterTitleInput();
+	TSharedPtr<IInputProcessor> TitleInputProcessor;
+
+	UFUNCTION()
+	void OnTeamIntroFinished();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOTeamIntroWidget> TeamIntroWidget;
+
+	bool bTeamIntroActive = false;
+	bool bRestoreMenuInputAfterIntro = false;
+	double NextTitleInputRejectionLogTime = 0.0;
+	void LogTitleInputRejected(const TCHAR* Reason);
+	TSharedPtr<FStreamableHandle> MenuBGMLoadHandle;
+	double TitleInputBlockedUntil = 0.0;
+	double MenuBGMNotBefore = 0.0;
+	bool bMenuBGMPending = false;
+
 	UFUNCTION()
 	void HandleNewGameClicked();
 
@@ -243,6 +290,8 @@ private:
 	// 시작 모드 저장 후 게임 레벨로 이동
 	void StartGameWithMode(ELCOGameStartMode InStartMode);
 	void PlayPersistentStartGameSound();
+	void StartMenuBGM();
+	void FadeOutMenuBGM();
 
 	// ---------- 타이틀 → 메뉴 ----------
 

@@ -1,4 +1,6 @@
 #include "Interaction/LCOPhone.h"
+#include "AI/Chasing/LCOChasingManager.h"
+#include "EngineUtils.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Save/LCOSaveManager.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -80,7 +82,7 @@ bool ALCOPhone::SaveAtPhone()
 
 	if (!CanSave())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[LCOPhone] %s: Cannot save now (already saving)"), *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("[LCOPhone] %s: Cannot save now (saving, chasing or caught)"), *GetName());
 		OnGameSaved(false);
 		return false;
 	}
@@ -96,6 +98,14 @@ void ALCOPhone::CloseMenu()
 
 bool ALCOPhone::CanSave() const
 {
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ALCOChasingManager> It(World); It; ++It)
+		{
+			if (It->IsChasing() || It->IsCaughtSequenceActive()) return false;
+		}
+	}
+
 	if (bWaitingForSave)
 	{
 		return false;
@@ -278,6 +288,13 @@ void ALCOPhone::ApplyCallResult(const FLCOPhoneCallEntry& Entry) const
 
 bool ALCOPhone::RequestSave()
 {
+	// Calls that save automatically after dialogue must obey the same restrictions.
+	if (!CanSave())
+	{
+		OnGameSaved(false);
+		return false;
+	}
+
 	UGameInstance* GameInstance = GetGameInstance();
 	ULCOSaveManager* SaveManager = GameInstance ? GameInstance->GetSubsystem<ULCOSaveManager>() : nullptr;
 	if (!SaveManager)

@@ -575,9 +575,7 @@ FText ULCOPhoneOverlayWidget::ResolveKeyText(FName MappingName, const FKey& Defa
 {
 	// 설정창에서 바꾼 키를 그대로 보여 줌
 	const FKey Key = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, MappingName, DefaultKey);
-	if (Key == EKeys::LeftMouseButton) return ResolveUIText(TEXT("PHONE_TUT_KEY_LMB"), NSLOCTEXT("LCOPhoneTutorial", "KeyLMB", "좌클릭"));
-	if (Key == EKeys::RightMouseButton) return ResolveUIText(TEXT("PHONE_TUT_KEY_RMB"), NSLOCTEXT("LCOPhoneTutorial", "KeyRMB", "우클릭"));
-	return Key.GetDisplayName(false);
+	return ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(this, Key);
 }
 
 UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* FontObject, float Size, float Alpha)

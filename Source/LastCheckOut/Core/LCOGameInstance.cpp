@@ -8,6 +8,7 @@
 void ULCOGameInstance::Init()
 {
 	Super::Init();
+	bTeamIntroShown = false;
 	// Log Test 
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameInstance] Init"));
 

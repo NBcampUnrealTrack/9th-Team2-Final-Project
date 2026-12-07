@@ -61,6 +61,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Blocker|Line")
 	TArray<FName> LineKeys;
 
+	// 첫 바퀴에서만 띄울 대사 (LineKeys에 있는 키). 한 바퀴 돈 뒤에는 건너뜀
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Blocker|Line")
+	TArray<FName> FirstCycleOnlyLineKeys;
+
 	// 대사 하나를 띄운 뒤 다음 대사가 나올 수 있을 때까지의 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Blocker|Line", meta = (ClampMin = "0.5", Units = "s"))
 	float LineCooldown = 3.f;
@@ -131,6 +135,7 @@ private:
 	bool bIsBlocking = true;
 
 	int32 NextLineIndex = 0;
+	bool bCompletedFirstCycle = false;
 
 	// 마지막 대사 시각 (월드 시간)
 	double LastLineTime = -1000.0;

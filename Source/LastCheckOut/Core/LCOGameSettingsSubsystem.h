@@ -359,6 +359,12 @@ public:
 	static FKey GetBoundKeyForWorld(const UObject* WorldContextObject, FName MappingName, FKey Fallback);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
+	static FText GetKeyDisplayTextForWorld(const UObject* WorldContextObject, const FKey& Key);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
+	static FText GetCancelKeyDisplayTextForWorld(const UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))
 	static bool IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key", meta = (WorldContext = "WorldContextObject"))

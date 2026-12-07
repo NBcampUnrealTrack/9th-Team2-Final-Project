@@ -164,6 +164,9 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_KeyHint_Close;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
+
 	// [Tab] 탭 전환 (UI.csv KEYHINT_TAB_SWITCH)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_KeyHint_Tab;

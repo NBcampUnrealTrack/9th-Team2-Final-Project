@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/CanvasPanelSlot.h"
 #include "CameraCapture/LCOCameraCaptureComponent.h"
 #include "LCOCameraUIWidget.generated.h"
 
@@ -143,13 +144,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Viewfinder", meta = (ClampMin = "1.0", ClampMax = "3.0"))
 	float ViewfinderAspect = 1.5f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Layout", meta = (ClampMin = "0.0"))
+	float LayoutSafePadding = 32.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Layout", meta = (ClampMin = "0.0"))
+	float LayoutMinGap = 16.f;
+
 	// ---------- 필름 감는 중 게이지 ----------
 
-	// [위치] 필름 게이지(FilmWindPanel) / 알림 목록(WBP_HUD의 VerticalBox_Notifications)은
-	//        디자이너에서 놓은 위치를 그대로 사용 (16:9 기준으로 보이는 그대로 나옴)
-	//        16:9가 아닌 화면의 촬영 모드에서만 검은 기둥 폭이 달라진 만큼 좌우로 자동 보정
-
-	// 알림 목록도 검은 기둥 폭 보정을 받을지 (끄면 WBP_HUD 위치 그대로)
+	// Responsive groups use Canvas_CameraHUD inside a SafeZone; spacing is recomputed on resize.
+	// External HUD notifications are temporarily anchored to the safe left column while equipped.
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|CameraUI|Notification")
 	bool bMoveNotificationsWithViewfinder = true;
 
@@ -299,12 +303,31 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> CameraModePanel;
 
+	// Put this canvas inside a SafeZone. Each layout group must be a direct canvas child.
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCanvasPanel> Canvas_CameraHUD;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> ViewfinderFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> ZoomGaugePanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> KeyHintsPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> CaptionPanel;
+
 	// "이미 찍은 곳" 문구 (이미 찍은 촬영 지점을 조준할 때만 표시) - 없어도 동작
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_AimState;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_HintClose;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
 
 	// [뷰파인더] 스플릿 초점선 위 / 아래 반쪽 (풀리면 좌우로 어긋남)
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -360,6 +383,11 @@ protected:
 	TObjectPtr<UWidget> Img_Shutter;
 
 private:
+	void RefreshKeyHints();
+
+	UFUNCTION()
+	void HandleLanguageChanged(FName NewLanguage);
+
 	void SetMessagePanelVisible(bool bVisible);
 	FText GetUIText(FName Key) const;
 
@@ -374,6 +402,7 @@ private:
 	void UpdateFlash(float DeltaTime);
 	void SetWidgetOpacity(UWidget* Widget, float Opacity) const;
 	void UpdateViewfinderLayout(const FVector2D& ViewSize);
+	void RestoreNotificationLayout();
 
 	float PillarWidth = 0.f;
 
@@ -393,11 +422,11 @@ private:
 	double LastFocusLockStartTime = -1.0;
 	bool bFocusLockFadingOut = false;
 
-	// 디자이너에서 놓은 위치 / 기둥 폭 (첫 배치 때 기억, 이후 기둥 폭 차이만큼만 보정)
-	bool bLayoutBaseCaptured = false;
-	float DesignPillarWidth = 0.f;
-	FVector2D FilmWindBasePos = FVector2D::ZeroVector;
-	FVector2D NotificationBasePos = FVector2D::ZeroVector;
+	// Original external HUD placement, restored when leaving camera mode or removing the UI.
+	TOptional<FAnchorData> NotificationOriginalLayout;
+	bool bNotificationOriginalAutoSize = false;
+	FVector2D NotificationOriginalScale = FVector2D(1.f, 1.f);
+	FVector2D NotificationOriginalPivot = FVector2D::ZeroVector;
 
 	// HUD 알림 목록 (찾을 때까지 1초마다 다시 시도)
 	TWeakObjectPtr<UWidget> NotificationContainer;

@@ -3,6 +3,7 @@
 #include "LastCheckOut.h"
 #include "Save/LCOSaveGame.h"
 #include "Core/LCOGameInstance.h"
+#include "Core/LCOPlayerNameSubsystem.h"
 #include "Game/LCOGameMode.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Story/LCOStorySubsystem.h"
@@ -79,6 +80,11 @@ bool ULCOSaveManager::SaveGame()
 
 	SaveData->SaveVersion = CurrentSaveVersion;
 	SaveData->SavedTime = FDateTime::Now();
+	if (const ULCOPlayerNameSubsystem* Names = GetGameInstance()->GetSubsystem<ULCOPlayerNameSubsystem>())
+	{
+		SaveData->CustomPlayerName = Names->GetCustomName();
+		SaveData->bNameDecided = Names->IsNameDecided();
+	}
 
 	UWorld* World = GetGameInstance()->GetWorld();
 
@@ -282,12 +288,10 @@ bool ULCOSaveManager::ApplyLoadedData()
 		return false;
 	}
 
-	// [이정표] 달성한 이정표 목표 복원
-	// 스토리 상태 플래그 복원(이정표 표시 조건)보다 먼저 해야, 플래그 변경으로 이정표가 뜨는 순간 이미 달성 기록이 있음
-	if (ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
+	if (ULCOPlayerNameSubsystem* Names = GetGameInstance()->GetSubsystem<ULCOPlayerNameSubsystem>())
 	{
-		GuideSubsystem->RestoreCompletedGuideObjectives(LoadedSaveGame->CompletedGuideObjectives);
-		GuideSubsystem->RestoreObjectiveTracks(LoadedSaveGame->TrackedObjectiveTrack, LoadedSaveGame->CurrentObjectiveKeys);
+		Names->SetCustomName(LoadedSaveGame->CustomPlayerName);
+		Names->SetNameDecided(LoadedSaveGame->bNameDecided);
 	}
 
 	// [스토리] 진행 상태 복원
@@ -321,6 +325,13 @@ bool ULCOSaveManager::ApplyLoadedData()
 
 		// 받은 대화 이벤트 (ClearAll에서 비워졌으므로 여기서 복원)
 		NotebookSubsystem->RestoreReceivedDialogueEvents(LoadedSaveGame->ReceivedDialogueEvents);
+	}
+
+	// Validate objective records after restoring story flags and notebook entries.
+	if (ULCOObjectiveGuideSubsystem* GuideSubsystem = GetObjectiveGuideSubsystem(GetGameInstance()))
+	{
+		GuideSubsystem->RestoreCompletedGuideObjectives(LoadedSaveGame->CompletedGuideObjectives);
+		GuideSubsystem->RestoreObjectiveTracks(LoadedSaveGame->TrackedObjectiveTrack, LoadedSaveGame->CurrentObjectiveKeys);
 	}
 
 	// [맵 상태] 저장된 맵별 기록으로 교체 → 맵 시작 후 LCOGameMode가 액터에 적용

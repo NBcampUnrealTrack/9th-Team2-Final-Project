@@ -36,6 +36,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetUIText(FName Key) const;
 
+	// Also resolves token-bearing literal/fallback text when it is displayed.
+	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
+	FText ResolvePlayerNameTokens(const FText& Text) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Localization")
+	TArray<FName> GetUITextKeysWithPrefix(const FString& Prefix) const;
+
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FText GetDialogueText(FName Key) const;
 

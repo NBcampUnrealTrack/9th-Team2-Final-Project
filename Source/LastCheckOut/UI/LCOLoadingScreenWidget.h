@@ -17,6 +17,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> Text_Tip;
@@ -35,4 +36,8 @@ private:
 
 	UPROPERTY(Transient)
 	FName CurrentTipKey;
+
+	TArray<FName> SessionTipKeys;
+	int32 TipStartIndex = 0;
+	double TipStartTime = 0.0;
 };

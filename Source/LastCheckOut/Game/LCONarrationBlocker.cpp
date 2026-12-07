@@ -212,7 +212,25 @@ void ALCONarrationBlocker::TryShowNextLine(bool bRequireMovement)
 		}
 	}
 
-	const int32 Index = FMath::Clamp(NextLineIndex, 0, LineKeys.Num() - 1);
+	const int32 NumLines = LineKeys.Num();
+	const int32 StartIndex = FMath::Clamp(NextLineIndex, 0, NumLines - 1);
+	int32 Index = INDEX_NONE;
+	for (int32 Attempt = 0; Attempt < NumLines; ++Attempt)
+	{
+		const int32 ForwardIndex = StartIndex + Attempt;
+		// After the end, looping scans from zero; non-looping falls back through earlier lines in reverse.
+		const int32 CandidateIndex = ForwardIndex < NumLines
+			? ForwardIndex
+			: (bLoopLines ? ForwardIndex - NumLines : NumLines - Attempt - 1);
+		if (bCompletedFirstCycle && FirstCycleOnlyLineKeys.Contains(LineKeys[CandidateIndex]))
+		{
+			continue;
+		}
+		Index = CandidateIndex;
+		break;
+	}
+	if (Index == INDEX_NONE) return;
+
 	const FText Text = ResolveLineText(LineKeys[Index]);
 	if (Text.IsEmpty())
 	{
@@ -223,13 +241,14 @@ void ALCONarrationBlocker::TryShowNextLine(bool bRequireMovement)
 	ULCOMonologueSubsystem::ShowMonologueImmediate(this, Text);
 	LastLineTime = Now;
 
-	if (NextLineIndex < LineKeys.Num() - 1)
+	if (Index < NumLines - 1)
 	{
-		++NextLineIndex;
+		NextLineIndex = Index + 1;
 	}
-	else if (bLoopLines)
+	else
 	{
-		NextLineIndex = 0;
+		bCompletedFirstCycle = true;
+		NextLineIndex = bLoopLines ? 0 : Index;
 	}
 }
 

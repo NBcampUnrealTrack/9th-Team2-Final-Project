@@ -51,7 +51,7 @@ ULCOObjectiveGuideSubsystem::ULCOObjectiveGuideSubsystem()
 
 void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 {
-	if (Track != ELCOObjectiveTrack::Main && Track != ELCOObjectiveTrack::Photo && Track != ELCOObjectiveTrack::Bartender) return;
+	if (!GetObjectiveTracks().Contains(Track)) return;
 	if (TrackedTrack == Track) return;
 	TrackedTrack = Track;
 	bReturnToMainAfterCompletion = false;
@@ -63,7 +63,7 @@ void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 TArray<FLCOActiveObjective> ULCOObjectiveGuideSubsystem::GetActiveObjectives() const
 {
 	TArray<FLCOActiveObjective> Result;
-	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
 		const FName Key = CurrentObjectiveKeys.FindRef(Track);
 		if (Key.IsNone() || IsGuideObjectiveCompleted(Key)) continue;
@@ -82,14 +82,15 @@ void ULCOObjectiveGuideSubsystem::RestoreObjectiveTracks(ELCOObjectiveTrack Trac
 	for (const auto& Pair : Keys) KnownObjectiveTracks.Add(Pair.Value, Pair.Key);
 	TrackedTrack = Track;
 	bReturnToMainAfterCompletion = false;
+	SyncNotebookObjectives();
 	RestartCurrentWorld();
 	OnTrackedTrackChanged.Broadcast(TrackedTrack);
 }
 
 ELCOObjectiveTrack ULCOObjectiveGuideSubsystem::ResolveObjectiveTrack(FName Key) const
 {
-	if (const ELCOObjectiveTrack* Track = KnownObjectiveTracks.Find(Key)) return *Track;
 	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions) if (Def.ObjectiveKey == Key) return Def.Track;
+	if (const ELCOObjectiveTrack* Track = KnownObjectiveTracks.Find(Key)) return *Track;
 	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
 	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
 	FLCONotebookEntry Entry;
@@ -97,9 +98,97 @@ ELCOObjectiveTrack ULCOObjectiveGuideSubsystem::ResolveObjectiveTrack(FName Key)
 	return ELCOObjectiveTrack::Main;
 }
 
-void ULCOObjectiveGuideSubsystem::RecordObjectiveKey(FName Key)
+const FLCOObjectiveDefinition* ULCOObjectiveGuideSubsystem::FindObjectiveDefinition(FName Key) const
 {
-	if (Key.IsNone() || CompletedGuideObjectives.Contains(Key)) return;
+	return ObjectiveDefinitions.FindByPredicate([Key](const FLCOObjectiveDefinition& Def) { return Def.ObjectiveKey == Key; });
+}
+
+bool ULCOObjectiveGuideSubsystem::HasObjectiveDefinitions(ELCOObjectiveTrack Track) const
+{
+	return ObjectiveDefinitions.ContainsByPredicate([Track](const FLCOObjectiveDefinition& Def) { return Def.Track == Track; });
+}
+
+TArray<ELCOObjectiveTrack> ULCOObjectiveGuideSubsystem::GetObjectiveTracks() const
+{
+	TArray<ELCOObjectiveTrack> Tracks { ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender };
+	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions) Tracks.AddUnique(Def.Track);
+	for (const auto& Ptr : WorldMarkers) if (Ptr.IsValid()) Tracks.AddUnique(Ptr->Track);
+	for (const auto& Pair : CurrentObjectiveKeys) Tracks.AddUnique(Pair.Key);
+	return Tracks;
+}
+
+bool ULCOObjectiveGuideSubsystem::IsDefinitionComplete(const FLCOObjectiveDefinition& Definition) const
+{
+	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	// Reporting clears ReadyToReport, including in older photo saves.
+	return Story && ((Definition.Track == ELCOObjectiveTrack::Photo && Story->HasStateFlag(TEXT("PhotoQuest_Reported")))
+		|| (!Definition.CompleteStateFlag.IsNone() && Story->HasStateFlag(Definition.CompleteStateFlag)));
+}
+
+bool ULCOObjectiveGuideSubsystem::IsDefinitionVisible(const FLCOObjectiveDefinition& Definition) const
+{
+	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	return (Definition.RequiredStateFlag.IsNone() || (Story && Story->HasStateFlag(Definition.RequiredStateFlag)))
+		&& (Definition.RequiredCompletedObjective.IsNone() || IsGuideObjectiveCompleted(Definition.RequiredCompletedObjective));
+}
+
+bool ULCOObjectiveGuideSubsystem::ReconcileDefinitionObjectives()
+{
+	bool bChanged = false;
+	for (int32 Index = CompletedGuideObjectives.Num() - 1; Index >= 0; --Index)
+	{
+		const FName Key = CompletedGuideObjectives[Index];
+		const FLCOObjectiveDefinition* Definition = FindObjectiveDefinition(Key);
+		if ((Definition && !IsDefinitionComplete(*Definition))
+			|| (!Definition && HasObjectiveDefinitions(ResolveObjectiveTrack(Key))))
+		{
+			CompletedGuideObjectives.RemoveAt(Index);
+			bChanged = true;
+			UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Removed invalid saved completion without definition state: %s"), *Key.ToString());
+		}
+	}
+
+	TSet<ELCOObjectiveTrack> Tracks;
+	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions)
+	{
+		Tracks.Add(Def.Track);
+		KnownObjectiveTracks.Add(Def.ObjectiveKey, Def.Track);
+	}
+	for (ELCOObjectiveTrack Track : Tracks)
+	{
+		FName SelectedKey;
+		for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions)
+		{
+			if (Def.Track != Track || IsGuideObjectiveCompleted(Def.ObjectiveKey) || !IsDefinitionVisible(Def)) continue;
+			if (IsDefinitionComplete(Def))
+			{
+				RecordObjectiveKey(Def.ObjectiveKey, true);
+				bChanged = true;
+				continue;
+			}
+			SelectedKey = Def.ObjectiveKey;
+			break;
+		}
+		bChanged |= CurrentObjectiveKeys.FindRef(Track) != SelectedKey;
+		if (SelectedKey.IsNone()) CurrentObjectiveKeys.Remove(Track);
+		else CurrentObjectiveKeys.Add(Track, SelectedKey);
+	}
+	return bChanged;
+}
+
+void ULCOObjectiveGuideSubsystem::RecordObjectiveKey(FName Key, bool bFromDefinition)
+{
+	if (Key.IsNone()) return;
+	const FLCOObjectiveDefinition* Definition = FindObjectiveDefinition(Key);
+	if (!bFromDefinition && (Definition || HasObjectiveDefinitions(ResolveObjectiveTrack(Key))))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored marker completion for definition objective: %s"), *Key.ToString());
+		return;
+	}
+	if (bFromDefinition && (!Definition || !IsDefinitionComplete(*Definition))) return;
+	if (CompletedGuideObjectives.Contains(Key)) return;
 	CompletedGuideObjectives.Add(Key);
 	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective completed: %s"), *Key.ToString());
 }
@@ -370,49 +459,19 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	if (APawn* Pawn = PC ? PC->GetPawn() : nullptr)
 		if (!BoundInventory.IsValid() || BoundInventory->GetOwner() != Pawn) BindInventory(Pawn);
 	const UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
-	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
 	const int32 PreviousCompletedCount = CompletedGuideObjectives.Num();
 	const FName PreviousTrackedKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	const bool bDefinitionStateChanged = ReconcileDefinitionObjectives();
 	TMap<ELCOObjectiveTrack, TWeakObjectPtr<ALCOWaypointMarker>> SelectedMarkers;
 	TSet<ELCOObjectiveTrack> DefinitionTracks;
 	bWaitingForPawn = false;
 
 	// Resolve each track independently. Completing an untracked objective has no HUD animation.
-	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
-		FName SelectedKey;
-		bool bHasDefinitions = false;
-		const bool bTrackHasMapMarkers = WorldMarkers.ContainsByPredicate([Track](const TWeakObjectPtr<ALCOWaypointMarker>& Ptr)
-		{
-			return Ptr.IsValid() && Ptr->Track == Track;
-		});
-		const FName CachedKey = CurrentObjectiveKeys.FindRef(Track);
-		const bool bCachedDefinition = ObjectiveDefinitions.ContainsByPredicate([Track, CachedKey](const FLCOObjectiveDefinition& Def)
-		{
-			return Def.Track == Track && Def.ObjectiveKey == CachedKey;
-		});
-		// Photo always uses definitions. Other subtracks can be authored with markers,
-		// and keep their marker objective when travelling through a map without it.
-		const bool bUseDefinitions = Track == ELCOObjectiveTrack::Photo ||
-			(Track != ELCOObjectiveTrack::Main && !bTrackHasMapMarkers && (CachedKey.IsNone() || bCachedDefinition));
-		for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions)
-		{
-			if (Def.Track != Track || !bUseDefinitions) continue;
-			bHasDefinitions = true;
-			KnownObjectiveTracks.Add(Def.ObjectiveKey, Track);
-			if (IsGuideObjectiveCompleted(Def.ObjectiveKey)) continue;
-			if (!Def.RequiredStateFlag.IsNone() && (!Story || !Story->HasStateFlag(Def.RequiredStateFlag))) continue;
-			if (!Def.RequiredCompletedObjective.IsNone() && !IsGuideObjectiveCompleted(Def.RequiredCompletedObjective)) continue;
-			// Reported also proves readiness in older saves: reporting clears ReadyToReport.
-			const bool bReportedPhoto = Track == ELCOObjectiveTrack::Photo && Story && Story->HasStateFlag(TEXT("PhotoQuest_Reported"));
-			if (bReportedPhoto || (!Def.CompleteStateFlag.IsNone() && Story && Story->HasStateFlag(Def.CompleteStateFlag)))
-			{
-				RecordObjectiveKey(Def.ObjectiveKey);
-				continue;
-			}
-			SelectedKey = Def.ObjectiveKey;
-			break;
-		}
+		// A definition always owns its track; map markers only select a location.
+		const bool bHasDefinitions = HasObjectiveDefinitions(Track);
+		FName SelectedKey = bHasDefinitions ? CurrentObjectiveKeys.FindRef(Track) : NAME_None;
 
 		if (bHasDefinitions) DefinitionTracks.Add(Track);
 		bool bHasMapMarkers = false;
@@ -430,7 +489,11 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 				if (Key != SelectedKey) continue;
 				bool bNeedsPawn = false;
 				if (Marker->GetCompleteCondition() != ELCOWaypointCompleteCondition::None
-					&& IsCompleteConditionMet(Marker, bNeedsPawn)) continue;
+					&& IsCompleteConditionMet(Marker, bNeedsPawn))
+				{
+					UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored marker completion for definition objective (location only): %s"), *Key.ToString());
+					continue;
+				}
 				if (bNeedsPawn) { bWaitingForPawn = true; break; }
 				const ALCOWaypointMarker* Selected = SelectedMarkers.FindRef(Track).Get();
 				if (!Selected || Marker->GetOrder() < Selected->GetOrder()) SelectedMarkers.Add(Track, Marker);
@@ -448,7 +511,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	}
 
 	SyncNotebookObjectives();
-	if (PreviousCompletedCount != CompletedGuideObjectives.Num())
+	if (bDefinitionStateChanged || PreviousCompletedCount != CompletedGuideObjectives.Num())
 	{
 		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr) Notebook->OnNotebookChanged.Broadcast();
 	}
@@ -715,13 +778,13 @@ void ULCOObjectiveGuideSubsystem::UnbindInventory()
 void ULCOObjectiveGuideSubsystem::RecordGuideObjectiveCompleted(const ALCOWaypointMarker* Marker)
 {
 	const FName ObjectiveKey = GetMarkerObjectiveKey(Marker);
-	if (ObjectiveKey.IsNone() || CompletedGuideObjectives.Contains(ObjectiveKey))
+	if (Marker && (HasObjectiveDefinitions(Marker->Track) || FindObjectiveDefinition(ObjectiveKey)))
 	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored marker completion for definition objective: %s"), *ObjectiveKey.ToString());
 		return;
 	}
-
-	CompletedGuideObjectives.Add(ObjectiveKey);
-	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Objective recorded as completed: %s"), *ObjectiveKey.ToString());
+	if (ObjectiveKey.IsNone() || CompletedGuideObjectives.Contains(ObjectiveKey)) return;
+	RecordObjectiveKey(ObjectiveKey);
 
 	// 수첩 목표 탭 (처음 보는 목표면 여기서 추가, 이미 있으면 완료 판정만 바뀜)
 	SyncNotebookObjectives();
@@ -729,6 +792,18 @@ void ULCOObjectiveGuideSubsystem::RecordGuideObjectiveCompleted(const ALCOWaypoi
 
 void ULCOObjectiveGuideSubsystem::SyncNotebookObjectives(const ALCOWaypointMarker* ShownMarker)
 {
+	// Notebook mutations broadcast synchronously; defer recursive guide refreshes.
+	TGuardValue<bool> RefreshGuard(bRefreshing, true);
+	const bool bDefinitionStateChanged = ReconcileDefinitionObjectives();
+	UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	if (Notebook)
+	{
+		for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions)
+		{
+			if (!IsDefinitionVisible(Def)) Notebook->RemoveEntry(Def.ObjectiveKey);
+		}
+	}
 	for (const FName& ObjectiveKey : CompletedGuideObjectives)
 	{
 		AddNotebookObjective(ObjectiveKey, false);
@@ -738,6 +813,7 @@ void ULCOObjectiveGuideSubsystem::SyncNotebookObjectives(const ALCOWaypointMarke
 	{
 		AddNotebookObjective(Objective.ObjectiveKey, true);
 	}
+	if (bDefinitionStateChanged && Notebook) Notebook->OnNotebookChanged.Broadcast();
 }
 
 void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool bIsNew)
@@ -748,6 +824,9 @@ void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool 
 	{
 		return;
 	}
+
+	const FLCOObjectiveDefinition* Definition = FindObjectiveDefinition(ObjectiveKey);
+	if (Definition && !IsDefinitionVisible(*Definition)) return;
 
 	FLCONotebookEntry Entry;
 	if (Notebook->FindEntry(ObjectiveKey, Entry))
@@ -783,6 +862,7 @@ void ULCOObjectiveGuideSubsystem::RestoreCompletedGuideObjectives(const TArray<F
 			CompletedGuideObjectives.AddUnique(ObjectiveKey);
 		}
 	}
+	SyncNotebookObjectives();
 	RestartCurrentWorld();
 }
 
@@ -812,9 +892,14 @@ void ULCOObjectiveGuideSubsystem::RestartCurrentWorld()
 
 void ULCOObjectiveGuideSubsystem::NotifyLeavingMapByTransition()
 {
-	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
 		const FName Key = CurrentObjectiveKeys.FindRef(Track);
+		if (HasObjectiveDefinitions(Track))
+		{
+			if (!Key.IsNone()) UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored map-leave completion for definition objective: %s"), *Key.ToString());
+			continue;
+		}
 		for (const auto& Ptr : WorldMarkers)
 		{
 			const ALCOWaypointMarker* Marker = Ptr.Get();

@@ -328,15 +328,26 @@ void ULCODialogueWidget::NativeDestruct()
 
 FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (bWaitingForExternalInput) return FReply::Handled();
 	const FKey InputKey = InKeyEvent.GetKey();
-	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())) return FReply::Handled();
+	if (IsInViewport() && (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
+		|| (InputKey == EKeys::Escape && AreChoicesVisible())))
+	{
+		if (!InKeyEvent.IsRepeat()) TryCancelChoice();
+		return FReply::Handled();
+	}
 	// 일시정지(메뉴 열림) 중에는 ESC / O(메뉴 닫기)만 통과, 나머지 대화 입력(F, Enter, 선택지, Ctrl 빨리 넘기기)은 막음
 	if (IsInViewport() && IsDialogueActive() && UGameplayStatics::IsGamePaused(this)
-		&& InputKey != EKeys::Escape && InputKey != EKeys::O)
+		&& InputKey != EKeys::Escape
+#if WITH_EDITOR
+		&& InputKey != EKeys::O
+#endif
+		)
 	{
 		StopFastForward();
 		return FReply::Handled();
 	}
+#if !UE_BUILD_SHIPPING
 	if (IsInViewport() && IsDialogueActive() && (InputKey == EKeys::LeftControl || InputKey == EKeys::RightControl))
 	{
 		const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
@@ -353,6 +364,7 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		}
 		return FReply::Handled();
 	}
+#endif
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey())) bPhoneFDown = true;
 	if (IsPhoneProgressBlocked())
 	{
@@ -379,7 +391,11 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 			|| Key == EKeys::Enter || Key == EKeys::SpaceBar
 			|| Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down
 			|| Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down);
-	const bool bAllowedInput = Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::Enter || Key == EKeys::SpaceBar || ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key) || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key) || Key.IsMouseButton() || bChoiceInput;
+	const bool bAllowedInput = Key == EKeys::Escape
+#if WITH_EDITOR
+		|| Key == EKeys::O
+#endif
+		|| Key == EKeys::L || Key == EKeys::Enter || Key == EKeys::SpaceBar || ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key) || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key) || Key.IsMouseButton() || bChoiceInput;
 	if (IsInViewport() && IsDialogueActive() && !bAllowedInput)
 	{
 		return FReply::Handled();
@@ -395,7 +411,12 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())) return FReply::Handled();
+	if (IsInViewport() && (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton
+		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())))
+	{
+		TryCancelChoice();
+		return FReply::Handled();
+	}
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
 	// 일시정지 중에는 대화창 / 선택지 클릭 무시
 	if (IsDialogueActive() && UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
@@ -463,6 +484,7 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 
 FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+#if !UE_BUILD_SHIPPING
 	if (InKeyEvent.GetKey() == EKeys::LeftControl || InKeyEvent.GetKey() == EKeys::RightControl)
 	{
 		if (InKeyEvent.GetKey() == EKeys::LeftControl) bLeftControlHeld = false;
@@ -470,6 +492,7 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 		if (!bLeftControlHeld && !bRightControlHeld) StopFastForward();
 		return FReply::Handled();
 	}
+#endif
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
 	{
 		bPhoneFDown = false;
@@ -507,6 +530,7 @@ void ULCODialogueWidget::StopFastForward()
 
 void ULCODialogueWidget::TickFastForward(float DeltaSeconds)
 {
+#if !UE_BUILD_SHIPPING
 	if (!bLeftControlHeld && !bRightControlHeld) return;
 	APlayerController* PC = GetOwningPlayer();
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
@@ -525,6 +549,7 @@ void ULCODialogueWidget::TickFastForward(float DeltaSeconds)
 	FastForwardElapsed = 0.f;
 	ClearAutoAdvanceTimer();
 	AdvanceDialogue(); // Completes typing first, then advances on the next interval.
+#endif
 }
 
 void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -625,6 +650,12 @@ FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 
 FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton
+		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		TryCancelChoice();
+		return FReply::Handled();
+	}
 	if (IsPhoneProgressBlocked()) return FReply::Handled();
 	if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
 	if (IsInViewport() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InMouseEvent.GetEffectingButton()) && !ActiveNodeID.IsNone())
@@ -801,6 +832,8 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 		return;
 	}
 
+	bWaitingForExternalInput = false;
+	ExternalInputOwner.Reset();
 	TGuardValue<bool> ClosingGuard(bIsClosingDialogue, true);
 	ResetPhonePresentation();
 	++NodeActivationSerial;
@@ -904,6 +937,7 @@ void ULCODialogueWidget::HandleOptionsRequested()
 
 void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
 {
+	if (bWaitingForExternalInput) return;
 	if (bIsClosingDialogue || UGameplayStatics::IsGamePaused(this) || !IsInViewport() || !IsDialogueActive())
 	{
 		return;
@@ -1519,13 +1553,38 @@ void ULCODialogueWidget::HandleDefaultDialogueEvent(FName EventID)
 	Inventory->AddItem(ItemID, Quantity);
 }
 
+bool ULCODialogueWidget::WaitForExternalInput(UObject* Owner, FName DialogueID, FName NodeID)
+{
+	if (!IsValid(Owner) || bWaitingForExternalInput || !bActiveNodeConfirmed
+		|| ActiveDialogueID != DialogueID || ActiveNodeID != NodeID || bIsClosingDialogue) return false;
+	bWaitingForExternalInput = true;
+	ExternalInputOwner = Owner;
+	ExternalInputNodeSerial = NodeActivationSerial;
+	ClearAutoAdvanceTimer();
+	StopFastForward();
+	bPhoneFDown = false;
+	return true;
+}
+
+void ULCODialogueWidget::ResumeExternalInput(UObject* Owner)
+{
+	if (!bWaitingForExternalInput || ExternalInputOwner.Get() != Owner) return;
+	const bool bSameNode = IsDialogueActive() && ExternalInputNodeSerial == NodeActivationSerial;
+	bWaitingForExternalInput = false;
+	ExternalInputOwner.Reset();
+	if (!bSameNode) return;
+	if (bIsTypewriting) FinishTypewriter();
+	ReapplyDialogueInputAfterMenu();
+	AdvanceDialogue(false); // The waiting node was already acknowledged; do not broadcast it again.
+}
+
 bool ULCODialogueWidget::ConfirmActiveNode()
 {
 	if (bIsClosingDialogue || ActiveDialogueID.IsNone() || ActiveNodeID.IsNone() || bActiveNodeConfirmed) return false;
 	bActiveNodeConfirmed = true;
 	const uint64 ConfirmedSerial = NodeActivationSerial;
 	OnDialogueNodeConfirmed.Broadcast(ActiveDialogueID, ActiveNodeID);
-	return NodeActivationSerial == ConfirmedSerial && !IsPhoneProgressBlocked();
+	return NodeActivationSerial == ConfirmedSerial && !IsPhoneProgressBlocked() && !bWaitingForExternalInput;
 }
 
 FName ULCODialogueWidget::ResolveLineNextNodeID(const FLCODialogueNode& Node) const
@@ -1536,6 +1595,7 @@ FName ULCODialogueWidget::ResolveLineNextNodeID(const FLCODialogueNode& Node) co
 
 void ULCODialogueWidget::AdvanceDialogue(bool bPlayerConfirmed)
 {
+	if (bWaitingForExternalInput) return;
 	if (IsPhoneProgressBlocked()) return;
 	if (bAutoAdvanceActive) return;
 	if (bIsTypewriting)
@@ -1854,6 +1914,23 @@ int32 ULCODialogueWidget::GetNextTypewriterIndex() const
 	}
 
 	return FMath::Min(NextIndex, FullTypewriterString.Len());
+}
+
+void ULCODialogueWidget::TryCancelChoice()
+{
+	if (bWaitingForExternalInput || IsPhoneProgressBlocked() || UGameplayStatics::IsGamePaused(this) || !AreChoicesVisible()) return;
+	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
+	if (!Node) return;
+	for (const FLCODialogueChoiceRow& Choice : Node->Choices)
+	{
+		// Use the explicit BYE convention; an arbitrary terminal choice may accept a quest.
+		if (Choice.ChoiceID == FName(TEXT("BYE")) && VisibleChoiceTargets.Contains(Choice.ChoiceID) && IsConditionMet(Choice.Condition))
+		{
+			const FName ChoiceID = Choice.ChoiceID;
+			HandleChoiceSelected(ChoiceID);
+			return;
+		}
+	}
 }
 
 bool ULCODialogueWidget::IsExitChoice(const FLCODialogueChoiceRow& Choice) const

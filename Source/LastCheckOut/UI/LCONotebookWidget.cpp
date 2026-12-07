@@ -2276,6 +2276,8 @@ FText ULCONotebookWidget::GetTabLabelText(ELCONotebookTab Tab) const
 
 void ULCONotebookWidget::RefreshStaticLabels()
 {
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+
 	if (!WidgetTree)
 	{
 		return;

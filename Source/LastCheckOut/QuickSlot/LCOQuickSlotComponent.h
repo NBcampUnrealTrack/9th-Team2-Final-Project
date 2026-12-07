@@ -310,6 +310,9 @@ protected:
 
 private:
 	bool IsActionRestricted() const;
+	bool IsQuickSlotInputBlocked() const;
+	// Input-only wrapper keeps public UseSlot calls compatible with scripted item use.
+	bool UseSlotFromInput(int32 SlotIndex);
 	// 컨트롤러 확보 → 입력 바인딩 + 위젯 생성
 	void TrySetupForController(AController* NewController);
 

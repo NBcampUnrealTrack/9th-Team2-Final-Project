@@ -38,6 +38,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Caption")
 	void StartCaption(const TArray<FLCOLocationCaptionLine>& InLines, int32 InClockStartSeconds);
 
+	// Keep the typed caption visible until the caller explicitly dismisses it.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|Caption")
+	bool bHoldUntilDismissed = false;
+
+	// Complete remaining text, then fade out and notify OnCaptionFinished once.
+	UFUNCTION(BlueprintCallable, Category = "LCO|Caption", meta = (ClampMin = "0.0", Units = "s"))
+	void DismissCaption(float FadeSeconds);
+
 	// 사라짐까지 끝났을 때
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Caption")
 	FOnLCOLocationCaptionFinished OnCaptionFinished;
@@ -45,6 +53,9 @@ public:
 protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void NativeDestruct() override;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|Caption")
+	bool bApplyLetterboxSafeArea = true;
 
 	// 카메라를 들면(뷰파인더) 자막을 숨김 (카메라를 내리면 다시 보임, 타이핑 / 시계는 계속 진행)
 	UPROPERTY(EditAnywhere, Category = "LCO|Caption")
@@ -110,6 +121,10 @@ protected:
 	TObjectPtr<UTextBlock> Txt_Line5;
 
 private:
+	void UpdateLetterboxSafeArea(const FGeometry& MyGeometry);
+	FMargin AppliedLetterboxPadding = FMargin(0.f);
+	bool bHasAppliedLetterboxPadding = false;
+
 	UTextBlock* GetLineText(int32 Index) const;
 	FString GetFullLineString(int32 Index) const;
 	FString GetClockString() const;
@@ -117,6 +132,9 @@ private:
 	void TypeNextChar();
 	void ResumeTyping();
 	void TickClock();
+	void StartClock();
+	void CompleteTyping();
+	void FinishCaption();
 	void BeginFadeOut();
 	void ClearTimers();
 	void PlayTypingSound(TCHAR Character);
@@ -140,6 +158,8 @@ private:
 	int32 CurrentChar = 0;
 
 	bool bFadingOut = false;
+	bool bCaptionFinished = true;
+	float ActiveFadeOutTime = 0.f;
 	float FadeAlpha = 1.f;
 
 	FTimerHandle TypeTimerHandle;

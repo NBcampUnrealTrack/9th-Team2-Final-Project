@@ -1,4 +1,5 @@
 #include "NPC/LCONPCBase.h"
+#include "NPC/LCONPCDebug.h"
 
 #include "AIController.h"
 #include "NavigationData.h"
@@ -553,7 +554,12 @@ void ALCONPCBase::Tick(float DeltaSeconds)
 #if ENABLE_DRAW_DEBUG
 	if (bDrawDebugStatus && !DebugStatus.IsEmpty())
 	{
-		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() + 40.f), DebugStatus, nullptr, FColor::Yellow, 0.f, true);
+#if !UE_BUILD_SHIPPING
+		if (LCONPCDebug::IsTextEnabled())
+		{
+			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() + 40.f), DebugStatus, nullptr, FColor::Yellow, 0.f, true);
+		}
+#endif
 	}
 #endif
 
@@ -627,9 +633,14 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 				DrawDebugLine(GetWorld(), Eye, Aim, FColor::Green, false, 0.f, 0, 1.5f);
 				DrawDebugSphere(GetWorld(), Eye, 5.f, 8, FColor::Blue, false, 0.f);
 				DrawDebugSphere(GetWorld(), Aim, 5.f, 8, FColor::Red, false, 0.f);
-				DrawDebugString(GetWorld(), Eye + FVector(0.f, 0.f, 25.f),
-					FString::Printf(TEXT("Yaw %.1f / Pitch %.1f  (Aim-Eye pitch %.1f)"), HeadLookYaw, HeadLookPitch, (Aim - Eye).Rotation().Pitch),
-					nullptr, FColor::White, 0.f, true);
+#if !UE_BUILD_SHIPPING
+				if (LCONPCDebug::IsTextEnabled())
+				{
+					DrawDebugString(GetWorld(), Eye + FVector(0.f, 0.f, 25.f),
+						FString::Printf(TEXT("Yaw %.1f / Pitch %.1f  (Aim-Eye pitch %.1f)"), HeadLookYaw, HeadLookPitch, (Aim - Eye).Rotation().Pitch),
+						nullptr, FColor::White, 0.f, true);
+				}
+#endif
 			}
 #endif
 

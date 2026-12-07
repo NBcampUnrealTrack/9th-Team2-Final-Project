@@ -1,5 +1,6 @@
 #include "Puzzle/LCOPuzzleViewComponent.h"
 #include "Core/LCOGameSettingsSubsystem.h"
+#include "UI/LCOKeyHintBarWidget.h"
 #include "Puzzle/LCOPuzzleBase.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOInteractionReceiver.h"
@@ -12,6 +13,7 @@
 ULCOPuzzleViewComponent::ULCOPuzzleViewComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	KeyHintWidgetClass = ULCOKeyHintBarWidget::StaticClass();
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
@@ -33,10 +35,7 @@ void ULCOPuzzleViewComponent::BeginPlay()
 
 void ULCOPuzzleViewComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsViewing())
-	{
-		ExitView();
-	}
+	ExitView();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -44,6 +43,11 @@ void ULCOPuzzleViewComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ULCOPuzzleViewComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (!IsValid(ViewingController))
+	{
+		ExitView();
+		return;
+	}
 
 	// 보기 중: 커서 아래 부품 외곽선 표시
 	SetHoveredComponent(GetComponentUnderCursor());
@@ -90,6 +94,8 @@ bool ULCOPuzzleViewComponent::EnterView(AActor* Interactor)
 		ViewInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &ULCOPuzzleViewComponent::HandleExitInput);
 	PC->PushInputComponent(ViewInputComponent);
 
+	ShowKeyHints();
+
 	SetComponentTickEnabled(true);
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPuzzleView] %s EnterView"), *GetNameSafe(Owner));
@@ -97,8 +103,23 @@ bool ULCOPuzzleViewComponent::EnterView(AActor* Interactor)
 	return true;
 }
 
+void ULCOPuzzleViewComponent::ShowKeyHints()
+{
+	HideKeyHints();
+	if (!bShowKeyHints || !KeyHintWidgetClass || !IsValid(ViewingController) || !ViewingController->IsLocalPlayerController()) return;
+	KeyHintWidget = CreateWidget<ULCOKeyHintBarWidget>(ViewingController.Get(), KeyHintWidgetClass);
+	if (KeyHintWidget) KeyHintWidget->AddToPlayerScreen(50);
+}
+
+void ULCOPuzzleViewComponent::HideKeyHints()
+{
+	if (IsValid(KeyHintWidget)) KeyHintWidget->RemoveFromParent();
+	KeyHintWidget = nullptr;
+}
+
 void ULCOPuzzleViewComponent::ExitView()
 {
+	HideKeyHints();
 	if (!IsViewing())
 	{
 		return;

@@ -1,6 +1,6 @@
 ﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 Cleaner_NAME,청소부,Cleaner,清掃員,清洁工,清潔工,Personal de limpieza,Agent d'entretien,Reinigungskraft,Auxiliar de limpeza,Siivooja
-Protagonist_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+Protagonist_NAME,{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName}
 Narrator_NAME,,,,,,,,,,
 CLEANER_CHOICE_BYE,대화를 마친다,End the conversation,会話を終える,结束对话,結束對話,Terminar la conversación,Mettre fin à la conversation,Gespräch beenden,Encerrar a conversa,Lopeta keskustelu
 CLEANER_CHOICE_T07,피해자에 관해 묻는다,Ask about the victim,被害者について尋ねる,询问受害者的事,詢問受害者的事,Preguntar por la víctima,Poser des questions sur la victime,Nach dem Opfer fragen,Perguntar sobre a vítima,Kysy uhrista

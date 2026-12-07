@@ -126,6 +126,10 @@ public:
 
 	void UnbindFromOptionsInput();
 
+	bool WaitForExternalInput(UObject* Owner, FName DialogueID, FName NodeID);
+	void ResumeExternalInput(UObject* Owner);
+	bool IsWaitingForExternalInput() const { return bWaitingForExternalInput; }
+
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
 	FOnLCODialogueWidgetClosed OnDialogueWidgetClosed;
 
@@ -337,6 +341,7 @@ private:
 	void RefreshChoices();
 	bool HasAvailableQuestions(const FLCODialogueNode& ChoiceNode) const;
 	bool IsExitChoice(const FLCODialogueChoiceRow& Choice) const;
+	void TryCancelChoice();
 	bool TryStartNoQuestionsDialogue(const FLCODialogueNode& Node);
 	bool IsNotebookConfiscated() const;
 	bool TryStartNotebookConfiscatedDialogue(const FLCODialogueNode& Node);
@@ -445,6 +450,9 @@ private:
 	bool bActiveDialogueIsPostT15 = false;
 	bool bActiveDialogueConfirms407 = false;
 	bool bActiveNodeConfirmed = false;
+	bool bWaitingForExternalInput = false;
+	TWeakObjectPtr<UObject> ExternalInputOwner;
+	uint64 ExternalInputNodeSerial = 0;
 	bool bActiveNodeEventDispatched = false;
 
 	// GIVE_/FLAG_/TAKE_ 이벤트를 순서대로 보류. 정상 완료 후 처리하고 중간에 닫히면 폐기.

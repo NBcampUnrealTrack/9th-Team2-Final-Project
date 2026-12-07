@@ -1,6 +1,6 @@
 ﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 Bellboy_NAME,벨보이,Bellboy,ベルボーイ,行李员,行李員,Botones,Groom,Page,Mensageiro,Pikkolo
-Protagonist_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+Protagonist_NAME,{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName}
 Narrator_NAME,,,,,,,,,,
 BELLBOY_CHOICE_T04,피해자의 사고 당일 행적에 관해 묻는다,Ask about the victim's movements on the day of the accident,被害者の事故当日の足取りについて尋ねる,询问受害者事故当天的行踪,詢問受害者事故當天的行蹤,Preguntar qué hizo la víctima el día del accidente,Poser des questions sur les faits et gestes de la victime le jour de l'accident,Nach dem Verbleib des Opfers am Unfalltag fragen,Perguntar o que a vítima fez no dia do acidente,Kysy uhrin liikkeistä onnettomuuspäivänä
 BELLBOY_CHOICE_BYE,대화를 마친다,End the conversation,会話を終える,结束对话,結束對話,Terminar la conversación,Mettre fin à la conversation,Gespräch beenden,Encerrar a conversa,Lopeta keskustelu

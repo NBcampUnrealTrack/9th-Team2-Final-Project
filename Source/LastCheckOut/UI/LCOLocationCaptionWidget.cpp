@@ -8,6 +8,9 @@
 #include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Camera/CameraTypes.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 
 void ULCOLocationCaptionWidget::StartCaption(const TArray<FLCOLocationCaptionLine>& InLines, int32 InClockStartSeconds)
@@ -42,6 +45,8 @@ void ULCOLocationCaptionWidget::StartCaption(const TArray<FLCOLocationCaptionLin
 	CurrentLine = 0;
 	CurrentChar = 0;
 	bFadingOut = false;
+	bCaptionFinished = false;
+	ActiveFadeOutTime = 0.f;
 	FadeAlpha = 1.f;
 	SetRenderOpacity(1.f);
 	LastTypingSoundTime = -1.0;
@@ -72,8 +77,11 @@ void ULCOLocationCaptionWidget::TypeNextChar()
 	if (CurrentLine >= LineStrings.Num())
 	{
 		World->GetTimerManager().ClearTimer(TypeTimerHandle);
-		World->GetTimerManager().SetTimer(HoldTimerHandle, this, &ThisClass::BeginFadeOut, 
-			FMath::Max(HoldTime, 0.01f), false);
+		if (!bHoldUntilDismissed)
+		{
+			World->GetTimerManager().SetTimer(HoldTimerHandle, this, &ThisClass::BeginFadeOut,
+				FMath::Max(HoldTime, 0.01f), false);
+		}
 		return;
 	}
 
@@ -98,16 +106,9 @@ void ULCOLocationCaptionWidget::TypeNextChar()
 	}
 
 	// 한 줄 끝: 시계 줄이면 시계 시작
-	if (CurrentLine == ClockLineIndex && !bClockRunning)
+	if (CurrentLine == ClockLineIndex)
 	{
-		bClockRunning = true;
-
-		// 초침 소리 시작
-		if (ClockSound)
-		{
-			ClockAudio = LCOAudio::SpawnGameplaySound2D(this, ClockSound, ClockVolume);
-		}
-		World->GetTimerManager().SetTimer(ClockTimerHandle, this, &ThisClass::TickClock, 1.f, true);
+		StartClock();
 	}
 
 	++CurrentLine;
@@ -155,20 +156,118 @@ void ULCOLocationCaptionWidget::TickClock()
 	}
 }
 
-void ULCOLocationCaptionWidget::BeginFadeOut()
+void ULCOLocationCaptionWidget::StartClock()
 {
-	bFadingOut = true;
+	UWorld* World = GetWorld();
+	if (!World || bClockRunning || !LineStrings.IsValidIndex(ClockLineIndex) || !GetLineText(ClockLineIndex)) return;
+	bClockRunning = true;
+	if (ClockSound)
+	{
+		ClockAudio = LCOAudio::SpawnGameplaySound2D(this, ClockSound, ClockVolume);
+	}
+	World->GetTimerManager().SetTimer(ClockTimerHandle, this, &ThisClass::TickClock, 1.f, true);
+}
 
-	// 캡션과 같이 초침 소리도 페이드아웃
+void ULCOLocationCaptionWidget::CompleteTyping()
+{
+	for (int32 Index = 0; Index < LineStrings.Num(); ++Index)
+	{
+		if (UTextBlock* Text = GetLineText(Index))
+		{
+			Text->SetText(FText::FromString(GetFullLineString(Index)));
+		}
+	}
+	CurrentLine = LineStrings.Num();
+	CurrentChar = 0;
+	StartClock();
+}
+
+void ULCOLocationCaptionWidget::DismissCaption(float FadeSeconds)
+{
+	if (bCaptionFinished || bFadingOut) return;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TypeTimerHandle);
+		World->GetTimerManager().ClearTimer(HoldTimerHandle);
+	}
+	CompleteTyping();
+	ActiveFadeOutTime = FMath::Max(0.f, FadeSeconds);
+	bFadingOut = true;
+	if (ActiveFadeOutTime <= 0.f)
+	{
+		FinishCaption();
+		return;
+	}
 	if (ClockAudio)
 	{
-		ClockAudio->FadeOut(FMath::Max(FadeOutTime, 0.01f), 0.f);
+		ClockAudio->FadeOut(ActiveFadeOutTime, 0.f);
+	}
+}
+
+void ULCOLocationCaptionWidget::BeginFadeOut()
+{
+	DismissCaption(FadeOutTime);
+}
+
+void ULCOLocationCaptionWidget::FinishCaption()
+{
+	if (bCaptionFinished) return;
+	bCaptionFinished = true;
+	bFadingOut = false;
+	FadeAlpha = 0.f;
+	SetRenderOpacity(0.f);
+	ClearTimers();
+	UE_LOG(LogTemp, Warning, TEXT("[LCOLocationCaption] Caption finished"));
+	OnCaptionFinished.Broadcast();
+}
+
+void ULCOLocationCaptionWidget::UpdateLetterboxSafeArea(const FGeometry& MyGeometry)
+{
+	float HorizontalInset = 0.f;
+	float VerticalInset = 0.f;
+	const FVector2D LocalSize = MyGeometry.GetLocalSize();
+	const float LocalWidth = static_cast<float>(LocalSize.X);
+	const float LocalHeight = static_cast<float>(LocalSize.Y);
+	const APlayerController* PC = GetOwningPlayer();
+	if (bApplyLetterboxSafeArea && PC && PC->PlayerCameraManager
+		&& LocalWidth > 0.f && LocalHeight > 0.f)
+	{
+		const FMinimalViewInfo& ViewInfo = PC->PlayerCameraManager->GetCameraCacheView();
+		const float CameraAspect = ViewInfo.AspectRatio;
+		if (ViewInfo.bConstrainAspectRatio && CameraAspect > 0.f && FMath::IsFinite(CameraAspect))
+		{
+			if (LocalWidth / LocalHeight > CameraAspect)
+			{
+				HorizontalInset = (LocalWidth - LocalHeight * CameraAspect) * 0.5f;
+			}
+			else if (LocalWidth / LocalHeight < CameraAspect)
+			{
+				VerticalInset = (LocalHeight - LocalWidth / CameraAspect) * 0.5f;
+			}
+		}
+	}
+
+	const FMargin SafeAreaPadding(HorizontalInset, VerticalInset, HorizontalInset, VerticalInset);
+	const bool bNearlyUnchanged = FMath::IsNearlyEqual(AppliedLetterboxPadding.Left, SafeAreaPadding.Left, 0.5f)
+		&& FMath::IsNearlyEqual(AppliedLetterboxPadding.Top, SafeAreaPadding.Top, 0.5f)
+		&& FMath::IsNearlyEqual(AppliedLetterboxPadding.Right, SafeAreaPadding.Right, 0.5f)
+		&& FMath::IsNearlyEqual(AppliedLetterboxPadding.Bottom, SafeAreaPadding.Bottom, 0.5f);
+	// Restore exact zero when disabled or unconstrained, even after a subpixel inset.
+	const bool bClearPreviousInset = HorizontalInset == 0.f && VerticalInset == 0.f
+		&& (AppliedLetterboxPadding.Left != 0.f || AppliedLetterboxPadding.Top != 0.f
+			|| AppliedLetterboxPadding.Right != 0.f || AppliedLetterboxPadding.Bottom != 0.f);
+	if (!bHasAppliedLetterboxPadding || !bNearlyUnchanged || bClearPreviousInset)
+	{
+		SetPadding(SafeAreaPadding);
+		AppliedLetterboxPadding = SafeAreaPadding;
+		bHasAppliedLetterboxPadding = true;
 	}
 }
 
 void ULCOLocationCaptionWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateLetterboxSafeArea(MyGeometry);
 	if (UGameplayStatics::IsGamePaused(this)) return;
 
 	// 촬영 모드(뷰파인더)에서는 자막을 숨김
@@ -189,22 +288,19 @@ void ULCOLocationCaptionWidget::NativeTick(const FGeometry& MyGeometry, float In
 		return;
 	}
 
-	FadeAlpha -= InDeltaTime / FadeOutTime;
+	FadeAlpha -= InDeltaTime / FMath::Max(ActiveFadeOutTime, KINDA_SMALL_NUMBER);
 	SetRenderOpacity(FMath::Max(FadeAlpha, 0.f));
 
 	if (FadeAlpha <= 0.f)
 	{
-		bFadingOut = false;
-		ClearTimers();
-
-		// Log Test
-		UE_LOG(LogTemp, Warning, TEXT("[LCOLocationCaption] Caption finished"));
-		OnCaptionFinished.Broadcast();
+		FinishCaption();
 	}
 }
 
 void ULCOLocationCaptionWidget::NativeDestruct()
 {
+	bCaptionFinished = true;
+	bFadingOut = false;
 	ClearTimers();
 	Super::NativeDestruct();
 }

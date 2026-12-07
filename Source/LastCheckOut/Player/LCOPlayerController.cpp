@@ -8,6 +8,13 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "UI/LCODialogueLogWidget.h"
+#include "UI/LCOPhoneMenuWidget.h"
+#include "UI/LCOContainerWidget.h"
+#include "UI/LCOPauseMenuWidget.h"
+#include "UI/LCOLoadingSubsystem.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "InputKeyEventArgs.h"
 #include "Interaction/LCOHidingComponent.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -88,14 +95,28 @@ void ALCOPlayerController::SetupInputComponent()
 		EIC->BindAction(NotebookAction, ETriggerEvent::Started, this, &ALCOPlayerController::RequestNotebook);
 	}
 
-	if (OptionsAction)
-	{
-		EIC->BindAction(OptionsAction, ETriggerEvent::Started, this, &ALCOPlayerController::RequestOptions);
-	}
+	// Fixed pause keys are handled in InputKey, including while paused.
+	// Do not bind IA_Options: its legacy O mapping must never run in packaged builds.
 }
 
 bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	const ULocalPlayer* InputLocalPlayer = GetLocalPlayer();
+	const ULCODialogueSubsystem* WaitingDialogue = InputLocalPlayer ? InputLocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (WaitingDialogue && WaitingDialogue->IsWaitingForExternalInput()) return true;
+	if (Params.Key == EKeys::Escape)
+	{
+		if (Params.Event == IE_Pressed) RequestOptions();
+		return true; // Do not forward the same press into IA_Options after lowering the camera.
+	}
+	if (Params.Key == EKeys::O)
+	{
+#if WITH_EDITOR
+		// PIE fallback when Escape is reserved by the editor.
+		if (Params.Event == IE_Pressed) RequestOptions();
+#endif
+		return true;
+	}
 	// 대화 로그 (L): Enhanced Input 컴포넌트는 BindKey를 막아 두어 여기서 직접 처리
 	// 게임 입력으로 넘어온 키만 들어옴 (로그 창 / 대화창이 처리한 키는 오지 않음). 일시정지 중에도 불려서 포커스를 잃어도 L로 닫힘
 	// L은 키 설정에서 다른 동작에 지정할 수 없게 막음 (ULCOGameSettingsSubsystem::IsKeyBlocked)
@@ -103,6 +124,12 @@ bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	{
 		ToggleDialogueLog();
 		return true;
+	}
+
+	if (UGameplayStatics::IsGamePaused(this) && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Params.Key))
+	{
+		if (Params.Event == IE_Pressed) HandleCancel();
+		return true; // IA_Cancel may not tick while paused.
 	}
 
 	// Direct B fallback remains available before IA_Cancel is created. Do not double-bind a mapped action.
@@ -116,6 +143,14 @@ bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void ALCOPlayerController::HandleCancel()
 {
+	// Fallback when a pause button/settings panel has lost Slate focus.
+	TArray<UUserWidget*> PauseWidgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, PauseWidgets, ULCOPauseMenuWidget::StaticClass(), false);
+	for (UUserWidget* Widget : PauseWidgets)
+	{
+		ULCOPauseMenuWidget* Pause = Cast<ULCOPauseMenuWidget>(Widget);
+		if (Pause && Pause->GetOwningPlayer() == this && Pause->HandleCloseInput()) return;
+	}
 	if (IsInUIMode() || bShowMouseCursor || UGameplayStatics::IsGamePaused(this) || IsActionRestricted() || IsInPuzzleView()) return;
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
@@ -211,9 +246,76 @@ void ALCOPlayerController::SetUIMode(bool bEnable)
 	}
 }
 
+void ALCOPlayerController::ForceCloseInteractiveUI()
+{
+	// Reuse the immediate, owner-filtered close paths for notebook, inventory, log and containers.
+	ULCODialogueSubsystem::CloseMenusForDialogue(this);
+
+	if (IsPhoneMenuOpen())
+	{
+		TArray<UUserWidget*> PhoneWidgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, PhoneWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
+		for (UUserWidget* Widget : PhoneWidgets)
+		{
+			ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
+			if (IsValid(PhoneMenu) && PhoneMenu->GetOwningPlayer() == this && PhoneMenu->IsInViewport() && PhoneMenu->IsMenuActive())
+			{
+				PhoneMenu->ClosePhoneMenu();
+			}
+		}
+	}
+
+	if (IsInPuzzleView())
+	{
+		OnPuzzleExitRequested.Broadcast(CurrentPuzzleActor.Get());
+	}
+
+	if (bInUIMode || bUIModeInputBlocked)
+	{
+		SetUIMode(false);
+	}
+	// Close paths normally restore GameOnly. Override only if dialogue restoration re-enabled the cursor.
+	if (bShowMouseCursor)
+	{
+		SetInputMode(FInputModeGameOnly());
+		SetShowMouseCursor(false);
+	}
+}
+
+bool ALCOPlayerController::IsPhoneMenuOpen() const
+{
+	TArray<UUserWidget*> PhoneWidgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(GetWorld(), PhoneWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
+	for (UUserWidget* Widget : PhoneWidgets)
+	{
+		const ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
+		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == this && PhoneMenu->IsInViewport() && PhoneMenu->IsMenuActive()) return true;
+	}
+	return false;
+}
+
+bool ALCOPlayerController::IsContainerOpen() const
+{
+	TArray<UUserWidget*> ContainerWidgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(GetWorld(), ContainerWidgets, ULCOContainerWidget::StaticClass(), false);
+	for (UUserWidget* Widget : ContainerWidgets)
+	{
+		const ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget);
+		if (ContainerWidget && ContainerWidget->GetOwningPlayer() == this && ContainerWidget->IsInViewport()) return true;
+	}
+	return false;
+}
+
+bool ALCOPlayerController::IsLoadingActive() const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOLoadingSubsystem* Loading = GameInstance ? GameInstance->GetSubsystem<ULCOLoadingSubsystem>() : nullptr;
+	return Loading && Loading->IsLoading();
+}
+
 void ALCOPlayerController::RequestInventory()
 {
-	if (IsActionRestricted()) return;
+	if (IsActionRestricted() || IsPhoneMenuOpen() || IsLoadingActive()) return;
 	const ULocalPlayer* MenuLocalPlayer = GetLocalPlayer();
 	const ULCODialogueSubsystem* ActiveDialogue = MenuLocalPlayer ? MenuLocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
 	if (ActiveDialogue && ActiveDialogue->IsDialogueActive()) return;
@@ -230,7 +332,7 @@ void ALCOPlayerController::RequestInventory()
 
 void ALCOPlayerController::RequestNotebook()
 {
-	if (IsActionRestricted()) return;
+	if (IsActionRestricted() || IsPhoneMenuOpen() || IsLoadingActive()) return;
 	const ULocalPlayer* MenuLocalPlayer = GetLocalPlayer();
 	const ULCODialogueSubsystem* ActiveDialogue = MenuLocalPlayer ? MenuLocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
 	if (ActiveDialogue && ActiveDialogue->IsDialogueActive()) return;
@@ -247,12 +349,33 @@ void ALCOPlayerController::RequestNotebook()
 
 void ALCOPlayerController::RequestOptions()
 {
+	const ULocalPlayer* InputLocalPlayer = GetLocalPlayer();
+	const ULCODialogueSubsystem* WaitingDialogue = InputLocalPlayer ? InputLocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (WaitingDialogue && WaitingDialogue->IsWaitingForExternalInput()) return;
 	// 퍼즐 보기 중에는 일시정지 메뉴 대신 퍼즐에 나가기 전달
 	if (IsInPuzzleView())
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Puzzle exit requested: %s"), *GetNameSafe(CurrentPuzzleActor.Get()));
 		OnPuzzleExitRequested.Broadcast(CurrentPuzzleActor.Get());
 		return;
+	}
+
+	if (!UGameplayStatics::IsGamePaused(this) && !IsInUIMode() && !bShowMouseCursor)
+	{
+		if (ALCOPlayerCharacter* PlayerCharacter = Cast<ALCOPlayerCharacter>(GetPawn()))
+		{
+			// Keep cancel priority: hiding first, then held camera, then pause.
+			if (ULCOHidingComponent* Hiding = PlayerCharacter->GetHiding(); Hiding && Hiding->IsHiding())
+			{
+				Hiding->ExitHiding();
+				return;
+			}
+			if (ULCOQuickSlotComponent* QuickSlot = PlayerCharacter->GetQuickSlot(); QuickSlot && QuickSlot->IsCameraEquipped())
+			{
+				QuickSlot->SetCameraEquipped(false);
+				return;
+			}
+		}
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Options requested"));

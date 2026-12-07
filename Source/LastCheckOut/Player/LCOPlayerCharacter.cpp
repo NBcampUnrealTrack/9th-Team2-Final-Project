@@ -34,6 +34,8 @@
 #include "NPC/LCONPCBase.h"
 #include "LODSyncInterface.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCODialogueSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "UObject/ConstructorHelpers.h"
 
 ALCOPlayerCharacter::ALCOPlayerCharacter()
@@ -284,10 +286,12 @@ void ALCOPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ALCOPlayerCharacter::Interact);
 	}
 
+#if !UE_BUILD_SHIPPING
 	if (ToggleViewAction)
 	{
 		EIC->BindAction(ToggleViewAction, ETriggerEvent::Started, this, &ALCOPlayerCharacter::ToggleView);
 	}
+#endif
 
 	// 촬영 입력은 LCOQuickSlotComponent::HandleCapturePressed에서만 처리 (중복 바인딩으로 Capture()가 두 번 호출되던 문제 수정)
 	if (CrouchAction)
@@ -637,6 +641,7 @@ void ALCOPlayerCharacter::Interact()
 
 void ALCOPlayerCharacter::ToggleView()
 {
+#if !UE_BUILD_SHIPPING
 	// 카메라를 든 동안(뷰파인더)에는 시점 전환 막기
 	if (IsActionBlocked() || bCameraEquipped)
 	{
@@ -644,6 +649,7 @@ void ALCOPlayerCharacter::ToggleView()
 	}
 
 	SetViewMode(ViewMode == ELCOViewMode::FirstPerson ? ELCOViewMode::ThirdPerson : ELCOViewMode::FirstPerson);
+#endif
 }
 // ---------- 카메라 ----------
 
@@ -1762,7 +1768,12 @@ bool ALCOPlayerCharacter::IsActionBlocked() const
 {
 	// 메뉴 열림 / 퍼즐 보기 / 숨는 중에는 웅크리기, 시점 전환, 촬영, 감각 막기 (F 상호작용은 별도 처리라 영향 없음)
 	const ALCOPlayerController* PC = Cast<ALCOPlayerController>(Controller);
-	return (PC && (PC->IsInUIMode() || PC->IsInPuzzleView() || PC->IsActionRestricted())) || HidingComponent->IsHiding();
+	if (PC && (PC->IsInUIMode() || PC->IsInPuzzleView() || PC->IsActionRestricted()
+		|| PC->IsPhoneMenuOpen() || PC->IsContainerOpen() || PC->IsLoadingActive())) return true;
+	const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (Dialogue && Dialogue->IsDialogueActive()) return true;
+	return HidingComponent && HidingComponent->IsHiding();
 }
 
 void ALCOPlayerCharacter::HandleHidingChanged(bool bIsHiding, ALCOHidingSpot* HidingSpot)

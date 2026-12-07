@@ -27,12 +27,16 @@ class LASTCHECKOUT_API ALCOArrivalCinematic : public AActor
 public:
 	ALCOArrivalCinematic();
 
-	// 택시 인트로가 페이드 인 직전에 호출
-	void StartCinematic();
+	// Start before arrival fade-in; optionally require the pull-back shot before dialogue.
+	void StartCinematic(bool bRequirePullBackBeforeDialogue = false);
 
-	// 시퀀스 B 첫 화면으로 페이드 인이 끝나면 (택시 인트로가 이때 대화 시작)
+	// Camera transition is ready for dialogue; the caller may still be waiting for its caption.
 	UPROPERTY(BlueprintAssignable, Category = "LCO|ArrivalCinematic")
 	FOnLCOArrivalCinematicEvent OnReadyForDialogue;
+
+	// Fired when the pull-back shot actually resumes playback, not when its first frame is prepared.
+	UPROPERTY(BlueprintAssignable, Category = "LCO|ArrivalCinematic")
+	FOnLCOArrivalCinematicEvent OnPullBackStarted;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -121,6 +125,7 @@ private:
 	TObjectPtr<ACameraActor> BlendCamera;
 
 	bool bStarted = false;
+	bool bPlayDialogueAfterPullBack = true;
 	bool bPullBackStarted = false;
 	bool bPullBackFinished = false;
 	bool bTaxiDialogueFinished = false;

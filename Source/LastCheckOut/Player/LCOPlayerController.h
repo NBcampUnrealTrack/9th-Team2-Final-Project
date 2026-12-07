@@ -38,8 +38,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|UI")
 	void SetUIMode(bool bEnable);
 
+	UFUNCTION(BlueprintCallable, Category = "LCO|UI")
+	void ForceCloseInteractiveUI();
+
 	UFUNCTION(BlueprintPure, Category = "LCO|UI")
 	bool IsInUIMode() const { return bInUIMode; }
+
+	UFUNCTION(BlueprintPure, Category = "LCO|UI")
+	bool IsPhoneMenuOpen() const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|UI")
+	bool IsContainerOpen() const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|UI")
+	bool IsLoadingActive() const;
 
 	// 아이템 키(I) 입력 시
 	UPROPERTY(BlueprintAssignable, Category = "LCO|UI")

@@ -8,6 +8,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Core/LCOGameInstance.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
@@ -57,7 +58,7 @@ void ULCOPauseMenuWidget::NativeOnInitialized()
 		Btn_Quit->OnClicked.AddDynamic(this, &ThisClass::HandleQuitClicked);
 	}
 
-	// O 키(옵션 입력) → 일시정지 메뉴 토글
+	// ESC (and O in editor builds) requests the pause menu.
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer()))
 	{
 		LCOPC->OnOptionsRequested.RemoveDynamic(this, &ThisClass::HandleOptionsRequested);
@@ -82,6 +83,38 @@ void ULCOPauseMenuWidget::NativeDestruct()
 	UnbindLocalizationEvents();
 
 	Super::NativeDestruct();
+}
+
+bool ULCOPauseMenuWidget::HandleCloseInput()
+{
+	if (!IsInViewport()) return false;
+	if (!CloseSettingsWidget()) ClosePauseMenu();
+	return true;
+}
+
+FReply ULCOPauseMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	bool bCloseKey = Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key);
+#if WITH_EDITOR
+	bCloseKey |= Key == EKeys::O;
+#endif
+	if (IsInViewport() && bCloseKey)
+	{
+		if (!InKeyEvent.IsRepeat()) HandleCloseInput();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOPauseMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	{
+		HandleCloseInput();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 void ULCOPauseMenuWidget::UnbindFromOptionsInput()
@@ -120,6 +153,7 @@ void ULCOPauseMenuWidget::OpenPauseMenu()
 	RestoreMenuContent();
 
 	AddToViewport(PauseMenuZOrder);
+	RefreshLocalizedTexts();
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (ULCOInteractionPromptSubsystem* InteractionPromptSubsystem = LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>())
@@ -565,6 +599,7 @@ void ULCOPauseMenuWidget::UnbindLocalizationEvents()
 
 void ULCOPauseMenuWidget::RefreshLocalizedTexts()
 {
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{

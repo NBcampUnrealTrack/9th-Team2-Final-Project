@@ -713,19 +713,18 @@ void ULCOContainerWidget::RefreshLocalizedTexts()
 		EmptyText->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_EMPTY")));
 	}
 
+	if (Txt_Keycap_Interact) Txt_Keycap_Interact->SetText(ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(this,
+		ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F)));
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
 	if (Txt_KeyHint_Take)
 	{
 		// UI.csv CONTAINER_TAKE (꺼내기)
-		Txt_KeyHint_Take->SetText(FText::Format(NSLOCTEXT("LCOContainer", "BoundKeyHint", "{0} [{1}]"),
-			LocalizationSubsystem->GetUIText(TEXT("CONTAINER_TAKE")),
-			ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F).GetDisplayName()));
+		Txt_KeyHint_Take->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_TAKE")));
 	}
 
 	if (Txt_KeyHint_Close)
 	{
-		Txt_KeyHint_Close->SetText(FText::Format(NSLOCTEXT("LCOContainer", "BoundKeyHint", "{0} [{1}]"),
-			LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")),
-			ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Cancel"), EKeys::RightMouseButton).GetDisplayName()));
+		Txt_KeyHint_Close->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_CLOSE")));
 	}
 }
 

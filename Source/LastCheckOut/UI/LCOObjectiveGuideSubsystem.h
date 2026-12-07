@@ -39,7 +39,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOTrackedTrackChanged, ELCOObjec
  *
  * - Main / Photo / Bartender를 독립 진행하고 추적 중인 줄기 하나만 HUD에 표시
  * - 마커 기반 줄기는 표시 조건을 만족하는 미달성 마커 중 Order 최소를 선택
- * - 마커 없는 서브 줄기는 ObjectiveDefinitions 순서로 계산. 다른 맵의 현재 목표 키는 유지
+ * - Tracks with ObjectiveDefinitions use state flags for progression; their markers only supply locations.
  * - 표시하려는 순간 이미 달성 조건을 만족하면 연출 없이 달성 기록만 남기고 다음 마커로 넘어감
  * - 표시 중에 달성 조건을 만족하면 취소선 → 페이드 아웃 연출 후, 같은 맵의 다음 마커로 이어짐
  * - 달성 조건 변화 감지: 인벤토리 변경 / 수첩 변경 / 대화 종료 / 스토리 상태 플래그 변경
@@ -128,7 +128,13 @@ private:
 	// 상태가 바뀔 때마다 호출: 표시 중이면 달성 확인, 아니면 다음에 표시할 마커를 고름
 	void RefreshGuide();
 	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None);
-	void RecordObjectiveKey(FName Key);
+	void RecordObjectiveKey(FName Key, bool bFromDefinition = false);
+	const FLCOObjectiveDefinition* FindObjectiveDefinition(FName Key) const;
+	bool HasObjectiveDefinitions(ELCOObjectiveTrack Track) const;
+	TArray<ELCOObjectiveTrack> GetObjectiveTracks() const;
+	bool IsDefinitionComplete(const FLCOObjectiveDefinition& Definition) const;
+	bool IsDefinitionVisible(const FLCOObjectiveDefinition& Definition) const;
+	bool ReconcileDefinitionObjectives();
 	ELCOObjectiveTrack ResolveObjectiveTrack(FName Key) const;
 	UPROPERTY(Config, EditAnywhere, Category = "LCO|ObjectiveGuide")
 	TArray<FLCOObjectiveDefinition> ObjectiveDefinitions;

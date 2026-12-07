@@ -14,6 +14,7 @@ class ULCOInteractionWidget;
 class ULCOLocalizationSubsystem;
 class ULCOPlayerInteractionComponent;
 class ULCOStaminaComponent;
+class ULCOStaminaBarWidget;
 class UProgressBar;
 class UUserWidget;
 class UWidget;
@@ -72,6 +73,7 @@ private:
 	void UnbindFromStaminaOwner();
 	void BindToFocusedInteractComponent(ULCOInteractComponent* InteractComponent);
 	void UnbindFromFocusedInteractComponent();
+	void EnsureStaminaBarWidget();
 	void RefreshStaminaBar();
 	void UpdateStaminaBar(int32 CurrentStamina, int32 MaxStamina, float Percent);
 	UProgressBar* FindExistingStaminaBar(APlayerController* PlayerController) const;
@@ -112,6 +114,9 @@ private:
 	TObjectPtr<UProgressBar> StaminaProgressBar;
 
 	UPROPERTY(Transient)
+	TObjectPtr<ULCOStaminaBarWidget> StaminaBarWidget;
+
+	UPROPERTY(Transient)
 	TWeakObjectPtr<APlayerController> BoundPlayerController;
 
 	UPROPERTY(Transient)
@@ -132,5 +137,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<UUserWidget>> BlockingWidgets;
 
-	bool bStaminaExhausted = false;
+	float LegacyStaminaSearchCooldown = 0.f;
+	double LastStaminaDebugTime = 0.0;
+	FString StaminaWidgetStatus = TEXT("NotCreated");
 };

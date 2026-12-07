@@ -1,4 +1,5 @@
 #include "NPC/LCONPCGroupTrigger.h"
+#include "NPC/LCONPCDebug.h"
 
 #include "Components/BoxComponent.h"
 #include "Engine/Engine.h"
@@ -80,11 +81,13 @@ void ALCONPCGroupTrigger::BeginPlay()
 void ALCONPCGroupTrigger::HandleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-	if (bDebugLog && GEngine)
+#if !UE_BUILD_SHIPPING
+	if (bDebugLog && GEngine && LCONPCDebug::IsTextEnabled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Yellow,
 			FString::Printf(TEXT("[NPCGroupTrigger %s] overlap: %s"), *GetName(), *GetNameSafe(OtherActor)));
 	}
+#endif
 
 	const APawn* Pawn = Cast<APawn>(OtherActor);
 	if (!Pawn || !Pawn->IsPlayerControlled())
@@ -106,12 +109,14 @@ void ALCONPCGroupTrigger::Execute()
 	const bool bStart = (Action == ELCONPCGroupAction::StartRoutine);
 	const bool bSwitch = (Action == ELCONPCGroupAction::SwitchRoutine);
 
-	if (bDebugLog && GEngine)
+#if !UE_BUILD_SHIPPING
+	if (bDebugLog && GEngine && LCONPCDebug::IsTextEnabled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Green,
 			FString::Printf(TEXT("[NPCGroupTrigger %s] %s -> %d targets"), *GetName(),
 				bSwitch ? TEXT("SwitchRoutine") : (bStart ? TEXT("Start") : TEXT("Despawn")), Targets.Num()));
 	}
+#endif
 
 	for (AActor* Target : Targets)
 	{
@@ -145,7 +150,8 @@ void ALCONPCGroupTrigger::Execute()
 			Target->SetActorEnableCollision(bStart);
 		}
 
-		if (bDebugLog && GEngine)
+	#if !UE_BUILD_SHIPPING
+	if (bDebugLog && GEngine && LCONPCDebug::IsTextEnabled())
 		{
 			const ALCONPCBase* AsNPC = Cast<ALCONPCBase>(Target);
 			GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Cyan,
@@ -155,5 +161,6 @@ void ALCONPCGroupTrigger::Execute()
 					*Target->GetActorLocation().ToCompactString(),
 					AsNPC ? (AsNPC->IsRoutineEnabled() ? TEXT("예") : TEXT("아니오")) : TEXT("-")));
 		}
+#endif
 	}
 }

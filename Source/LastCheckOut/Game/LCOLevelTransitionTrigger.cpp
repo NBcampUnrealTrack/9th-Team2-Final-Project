@@ -1,4 +1,7 @@
 #include "LCOLevelTransitionTrigger.h"
+#include "AI/Chasing/LCOChasingManager.h"
+#include "Player/LCOPlayerController.h"
+#include "EngineUtils.h"
 #include "LastCheckOut.h"
 #include "Game/LCOGameMode.h"
 #include "Story/LCOStorySubsystem.h"
@@ -113,6 +116,18 @@ void ALCOLevelTransitionTrigger::ShowBlockedMonologue() const
 bool ALCOLevelTransitionTrigger::TryTravel(AActor* Traveler)
 {
 	if (!bTriggerEnabled || bHasTriggered || TargetLevel.IsNull())
+	{
+		return false;
+	}
+
+	for (TActorIterator<ALCOChasingManager> It(GetWorld()); It; ++It)
+	{
+		if (It->IsChasing() || It->IsCaughtSequenceActive()) return false;
+	}
+
+	const APawn* TravelerPawn = Cast<APawn>(Traveler);
+	const ALCOPlayerController* TravelController = TravelerPawn ? Cast<ALCOPlayerController>(TravelerPawn->GetController()) : nullptr;
+	if (TravelController && (TravelController->IsPhoneMenuOpen() || TravelController->IsContainerOpen() || TravelController->IsLoadingActive()))
 	{
 		return false;
 	}

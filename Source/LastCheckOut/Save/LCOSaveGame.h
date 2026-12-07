@@ -28,6 +28,14 @@ public:
 	UPROPERTY()
 	FString MapName;
 
+	// Missing in older saves: an empty value selects the localized default name.
+	UPROPERTY()
+	FString CustomPlayerName;
+
+	// Absent in older saves: keep the already established default name.
+	UPROPERTY()
+	bool bNameDecided = true;
+
 	// [Story]
 	UPROPERTY()
 	FName ChapterID = NAME_None;

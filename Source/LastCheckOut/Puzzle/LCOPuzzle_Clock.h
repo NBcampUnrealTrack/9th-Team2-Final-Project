@@ -6,6 +6,7 @@
 
 class UCameraComponent;
 class APlayerController;
+class ULCOKeyHintBarWidget;
 class ULCOInteractComponent;
 class USoundBase;
 class USoundAttenuation;
@@ -20,7 +21,7 @@ class UAudioComponent;
 // - 그 밖에 InputID가 있는 부품(뚜껑 등)을 클릭하면 OnClockPartClicked로 BP에 전달
 //   (예: 뚜껑을 열어야 안쪽 진자(확정)가 보이고 클릭되는 구조. 닫힌 뚜껑이 앞을 막으므로 진자는 열렸을 때만 클릭됨)
 // - 바늘 회전 애니메이션은 C++에서 처리: 회전하는 동안 매 프레임 OnClockTimeChanged로 현재 각도를 보냄 → BP는 그 각도로 Pivot만 회전
-// - 나가기: ESC(옵션 키, LCOPlayerController의 퍼즐 보기 상태 사용) 또는 ExitKey(기본 F)
+// - Exit: current Cancel binding / gamepad B, or ESC/O through the controller.
 // - 시계 보기 중에는 플레이어 메시를 숨김 (조명은 유지)
 //   퍼즐 보기 중에는 인벤토리 / 수첩 키가 무시되고, ESC를 눌러도 일시정지 메뉴가 열리지 않음
 UCLASS(Blueprintable)
@@ -140,11 +141,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock", meta = (ClampMin = "0.0", Units = "s"))
 	float ViewBlendTime = 0.5f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|KeyHints")
+	TSubclassOf<ULCOKeyHintBarWidget> KeyHintWidgetClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock|KeyHints")
+	bool bShowKeyHints = true;
+
 	// 해결 후 시계 보기가 자동으로 끝나기까지 시간 (해결 연출을 보여주는 시간)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock", meta = (ClampMin = "0.0", Units = "s"))
 	float ExitDelayAfterSolve = 1.5f;
 
-	// 시계 보기에서 빠져나오는 키 (ESC도 항상 가능)
+	// 사용 안 함, Cancel 키로 대체. Retained for BP/level-instance compatibility.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|Clock")
 	FKey ExitKey = EKeys::F;
 
@@ -240,6 +247,12 @@ protected:
 	TObjectPtr<UAudioComponent> HandTurnAudio;
 
 private:
+	void ShowKeyHints();
+	void HideKeyHints();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOKeyHintBarWidget> KeyHintWidget;
+
 	void PlayHandTurnSound();
 
 	// 초침 소리 반복 재생 시작 (해결 시 / 해결 상태 복원 시)

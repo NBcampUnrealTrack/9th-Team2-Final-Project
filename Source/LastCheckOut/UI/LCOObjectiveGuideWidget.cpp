@@ -1,4 +1,5 @@
 #include "UI/LCOObjectiveGuideWidget.h"
+#include "Notebook/LCONotebookSubsystem.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -348,7 +349,7 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 
 	// 조작키 안내는 마커에서 켠 단계(도착 직후)에서만
 	const bool bMarkerWantsHints = InMarker && InMarker->ShouldShowControlHints();
-	bControlsDisabled = HintRows.IsEmpty() || !bMarkerWantsHints;
+	bControlsDisabled = HintRows.IsEmpty() || !bMarkerWantsHints || HasFinishedControlTutorial();
 
 	if (ObjectiveText)
 	{
@@ -400,7 +401,7 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 void ULCOObjectiveGuideWidget::SetMarkerTarget(ALCOWaypointMarker* InMarker)
 {
 	Marker = InMarker;
-	bControlsDisabled = HintRows.IsEmpty() || !InMarker || !InMarker->ShouldShowControlHints();
+	bControlsDisabled = HintRows.IsEmpty() || !InMarker || !InMarker->ShouldShowControlHints() || HasFinishedControlTutorial();
 	if (ControlsPanel)
 	{
 		ControlsPanel->SetVisibility(bControlsDisabled ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -817,8 +818,21 @@ float ULCOObjectiveGuideWidget::GetActionMagnitude(UInputAction* Action) const
 	return (Action && PlayerInput) ? PlayerInput->GetActionValue(Action).GetMagnitude() : 0.f;
 }
 
+bool ULCOObjectiveGuideWidget::HasFinishedControlTutorial() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	return Notebook && Notebook->HasEntry(TEXT("E02"));
+}
+
 void ULCOObjectiveGuideWidget::UpdateControls(float InDeltaTime)
 {
+	if (HasFinishedControlTutorial())
+	{
+		bControlsDisabled = true;
+		if (ControlsPanel) ControlsPanel->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
 	if (bControlsDisabled || !ControlsPanel)
 	{
 		return;

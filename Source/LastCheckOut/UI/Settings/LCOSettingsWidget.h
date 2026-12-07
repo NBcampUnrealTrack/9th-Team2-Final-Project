@@ -6,6 +6,7 @@
 #include "UI/Settings/LCOSettingsRowHighlight.h"
 #include "LCOSettingsWidget.generated.h"
 
+class IInputProcessor;
 class UButton;
 class UTextBlock;
 class UWidgetSwitcher;
@@ -39,6 +40,7 @@ protected:
 
 	// Tab 키 소비 (Slate 기본 Tab 포커스 이동 막기. 탭 이동은 방향키·WASD로)
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	// 방향키·WASD로 탭 버튼에 포커스가 오면 바로 그 탭으로 전환 + 언어 줄 강조
 	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
@@ -82,6 +84,9 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> BackButtonText;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Txt_Keycap_Cancel;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> BackButton;
 
@@ -104,6 +109,9 @@ private:
 	void InitializeLanguageOptions();
 	void SelectCurrentLanguage();
 	void RefreshLocalizedTexts();
+	UFUNCTION()
+	void HandleKeyMappingChanged(FName MappingName, FName SwappedMappingName);
+	TSharedPtr<IInputProcessor> DropdownInputProcessor;
 	void ApplyInitialFocus();
 
 	// 탭 버튼 ↓(S) → 지금 탭의 첫 줄

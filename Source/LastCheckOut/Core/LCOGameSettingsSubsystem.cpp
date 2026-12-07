@@ -1,5 +1,6 @@
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Core/LCONavigationConfig.h"
+#include "Localization/LCOLocalizationSubsystem.h"
 #include "LastCheckOut.h"
 #include "Core/LCOGameSettingsSaveGame.h"
 #include "Player/LCOPlayerCharacter.h"
@@ -51,7 +52,6 @@ namespace
 			TEXT("Cancel"),
 			TEXT("Sense"),
 			TEXT("Capture"),
-			TEXT("ToggleView"),
 			TEXT("Inventory"),
 			TEXT("Notebook"),
 			TEXT("QuickSlot")
@@ -1269,6 +1269,7 @@ bool ULCOGameSettingsSubsystem::RegisterKeyMappingContext(UInputMappingContext* 
 
 FKey ULCOGameSettingsSubsystem::GetBoundKey(FName MappingName, FKey Fallback) const
 {
+	if (MappingName == TEXT("ToggleView")) return Fallback;
 	if (const UEnhancedInputUserSettings* InputUserSettings = GetInputUserSettings())
 	{
 		if (const FPlayerKeyMapping* Mapping = InputUserSettings->FindCurrentMappingForSlot(MappingName, EPlayerMappableKeySlot::First))
@@ -1294,6 +1295,27 @@ FKey ULCOGameSettingsSubsystem::GetBoundKeyForWorld(const UObject* WorldContextO
 	const UGameInstance* GI = UGameplayStatics::GetGameInstance(WorldContextObject);
 	const ULCOGameSettingsSubsystem* GameSettingsSubsystem = GI ? GI->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr;
 	return GameSettingsSubsystem ? GameSettingsSubsystem->GetBoundKey(MappingName, Fallback) : Fallback;
+}
+
+FText ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(const UObject* WorldContextObject, const FKey& Key)
+{
+	if (Key != EKeys::LeftMouseButton && Key != EKeys::RightMouseButton) return Key.GetDisplayName(false);
+	const FName TextKey = Key == EKeys::LeftMouseButton ? TEXT("PHONE_TUT_KEY_LMB") : TEXT("PHONE_TUT_KEY_RMB");
+	const UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
+	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	if (Localization)
+	{
+		const FText Text = Localization->GetUIText(TextKey);
+		if (!Text.IsEmpty() && Text.ToString() != TextKey.ToString()) return Text;
+	}
+	return Key == EKeys::LeftMouseButton
+		? NSLOCTEXT("LCOPhoneTutorial", "KeyLMB", "좌클릭")
+		: NSLOCTEXT("LCOPhoneTutorial", "KeyRMB", "우클릭");
+}
+
+FText ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(const UObject* WorldContextObject)
+{
+	return GetKeyDisplayTextForWorld(WorldContextObject, GetBoundKeyForWorld(WorldContextObject, TEXT("Cancel"), EKeys::RightMouseButton));
 }
 
 bool ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
@@ -1342,6 +1364,12 @@ TArray<FLCOKeyMappingInfo> ULCOGameSettingsSubsystem::GetKeyMappings() const
 
 ELCOKeyRemapResult ULCOGameSettingsSubsystem::RemapKey(FName MappingName, FKey NewKey, FName& OutSwappedMappingName)
 {
+	// Ignore stale development-only rows from saved profiles or callers.
+	if (!GetRemappableKeyNames().Contains(MappingName))
+	{
+		OutSwappedMappingName = NAME_None;
+		return ELCOKeyRemapResult::Failed;
+	}
 	OutSwappedMappingName = NAME_None;
 
 	UEnhancedInputUserSettings* InputSettings = GetInputUserSettings();

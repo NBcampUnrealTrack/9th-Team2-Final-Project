@@ -41,6 +41,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Loading")
 	bool IsLoading() const { return bLoading; }
 
+	// Includes the fading viewport cover and MoviePlayer, which can outlive IsLoading().
+	UFUNCTION(BlueprintPure, Category = "LCO|Loading")
+	bool IsLoadingScreenVisible() const;
+
 	UFUNCTION(BlueprintPure, Category = "LCO|Loading")
 	bool DidLastLoadingFail() const { return bLastLoadingFailed; }
 
@@ -82,7 +86,11 @@ private:
 	void FinishLoading(bool bSuccess, const TCHAR* Reason);
 	int32 GetRemainingShaders() const;
 
-	FText SelectLoadingTipText() const;
+	FText SelectLoadingTipText();
+	void ConfigureLoadingTips();
+	void RefreshLoadingTipTexts();
+	UFUNCTION()
+	void HandleLanguageChanged(FName NewLanguage);
 	void ShowLoadingScreen(const FText& TipText);
 
 	// 로딩 배경음 (SC_BGM, 반복은 에셋에서 켬). 페이드는 전부 코드에서 처리
@@ -116,6 +124,9 @@ private:
 
 	UPROPERTY(Transient)
 	FText ActiveTipText;
+
+	TArray<FName> ActiveTipKeys;
+	int32 ActiveTipStartIndex = 0;
 
 	TWeakObjectPtr<UWorld> ActiveWorld;
 	TWeakObjectPtr<UGameViewportClient> ScreenViewport;

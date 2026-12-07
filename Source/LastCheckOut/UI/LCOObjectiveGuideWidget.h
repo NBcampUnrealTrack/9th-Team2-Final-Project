@@ -334,6 +334,7 @@ private:
 
 	void UpdateMarker(float InDeltaTime);
 	void UpdateControls(float InDeltaTime);
+	bool HasFinishedControlTutorial() const;
 
 	// 목표 패널의 거리 줄 (음수면 숨김)
 	void SetObjectiveDistance(float DistanceMeters);

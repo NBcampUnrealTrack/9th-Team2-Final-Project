@@ -5,6 +5,7 @@
 #include "LCOPuzzleViewComponent.generated.h"
 
 class APlayerController;
+class ULCOKeyHintBarWidget;
 class UInputComponent;
 class ULCOInteractComponent;
 
@@ -58,11 +59,23 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View", meta = (ClampMin = "0.0", Units = "s"))
 	float ViewBlendTime = 0.5f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View|KeyHints")
+	TSubclassOf<ULCOKeyHintBarWidget> KeyHintWidgetClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View|KeyHints")
+	bool bShowKeyHints = true;
+
 	// 해결 후 자동으로 나가기까지 기다리는 시간 (해결 연출을 보여줄 시간)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View", meta = (ClampMin = "0.0", Units = "s"))
 	float ExitDelayAfterSolve = 1.5f;
 
 private:
+	void ShowKeyHints();
+	void HideKeyHints();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOKeyHintBarWidget> KeyHintWidget;
+
 	void HandleLeftClick();
 	void HandleExitInput();
 

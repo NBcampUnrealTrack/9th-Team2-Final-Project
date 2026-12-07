@@ -1,6 +1,6 @@
 ﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 SeniorCleaner_NAME,선임 청소부,Senior Cleaner,清掃主任,资深清洁工,資深清潔工,Responsable de limpieza,Responsable de l'entretien,Leitende Reinigungskraft,Auxiliar de limpeza sênior,Vanhempi siivooja
-Protagonist_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+Protagonist_NAME,{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName},{PlayerName}
 Narrator_NAME,,,,,,,,,,
 SENIORCLEANER_FIRST_01_01,청소 중인 직원이 보인다. 나이가 제법 있어 보이는 사람이다.,I see a staff member cleaning. He looks to be getting on in years.,掃除をしている従業員が見える。かなり年配の人のようだ。,我看到一名正在打扫的员工。看起来年纪不小了。,我看到一名正在打掃的員工。看起來年紀不小了。,Veo a un empleado limpiando. Parece un hombre ya mayor.,J'aperçois un employé en train de faire le ménage. Il semble d'un certain âge.,Ich sehe einen Angestellten beim Putzen. Er scheint schon etwas älter zu sein.,Vejo um funcionário fazendo a limpeza. Parece ser um homem de certa idade.,Näen siivoamassa olevan työntekijän. Hän näyttää jo varttuneelta.
 SENIORCLEANER_FIRST_01_02,"""실례합니다. 잠깐 이야기 좀 나눌 수 있겠습니까?""","""Excuse me. Could I have a word with you?""",「失礼します。少しお話しさせていただいてもよろしいですか？」,“打扰了。能和您聊几句吗？”,「打擾了。能和您聊幾句嗎？」,"""Disculpe. ¿Podría hablar un momento con usted?""","""Excusez-moi. Pourrais-je vous parler un instant ?""","""Entschuldigen Sie. Hätten Sie kurz Zeit für ein Gespräch?""","""Com licença. Poderia conversar um instante com o senhor?""","""Anteeksi. Voisinko puhua kanssanne hetken?"""

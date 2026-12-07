@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "CoreGlobals.h"
+#include "Misc/ScopeLock.h"
+#include "HAL/CriticalSection.h"
+#include "UI/LCOLoadingTipRotation.h"
 #include "HAL/PlatformTime.h"
 #include "Math/RandomStream.h"
 #include "Fonts/SlateFontInfo.h"
@@ -52,6 +55,11 @@ namespace LCOLoadingScreenStyle
 struct FLCOLoadingScreenState
 {
 	TAtomic<double> FadeOutStartTime { -1.0 };
+	// Texts are prepared/refreshed on the game thread. MoviePlayer never accesses UObjects.
+	mutable FCriticalSection TipMutex;
+	TArray<FText> TipTexts;
+	int32 TipStartIndex = 0;
+	double TipRotateSeconds = 7.0;
 };
 using FLCOLoadingScreenStatePtr = TSharedPtr<FLCOLoadingScreenState, ESPMode::ThreadSafe>;
 
@@ -139,7 +147,7 @@ public:
 						.MaxDesiredWidth(980.0f)
 						[
 							SNew(STextBlock)
-							.Text(TipText)
+							.Text(this, &SLCOLoadingScreen::GetTipText)
 							.Font(TipFont)
 							.ColorAndOpacity(FSlateColor(PaperColor))
 							.Justification(ETextJustify::Center)
@@ -163,7 +171,7 @@ public:
 					.AutoHeight()
 					[
 						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("LAST CHECK-OUT")))
+						.Text(FText::FromString(TEXT("HOTEL HOSTIA")))
 						.Font(TitleFont)
 						.ColorAndOpacity(FSlateColor(TitleColor))
 					]
@@ -344,6 +352,16 @@ public:
 private:
 	float GetContentScale() const { return ContentScale; }
 
+	FText GetTipText() const
+	{
+		FScopeLock Lock(&ScreenState->TipMutex);
+		int32 Index;
+		float Opacity;
+		LCOLoadingTips::Evaluate(FPlatformTime::Seconds() - StartTime, ScreenState->TipRotateSeconds,
+			ScreenState->TipTexts.Num(), ScreenState->TipStartIndex, Index, Opacity);
+		return ScreenState->TipTexts.IsValidIndex(Index) ? ScreenState->TipTexts[Index] : TipText;
+	}
+
 	static float FadeAlpha(double Elapsed, double Delay, double Duration)
 	{
 		const float T = static_cast<float>(FMath::Clamp((Elapsed - Delay) / FMath::Max(Duration, 0.001), 0.0, 1.0));
@@ -377,7 +395,14 @@ private:
 		if (TipBox.IsValid())
 		{
 			const float FadeIn = FMath::SmoothStep(0.0f, 1.0f, static_cast<float>(FMath::Clamp((Elapsed - 0.15) / 0.9, 0.0, 1.0)));
-			TipBox->SetRenderOpacity(FadeIn);
+			int32 Index;
+			float RotateOpacity;
+			{
+				FScopeLock Lock(&ScreenState->TipMutex);
+				LCOLoadingTips::Evaluate(Elapsed, ScreenState->TipRotateSeconds, ScreenState->TipTexts.Num(),
+					ScreenState->TipStartIndex, Index, RotateOpacity);
+			}
+			TipBox->SetRenderOpacity(FadeIn * RotateOpacity);
 		}
 
 		for (int32 Index = 0; Index < 3; ++Index)

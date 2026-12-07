@@ -1,4 +1,5 @@
 #include "UI/LCOCameraUIWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -14,6 +15,7 @@
 #include "UI/LCOMonologueSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
 #include "Components/CanvasPanel.h"
+#include "Components/PanelWidget.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/SizeBox.h"
@@ -96,14 +98,20 @@ void ULCOCameraUIWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (Txt_HintClose)
+	if (ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
-		Txt_HintClose->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
+		Localization->OnLanguageChanged.AddUniqueDynamic(this, &ThisClass::HandleLanguageChanged);
 	}
+	RefreshKeyHints();
 }
 
 void ULCOCameraUIWidget::NativeDestruct()
 {
+	RestoreNotificationLayout();
+	if (ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		Localization->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
+	}
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(MessageTimerHandle);
@@ -220,8 +228,10 @@ void ULCOCameraUIWidget::HideMessage()
 
 void ULCOCameraUIWidget::SetCameraMode(bool bEquipped)
 {
+	if (bEquipped) RefreshKeyHints();
 	if (!bEquipped)
 	{
+		RestoreNotificationLayout();
 		StopFocusLockSound(0.f);
 	}
 
@@ -253,6 +263,18 @@ void ULCOCameraUIWidget::SetMessagePanelVisible(bool bVisible)
 	{
 		Target->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
+}
+
+void ULCOCameraUIWidget::RefreshKeyHints()
+{
+	if (Txt_HintClose) Txt_HintClose->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
+	// Esc는 WBP의 별도 키캡(Keycap_Esc). 여기는 취소 키만 (수첩 / 인벤토리와 같은 모양)
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+}
+
+void ULCOCameraUIWidget::HandleLanguageChanged(FName /*NewLanguage*/)
+{
+	RefreshKeyHints();
 }
 
 FText ULCOCameraUIWidget::GetUIText(FName Key) const
@@ -396,84 +418,153 @@ void ULCOCameraUIWidget::UpdateFocusVisual(float DeltaTime)
 
 // ---------- 뷰파인더 배치 ----------
 
+void ULCOCameraUIWidget::RestoreNotificationLayout()
+{
+	UWidget* Notifications = NotificationContainer.Get();
+	if (Notifications && NotificationOriginalLayout.IsSet())
+	{
+		if (UCanvasPanelSlot* CanvasLayoutSlot = Cast<UCanvasPanelSlot>(Notifications->Slot))
+		{
+			CanvasLayoutSlot->SetLayout(NotificationOriginalLayout.GetValue());
+			CanvasLayoutSlot->SetAutoSize(bNotificationOriginalAutoSize);
+		}
+		Notifications->SetRenderScale(NotificationOriginalScale);
+		Notifications->SetRenderTransformPivot(NotificationOriginalPivot);
+	}
+	NotificationOriginalLayout.Reset();
+}
+
 void ULCOCameraUIWidget::UpdateViewfinderLayout(const FVector2D& ViewSize)
 {
-	if (ViewSize.X <= 0.f || ViewSize.Y <= 0.f)
+	if (ViewSize.X <= 0.f || ViewSize.Y <= 0.f) return;
+	const float WindowWidth = FMath::Min(ViewSize.X, ViewSize.Y * ViewfinderAspect);
+	PillarWidth = FMath::Max(0.f, (ViewSize.X - WindowWidth) * 0.5f);
+	for (USizeBox* Pillar : { SizeBox_PillarL.Get(), SizeBox_PillarR.Get() })
 	{
+		if (Pillar) Pillar->SetWidthOverride(PillarWidth);
+	}
+	if (!bCameraMode)
+	{
+		RestoreNotificationLayout();
 		return;
 	}
 
-	// 디자이너 배치 기억 (기둥 폭을 바꾸기 전에 한 번)
-	UCanvasPanelSlot* WindSlot = FilmWindPanel ? Cast<UCanvasPanelSlot>(FilmWindPanel->Slot) : nullptr;
-	if (!bLayoutBaseCaptured)
-	{
-		bLayoutBaseCaptured = true;
-		DesignPillarWidth = SizeBox_PillarL ? SizeBox_PillarL->GetWidthOverride() : 0.f;
-		PillarWidth = DesignPillarWidth;
-		if (WindSlot)
-		{
-			FilmWindBasePos = WindSlot->GetPosition();
-		}
-	}
+	const FGeometry RootGeometry = GetCachedGeometry();
+	const FGeometry LayoutGeometry = Canvas_CameraHUD && Canvas_CameraHUD->GetCachedGeometry().GetLocalSize().X > 0.f
+		? Canvas_CameraHUD->GetCachedGeometry() : RootGeometry;
+	const FVector2D LayoutSize = LayoutGeometry.GetLocalSize();
+	if (LayoutSize.X <= 0.f || LayoutSize.Y <= 0.f) return;
+	// Intersect the physical SafeZone with the unobscured viewfinder, using one coordinate space.
+	const FVector2D WindowMin = LayoutGeometry.AbsoluteToLocal(RootGeometry.LocalToAbsolute(FVector2D(PillarWidth, 0.f)));
+	const FVector2D WindowMax = LayoutGeometry.AbsoluteToLocal(RootGeometry.LocalToAbsolute(FVector2D(ViewSize.X - PillarWidth, ViewSize.Y)));
+	const float SafeInset = FMath::Min(FMath::Max(0.f, LayoutSafePadding), static_cast<float>(FMath::Min(LayoutSize.X, LayoutSize.Y)) * 0.1f);
+	const float Gap = FMath::Max(0.f, LayoutMinGap);
+	const FVector2D Min(FMath::Max(0.f, static_cast<float>(WindowMin.X)) + SafeInset, FMath::Max(0.f, static_cast<float>(WindowMin.Y)) + SafeInset);
+	const FVector2D Max(FMath::Min(LayoutSize.X, WindowMax.X) - SafeInset, FMath::Min(LayoutSize.Y, WindowMax.Y) - SafeInset);
+	const FVector2D Available = Max - Min;
+	if (Available.X <= 0.f || Available.Y <= 0.f) return;
 
-	// 창 가로 = 세로 x 비율, 남는 양옆은 검은 기둥
-	const float WindowWidth = FMath::Min(ViewSize.X, ViewSize.Y * ViewfinderAspect);
-	const float NewPillar = FMath::Max(0.f, (ViewSize.X - WindowWidth) * 0.5f);
-	if (!FMath::IsNearlyEqual(NewPillar, PillarWidth, 0.5f))
+	auto Place = [&](UWidget* Widget, FVector2D Point, FVector2D Alignment, FVector2D Size, bool bAutoSize)
 	{
-		PillarWidth = NewPillar;
-		for (USizeBox* Pillar : { SizeBox_PillarL.Get(), SizeBox_PillarR.Get() })
+		if (!Widget) return;
+		UCanvasPanelSlot* CanvasLayoutSlot = Cast<UCanvasPanelSlot>(Widget->Slot);
+		UPanelWidget* Parent = Widget->GetParent();
+		if (!CanvasLayoutSlot || !Parent) return;
+		const FGeometry ParentGeometry = Parent->GetCachedGeometry();
+		const FVector2D ParentSize = ParentGeometry.GetLocalSize();
+		if (ParentSize.X <= 0.f || ParentSize.Y <= 0.f) return;
+		const FVector2D LocalPoint = ParentGeometry.AbsoluteToLocal(LayoutGeometry.LocalToAbsolute(Point));
+		const FVector2D Anchor(LocalPoint.X / ParentSize.X, LocalPoint.Y / ParentSize.Y);
+		CanvasLayoutSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+		CanvasLayoutSlot->SetAlignment(Alignment);
+		CanvasLayoutSlot->SetPosition(FVector2D::ZeroVector);
+		CanvasLayoutSlot->SetAutoSize(bAutoSize);
+		if (!bAutoSize)
 		{
-			if (Pillar)
+			const FVector2D LocalEnd = ParentGeometry.AbsoluteToLocal(LayoutGeometry.LocalToAbsolute(Point + Size));
+			CanvasLayoutSlot->SetSize(LocalEnd - LocalPoint);
+		}
+		Widget->SetRenderTransformPivot(Alignment);
+	};
+	auto Desired = [](UWidget* Widget, FVector2D Fallback)
+	{
+		if (!Widget) return FVector2D::ZeroVector;
+		const FVector2D Size = Widget->GetDesiredSize();
+		return FVector2D(Size.X > 0.f ? Size.X : Fallback.X, Size.Y > 0.f ? Size.Y : Fallback.Y);
+	};
+	// Reserve one bottom band for both sets of controls, scaling the pair together on narrow screens.
+	const FVector2D WindSize = Desired(FilmWindPanel, FVector2D(180.f, 64.f));
+	const FVector2D HintSize = Desired(KeyHintsPanel, FVector2D(360.f, 48.f));
+	// Bottom-right is kept clear for streamer overlays (facecam): stack the film-wind gauge above the key hints at bottom-left.
+	const float FooterScale = FMath::Min(1.f, FMath::Min(
+		static_cast<float>(Available.X) * 0.45f / FMath::Max(1.f, static_cast<float>(FMath::Max(WindSize.X, HintSize.X))),
+		static_cast<float>(Available.Y) * 0.25f / FMath::Max(1.f, static_cast<float>(WindSize.Y + HintSize.Y + Gap))));
+	const float FooterHeight = (WindSize.Y + HintSize.Y + Gap) * FooterScale;
+	Place(KeyHintsPanel, FVector2D(Min.X, Max.Y), FVector2D(0.f, 1.f), HintSize, true);
+	Place(FilmWindPanel, FVector2D(Min.X, Max.Y - (HintSize.Y + Gap) * FooterScale), FVector2D(0.f, 1.f), WindSize, true);
+	if (FilmWindPanel) FilmWindPanel->SetRenderScale(FVector2D(FooterScale, FooterScale));
+	if (KeyHintsPanel) KeyHintsPanel->SetRenderScale(FVector2D(FooterScale, FooterScale));
+
+	const float CaptionHeight = CaptionPanel ? FMath::Clamp(static_cast<float>(Desired(CaptionPanel, FVector2D(400.f, 56.f)).Y), 0.f, static_cast<float>(Available.Y) * 0.2f) : 0.f;
+	const float CaptionBottom = Max.Y - FooterHeight - Gap;
+	Place(CaptionPanel, FVector2D((Min.X + Max.X) * 0.5f, CaptionBottom), FVector2D(0.5f, 1.f), FVector2D(Available.X, CaptionHeight), false);
+	if (Txt_AimState)
+	{
+		Txt_AimState->SetAutoWrapText(true);
+		Txt_AimState->SetWrapTextAt(static_cast<float>(Available.X));
+	}
+	if (Txt_CaptureMessage)
+	{
+		Txt_CaptureMessage->SetAutoWrapText(true);
+		Txt_CaptureMessage->SetWrapTextAt(static_cast<float>(Available.X));
+	}
+	if (CaptionPanel) CaptionPanel->SetClipping(EWidgetClipping::ClipToBounds);
+	const float ContentBottom = CaptionBottom - CaptionHeight - Gap;
+	const float ContentHeight = FMath::Max(1.f, ContentBottom - static_cast<float>(Min.Y));
+
+	const FVector2D ZoomSize = Desired(ZoomGaugePanel, FVector2D(80.f, 260.f));
+	const float ZoomScale = FMath::Min(1.f, FMath::Min(ContentHeight / FMath::Max(1.f, static_cast<float>(ZoomSize.Y)), static_cast<float>(Available.X) * 0.2f / FMath::Max(1.f, static_cast<float>(ZoomSize.X))));
+	Place(ZoomGaugePanel, FVector2D(Max.X, Min.Y + ContentHeight * 0.5f), FVector2D(1.f, 0.5f), ZoomSize, true);
+	if (ZoomGaugePanel) ZoomGaugePanel->SetRenderScale(FVector2D(ZoomScale, ZoomScale));
+	float SideWidth = ZoomSize.X * ZoomScale;
+
+	if (bMoveNotificationsWithViewfinder)
+	{
+		if (!NotificationContainer.IsValid())
+		{
+			NotificationOriginalLayout.Reset();
+			NotificationSearchCooldown -= FApp::GetDeltaTime();
+			if (NotificationSearchCooldown <= 0.f)
 			{
-				Pillar->SetWidthOverride(PillarWidth);
+				NotificationSearchCooldown = 1.f;
+				NotificationContainer = LCOUIWidgetLookup::FindChildInPlayerWidgets(GetOwningPlayer(), NotificationHudName, NotificationContainerName);
 			}
 		}
-	}
-
-	// 촬영 모드에서 기둥 폭이 디자이너와 다를 때만 그 차이만큼 좌우 보정 (16:9면 0)
-	const float PillarDelta = bCameraMode ? (PillarWidth - DesignPillarWidth) : 0.f;
-
-	if (WindSlot)
-	{
-		const FVector2D Wanted = FilmWindBasePos + FVector2D(PillarDelta, 0.f);
-		if (!WindSlot->GetPosition().Equals(Wanted, 0.5f))
+		UWidget* Notifications = NotificationContainer.Get();
+		if (UCanvasPanelSlot* CanvasLayoutSlot = Notifications ? Cast<UCanvasPanelSlot>(Notifications->Slot) : nullptr)
 		{
-			WindSlot->SetPosition(Wanted);
+			if (!NotificationOriginalLayout.IsSet())
+			{
+				NotificationOriginalLayout = CanvasLayoutSlot->GetLayout();
+				bNotificationOriginalAutoSize = CanvasLayoutSlot->GetAutoSize();
+				NotificationOriginalScale = Notifications->GetRenderTransform().Scale;
+				NotificationOriginalPivot = Notifications->GetRenderTransformPivot();
+			}
+			const FVector2D Size = Desired(Notifications, FVector2D(300.f, 120.f));
+			const float Scale = FMath::Min(1.f, FMath::Min(static_cast<float>(Available.X) * 0.22f / FMath::Max(1.f, static_cast<float>(Size.X)), ContentHeight / FMath::Max(1.f, static_cast<float>(Size.Y))));
+			Place(Notifications, Min, FVector2D::ZeroVector, Size, true);
+			Notifications->SetRenderScale(FVector2D(Scale, Scale));
+			SideWidth = FMath::Max(SideWidth, static_cast<float>(Size.X) * Scale);
 		}
 	}
+	else RestoreNotificationLayout();
 
-	// HUD 알림 목록 (WBP_HUD에서 놓은 위치 기준)
-	if (!bMoveNotificationsWithViewfinder)
-	{
-		return;
-	}
-
-	if (!NotificationContainer.IsValid())
-	{
-		NotificationSearchCooldown -= FApp::GetDeltaTime();
-		if (NotificationSearchCooldown > 0.f)
-		{
-			return;
-		}
-		NotificationSearchCooldown = 1.f;
-
-		UWidget* Found = LCOUIWidgetLookup::FindChildInPlayerWidgets(GetOwningPlayer(), NotificationHudName, NotificationContainerName);
-		if (UCanvasPanelSlot* FoundSlot = Found ? Cast<UCanvasPanelSlot>(Found->Slot) : nullptr)
-		{
-			NotificationBasePos = FoundSlot->GetPosition();
-			NotificationContainer = Found;
-		}
-	}
-
-	if (UCanvasPanelSlot* NotifySlot = NotificationContainer.IsValid() ? Cast<UCanvasPanelSlot>(NotificationContainer->Slot) : nullptr)
-	{
-		const FVector2D Wanted = NotificationBasePos + FVector2D(PillarDelta, 0.f);
-		if (!NotifySlot->GetPosition().Equals(Wanted, 0.5f))
-		{
-			NotifySlot->SetPosition(Wanted);
-		}
-	}
+	// Decorative frame only; keep the focus reticle centered on the capture ray in the WBP.
+	const FVector2D Center = LayoutGeometry.AbsoluteToLocal(RootGeometry.LocalToAbsolute(ViewSize * 0.5f));
+	const float HalfWidth = FMath::Max(1.f, static_cast<float>(FMath::Min(Center.X - Min.X, Max.X - Center.X)) - SideWidth - Gap);
+	const float HalfHeight = FMath::Max(1.f, static_cast<float>(FMath::Min(Center.Y - Min.Y, ContentBottom - Center.Y)) - Gap);
+	const float FrameWidth = FMath::Min(HalfWidth * 2.f, HalfHeight * 2.f * ViewfinderAspect);
+	Place(ViewfinderFrame, Center, FVector2D(0.5f, 0.5f), FVector2D(FrameWidth, FrameWidth / ViewfinderAspect), false);
 }
 
 // ---------- 필름 감는 중 ----------

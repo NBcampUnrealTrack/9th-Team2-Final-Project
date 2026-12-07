@@ -3,6 +3,10 @@
 
 #include "UI/LCOQuickSlotWidget.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOTutorialSubsystem.h"
+#include "UI/LCOLoadingSubsystem.h"
+#include "Interaction/LCOHidingComponent.h"
+#include "Engine/GameInstance.h"
 #include "Inventory/InventoryComponent.h"
 #include "Item/ItemData.h"
 #include "Player/LCOPlayerController.h"
@@ -458,6 +462,12 @@ void ULCOQuickSlotComponent::SetHUDHiddenByCutscene(bool bHidden)
 // 사용
 // ======================================================================
 
+bool ULCOQuickSlotComponent::UseSlotFromInput(int32 SlotIndex)
+{
+	if (IsQuickSlotInputBlocked()) return false;
+	return UseSlot(SlotIndex);
+}
+
 bool ULCOQuickSlotComponent::UseSlot(int32 SlotIndex)
 {
 	if (IsActionRestricted()) return false;
@@ -536,7 +546,7 @@ void ULCOQuickSlotComponent::PlayItemUseSound(FName ItemID) const
 
 bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 {
-	if (IsActionRestricted()) return false;
+	if (IsQuickSlotInputBlocked()) return false;
 	// 맨손: 손에 든 것을 모두 내려놓음 (카메라 내림 + 손전등 / UV 라이트 끔)
 	if (WheelIndex == WheelBareHandIndex)
 	{
@@ -572,7 +582,7 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 		return true;
 	}
 
-	return UseSlot(WheelToSlotIndex(WheelIndex));
+	return UseSlotFromInput(WheelToSlotIndex(WheelIndex));
 }
 
 // ======================================================================
@@ -581,17 +591,16 @@ bool ULCOQuickSlotComponent::UseWheelEntry(int32 WheelIndex)
 
 void ULCOQuickSlotComponent::HandleWheelStarted()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	if (bSuppressWheelUntilRelease)
 	{
 		return;
 	}
 
-	if (bCameraEquipped && !bWheelOpen)
+	if (bCameraEquipped)
 	{
 		bSuppressWheelUntilRelease = true;
-		SetCameraEquipped(false);
-		RefreshWidgets();
+		CloseWheel(false);
 		return;
 	}
 
@@ -600,7 +609,13 @@ void ULCOQuickSlotComponent::HandleWheelStarted()
 
 void ULCOQuickSlotComponent::HandleWheelTriggered()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked())
+	{
+		// A camera-held Q press stays suppressed until its release, including when UI interrupts it.
+		bSuppressWheelUntilRelease = bCameraEquipped;
+		CloseWheel(false);
+		return;
+	}
 	APlayerController* PC = CachedPC.Get();
 	if (bSuppressWheelUntilRelease || !bWheelOpen || !PC)
 	{
@@ -661,7 +676,7 @@ void ULCOQuickSlotComponent::HandleWheelTriggered()
 
 void ULCOQuickSlotComponent::HandleWheelCompleted()
 {
-	if (IsActionRestricted())
+	if (IsQuickSlotInputBlocked())
 	{
 		bSuppressWheelUntilRelease = false;
 		CloseWheel(false);
@@ -689,23 +704,9 @@ void ULCOQuickSlotComponent::HandleWheelCanceled()
 
 void ULCOQuickSlotComponent::OpenWheel()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	APlayerController* PC = CachedPC.Get();
-	if (bWheelOpen || bWheelBlockedByCutscene || !PC || !WheelWidget)
-	{
-		return;
-	}
-
-	// 메뉴(아이템/수첩/옵션)가 열려 있거나 일시정지 중이면 무시
-	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
-	{
-		if (LCOPC->IsInUIMode())
-		{
-			return;
-		}
-	}
-
-	if (UGameplayStatics::IsGamePaused(this))
+	if (bWheelOpen || !PC || !WheelWidget)
 	{
 		return;
 	}
@@ -829,7 +830,7 @@ void ULCOQuickSlotComponent::SetCameraBlocked(FName Reason, bool bBlocked)
 
 void ULCOQuickSlotComponent::HandleCapturePressed()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	// 맨손 / 휠 열림 / 메뉴 열림 / 일시정지 중에는 무시
 	if (!bCameraEquipped || bWheelOpen)
 	{
@@ -838,19 +839,6 @@ void ULCOQuickSlotComponent::HandleCapturePressed()
 
 	// 카메라를 드는 중 / 뷰파인더에 막 들어와 화면이 아직 밝아지는 중에는 무시 (입력은 버림)
 	if (!IsCaptureReady())
-	{
-		return;
-	}
-
-	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
-	{
-		if (LCOPC->IsInUIMode())
-		{
-			return;
-		}
-	}
-
-	if (UGameplayStatics::IsGamePaused(this))
 	{
 		return;
 	}
@@ -882,7 +870,7 @@ bool ULCOQuickSlotComponent::IsFlashlightOn() const
 
 void ULCOQuickSlotComponent::ToggleLight()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	// 켜져 있으면 끄기
 	if (IsAnyLightOn())
 	{
@@ -908,7 +896,7 @@ void ULCOQuickSlotComponent::ToggleLight()
 
 void ULCOQuickSlotComponent::SwitchLightMode()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	if (!IsAnyLightOn() || !HasUVLight())
 	{
 		return;
@@ -940,7 +928,7 @@ void ULCOQuickSlotComponent::SwitchLightMode()
 
 void ULCOQuickSlotComponent::HandleLightModeInput()
 {
-	if (IsActionRestricted()) return;
+	if (IsQuickSlotInputBlocked()) return;
 	// 휠이 열려 있을 때
 	if (bWheelOpen)
 	{
@@ -959,19 +947,6 @@ void ULCOQuickSlotComponent::HandleLightModeInput()
 				RefreshWidgets();
 			}
 		}
-		return;
-	}
-
-	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(CachedPC.Get()))
-	{
-		if (LCOPC->IsInUIMode())
-		{
-			return;
-		}
-	}
-
-	if (UGameplayStatics::IsGamePaused(this))
-	{
 		return;
 	}
 
@@ -1173,4 +1148,30 @@ bool ULCOQuickSlotComponent::IsActionRestricted() const
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const ALCOPlayerController* PC = Pawn ? Cast<ALCOPlayerController>(Pawn->GetController()) : nullptr;
 	return PC && PC->IsActionRestricted();
+}
+
+// Shared gate for player-driven wheel, capture and light-mode input.
+bool ULCOQuickSlotComponent::IsQuickSlotInputBlocked() const
+{
+	if (bWheelBlockedByCutscene || IsActionRestricted() || UGameplayStatics::IsGamePaused(this)) return true;
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APlayerController* PlayerController = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : CachedPC.Get();
+	if (!PlayerController || PlayerController->bShowMouseCursor) return true;
+	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController))
+	{
+		if (LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView() || LCOPC->IsDialogueLogOpen()) return true;
+	}
+	const ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (Dialogue && Dialogue->IsDialogueActive()) return true;
+	const UGameInstance* GameInstance = PlayerController->GetGameInstance();
+	if (GameInstance)
+	{
+		const ULCOTutorialSubsystem* Tutorial = GameInstance->GetSubsystem<ULCOTutorialSubsystem>();
+		if (Tutorial && Tutorial->IsTutorialOpen()) return true;
+		const ULCOLoadingSubsystem* Loading = GameInstance->GetSubsystem<ULCOLoadingSubsystem>();
+		if (Loading && Loading->IsLoading()) return true;
+	}
+	const ULCOHidingComponent* Hiding = OwnerPawn ? OwnerPawn->FindComponentByClass<ULCOHidingComponent>() : nullptr;
+	return Hiding && Hiding->IsHiding();
 }

@@ -1,4 +1,5 @@
 #include "UI/Settings/LCOSettingsWidget.h"
+#include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Components/Button.h"
 #include "Containers/Ticker.h"
@@ -14,6 +15,9 @@
 #include "Blueprint/WidgetTree.h"
 #include "Layout/WidgetPath.h"
 #include "InputCoreTypes.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
@@ -21,6 +25,46 @@
 
 namespace
 {
+	bool IsKeyCaptureActive(UWidget* Root)
+	{
+		if (!Root) return false;
+		if (const UInputKeySelector* Selector = Cast<UInputKeySelector>(Root)) return Selector->GetIsSelectingKey();
+		if (const UUserWidget* UserWidget = Cast<UUserWidget>(Root))
+		{
+			if (UserWidget->WidgetTree && IsKeyCaptureActive(UserWidget->WidgetTree->RootWidget)) return true;
+		}
+		if (const UPanelWidget* Panel = Cast<UPanelWidget>(Root))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+			{
+				if (IsKeyCaptureActive(Panel->GetChildAt(Index))) return true;
+			}
+		}
+		return false;
+	}
+
+	// Popup windows are outside the settings widget's normal preview route.
+	class FSettingsDropdownInputProcessor final : public IInputProcessor
+	{
+	public:
+		explicit FSettingsDropdownInputProcessor(ULCOSettingsWidget* InSettings) : Settings(InSettings) {}
+		virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& App, const FPointerEvent& Event) override
+		{
+			ULCOSettingsWidget* Widget = Settings.Get();
+			if (!Widget || !Widget->IsSettingsOpen() || IsKeyCaptureActive(Widget) || !App.AnyMenusVisible()) return false;
+			const UGameInstance* GI = Widget->GetGameInstance();
+			const UGameViewportClient* Viewport = GI ? GI->GetGameViewportClient() : nullptr;
+			if (!Viewport || Viewport->GetWindow() != App.GetActiveTopLevelRegularWindow()) return false;
+			if (Event.GetEffectingButton() != EKeys::RightMouseButton
+				&& !ULCOGameSettingsSubsystem::IsCancelKeyForWorld(Widget, Event.GetEffectingButton())) return false;
+			App.DismissAllMenus();
+			return true;
+		}
+	private:
+		TWeakObjectPtr<ULCOSettingsWidget> Settings;
+	};
+
 	struct FLanguageOption
 	{
 		const TCHAR* DisplayName;
@@ -59,6 +103,15 @@ void ULCOSettingsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	if (FSlateApplication::IsInitialized() && !DropdownInputProcessor.IsValid())
+	{
+		DropdownInputProcessor = MakeShared<FSettingsDropdownInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(DropdownInputProcessor, 0);
+	}
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>())
+	{
+		Settings->OnKeyMappingChanged.AddUniqueDynamic(this, &ThisClass::HandleKeyMappingChanged);
+	}
 	InitializeLanguageOptions();
 	SelectCurrentLanguage();
 	RefreshLocalizedTexts();
@@ -124,6 +177,15 @@ void ULCOSettingsWidget::ApplyInitialFocus()
 
 void ULCOSettingsWidget::NativeDestruct()
 {
+	if (DropdownInputProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(DropdownInputProcessor);
+	}
+	DropdownInputProcessor.Reset();
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>())
+	{
+		Settings->OnKeyMappingChanged.RemoveDynamic(this, &ThisClass::HandleKeyMappingChanged);
+	}
 	UnbindLocalizationEvents();
 	RowHighlight.ClearAll();
 
@@ -132,6 +194,17 @@ void ULCOSettingsWidget::NativeDestruct()
 
 FReply ULCOSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	// Let a key selector cancel/capture its own input before dismissing the settings window.
+	if (IsSettingsOpen() && !IsKeyCaptureActive(this)
+		&& (InKeyEvent.GetKey() == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey())))
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			if (FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus();
+			else CloseSettings();
+		}
+		return FReply::Handled();
+	}
 	// Tab / Shift+Tab: 아무 동작 없이 소비 (Slate 기본 Tab 포커스 이동 막기)
 	if (InKeyEvent.GetKey() == EKeys::Tab)
 	{
@@ -139,6 +212,18 @@ FReply ULCOSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	}
 
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULCOSettingsWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsSettingsOpen() && !IsKeyCaptureActive(this)
+		&& (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())))
+	{
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus();
+		else CloseSettings();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 void ULCOSettingsWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
@@ -572,8 +657,14 @@ void ULCOSettingsWidget::SelectCurrentLanguage()
 	LanguageComboBox->SetSelectedOption(FString(GetDisplayNameForLanguage(LocalizationSubsystem->GetLanguage())));
 }
 
+void ULCOSettingsWidget::HandleKeyMappingChanged(FName /*MappingName*/, FName /*SwappedMappingName*/)
+{
+	RefreshLocalizedTexts();
+}
+
 void ULCOSettingsWidget::RefreshLocalizedTexts()
 {
+	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{
@@ -612,6 +703,6 @@ void ULCOSettingsWidget::RefreshLocalizedTexts()
 
 	if (BackButtonText)
 	{
-		BackButtonText->SetText(LocalizationSubsystem->GetUIText(TEXT("COMMON_BACK")));
+		BackButtonText->SetText(LocalizationSubsystem->GetUIText(TEXT("KEYHINT_BACK")));
 	}
 }

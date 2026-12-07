@@ -5,6 +5,7 @@
 #include "LCOHidingComponent.generated.h"
 
 class ALCOHidingSpot;
+class APlayerController;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnHidingChangedSignature, bool, bIsHiding, ALCOHidingSpot*, HidingSpot);
 
@@ -42,5 +43,11 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	// 숨을 때 건 시점 고정을 풀어줌
+	void ReleaseLookLock();
+
 	TWeakObjectPtr<ALCOHidingSpot> CurrentHidingSpot;
+
+	// 이 컴포넌트가 시점 고정을 걸었는지 (다른 시스템의 고정과 겹치지 않도록 한 번만 풀기)
+	TWeakObjectPtr<APlayerController> LookLockedController;
 };

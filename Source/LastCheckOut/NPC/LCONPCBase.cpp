@@ -11,6 +11,7 @@
 #include "BrainComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -50,7 +51,7 @@ void ALCONPCBase::SetSeatLock(bool bLocked)
 		if (Movement)
 		{
 			Movement->StopMovementImmediately();
-			Movement->SetMovementMode(MOVE_None);
+			Movement->SetMovementMode(MOVE_Flying); // MOVE_None은 루트 모션을 버려 발이 미끄러진다. Flying은 중력 없이 루트 모션을 적용한다.
 		}
 	}
 	else
@@ -133,8 +134,29 @@ void ALCONPCBase::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 앉을 의자와는 충돌하지 않게 한다. 의자와 겹쳐 배치해도 첫 틱에 밀려나거나 올라타지 않는다.
+	if (SeatActor)
+	{
+		if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+		{
+			Capsule->IgnoreActorWhenMoving(SeatActor, true);
+		}
+	}
+
+	// 처음부터 앉아 있는 NPC는 자세와 잠금을 함께 건다. 앉기 몽타주 없이 앉은 idle로 시작한다.
+	if (bStartSitting)
+	{
+		SetPosture(ENPCPosture::Sitting);
+
+		// 플레이 시작 전에 캡슐이 겹친 지형 위로 밀려 올라갔을 수 있다. 충돌을 끈 뒤 배치 위치로 되돌린다.
+		if (bHasPlacedLocation && !GetActorLocation().Equals(PlacedLocation, 1.f))
+		{
+			UE_LOG(LogTemp, Log, TEXT("[NPCSeat] %s: 배치 위치로 복원 %s -> %s"), *GetName(), *GetActorLocation().ToString(), *PlacedLocation.ToString());
+			SetActorLocation(PlacedLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
 	// 의자에 겹쳐 놓은 NPC는 첫 틱에 밀려나기 전에 먼저 잠근다.
-	if (bSeatLockOnStart)
+	else if (bSeatLockOnStart)
 	{
 		SetSeatLock(true);
 	}
@@ -440,6 +462,18 @@ void ALCONPCBase::CheckCloseDoorsBehind()
 }
 #pragma endregion
 
+void ALCONPCBase::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	// 에디터에서 놓거나 옮길 때만 배치 위치를 저장한다. 플레이 중에는 밀려난 위치로 덮어쓰지 않는다.
+	if (const UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		PlacedLocation = Transform.GetLocation();
+		bHasPlacedLocation = true;
+	}
+}
+
 void ALCONPCBase::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -520,6 +554,7 @@ void ALCONPCBase::DropCarriedProp()
 		return;
 	}
 
+	ClearParkedPropState();
 	Prop->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Prop->SetActorEnableCollision(true);
 	CarriedProp.Reset();
@@ -535,6 +570,7 @@ void ALCONPCBase::DropCarriedPropAt(const FVector& Location, const FRotator& Rot
 		return;
 	}
 
+	ClearParkedPropState();
 	Prop->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Prop->SetActorLocationAndRotation(Location, FRotator(0.f, Rotation.Yaw, 0.f));
 	Prop->SetActorEnableCollision(true);
@@ -543,6 +579,107 @@ void ALCONPCBase::DropCarriedPropAt(const FVector& Location, const FRotator& Rot
 	SetMoveSpeedScale(1.f);
 }
 
+void ALCONPCBase::ParkCarriedProp()
+{
+	AActor* Prop = CarriedProp.Get();
+	if (!Prop || bPropParked)
+	{
+		return;
+	}
+
+	// NPC 앞에 붙인 물건(카트)만 내려놓는다. 메시 소켓(손)에 든 가방 등은 대화 중에도 그대로 든다.
+	USceneComponent* PropRoot = Prop->GetRootComponent();
+	if (!PropRoot || PropRoot->GetAttachParent() != GetRootComponent())
+	{
+		return;
+	}
+
+	ParkedPropRelative = PropRoot->GetRelativeTransform();
+	ParkedActorRotation = GetActorRotation();
+	ParkedUpperBodyState = UpperBodyState;
+
+	Prop->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	Prop->SetActorEnableCollision(true);
+
+	// 바로 앞에 놓인 카트에 NPC 캡슐이 걸리거나 밀려나지 않게 한다. (플레이어는 카트에 막힌다)
+	MoveIgnoreActorAdd(Prop);
+
+	UpperBodyState = ENPCUpperBodyState::None;
+	bPropParked = true;
+}
+
+void ALCONPCBase::RegrabParkedProp()
+{
+	AActor* Prop = CarriedProp.Get();
+	if (Prop && bPropParked)
+	{
+		Prop->SetActorEnableCollision(false);
+		Prop->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+		Prop->SetActorRelativeTransform(ParkedPropRelative);
+		UpperBodyState = ParkedUpperBodyState;
+	}
+
+	ClearParkedPropState();
+}
+
+void ALCONPCBase::ClearParkedPropState()
+{
+	if (AActor* Prop = CarriedProp.Get())
+	{
+		MoveIgnoreActorRemove(Prop);
+	}
+
+	bPropParked = false;
+	bReturningToParkedProp = false;
+	ReturnToPropElapsed = 0.f;
+}
+
+void ALCONPCBase::TickReturnToParkedProp(float DeltaSeconds)
+{
+	ReturnToPropElapsed += DeltaSeconds;
+
+	const FRotator Next = FMath::RInterpTo(GetActorRotation(), ParkedActorRotation, DeltaSeconds, TurnInterpSpeed);
+	SetActorRotation(Next);
+
+	// 거의 다 돌았거나, 2초가 지나도 못 맞추면(막힘 등) 방향을 바로 맞추고 카트를 잡는다.
+	const float RemainingYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(Next.Yaw, ParkedActorRotation.Yaw));
+	if (RemainingYaw < 1.f || ReturnToPropElapsed > 2.f)
+	{
+		SetActorRotation(ParkedActorRotation);
+		RegrabParkedProp();
+		ResumeLogicAfterConversation();
+	}
+}
+
+#pragma endregion
+
+#pragma region 상체 상태
+float ALCONPCBase::UpdateIdleAnimAlpha(float DeltaSeconds)
+{
+	// 몽타주(문 열기, 닦기 등)는 애님 그래프에서 상체 레이어보다 앞에 있어 레이어에 덮이므로, 재생 중에는 대기 자세를 섞지 않는다.
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const bool bMontagePlaying = AnimInstance && AnimInstance->IsAnyMontagePlaying();
+
+	// 대화 중에도 아래 깔린 대기 자세를 유지한다. (대화 레이어가 위에서 덮으므로 보이지 않고, 대화가 끝나면 손을 풀었다 다시 모으지 않고 바로 이어진다)
+	const ENPCUpperBodyState UpperState = GetUpperBodyState();
+	const bool bStill = GetVelocity().Size2D() < IdleAnimSpeedThreshold;
+	const bool bCanUseIdlePose = IdleAnim
+		&& bStill
+		&& !bMontagePlaying
+		&& GetPosture() == ENPCPosture::Standing
+		&& (UpperState == ENPCUpperBodyState::None || UpperState == ENPCUpperBodyState::Talk);
+
+	IdleStillTime = bCanUseIdlePose ? IdleStillTime + DeltaSeconds : 0.f;
+
+	const float Target = (IdleStillTime >= IdleAnimDelay) ? 1.f : 0.f;
+	const float Speed = (Target > IdleAnimAlpha) ? IdleAnimBlendInSpeed : IdleAnimBlendOutSpeed;
+	IdleAnimAlpha = FMath::FInterpTo(IdleAnimAlpha, Target, DeltaSeconds, Speed);
+	if (IdleAnimAlpha < 0.01f && Target == 0.f)
+	{
+		IdleAnimAlpha = 0.f;
+	}
+	return IdleAnimAlpha;
+}
 #pragma endregion
 
 #pragma region 대화
@@ -564,6 +701,13 @@ void ALCONPCBase::Tick(float DeltaSeconds)
 #endif
 
 	const bool bHeadActive = UpdateHeadLook(DeltaSeconds);
+
+	// 대화가 끝나고 내려놓은 카트 쪽으로 몸을 되돌리는 중이면, 다 돌 때까지 Tick을 유지한다.
+	if (bReturningToParkedProp)
+	{
+		TickReturnToParkedProp(DeltaSeconds);
+		return;
+	}
 
 	const AActor* Partner = ConversationPartner.Get();
 	if (!Partner)
@@ -674,6 +818,11 @@ void ALCONPCBase::BeginConversation(AActor* Partner)
 	bInConversation = true;
 	ConversationPartner = Partner;
 
+	// 카트를 밀고 있으면 그 자리에 내려놓고 손을 뗀다. (카트를 붙인 채 몸을 돌리면 카트가 플레이어를 뚫고 지나간다)
+	// 대화가 끝나 카트 쪽으로 돌아가던 중에 다시 말을 걸면, 돌아가기를 멈추고 카트는 놓은 채로 둔다.
+	bReturningToParkedProp = false;
+	ParkCarriedProp();
+
 	// 이동과 BT를 멈춘다.
 	if (AAIController* AIController = Cast<AAIController>(GetController()))
 	{
@@ -699,7 +848,23 @@ void ALCONPCBase::EndConversation()
 	ConversationPartner.Reset();
 	// Tick은 머리가 정면으로 돌아오면 스스로 꺼진다.
 
-	// BT를 재개한다.
+	if (bPropParked)
+	{
+		// 카트를 놓았던 방향으로 몸을 되돌린 뒤 카트를 다시 잡고 BT를 재개한다. (TickReturnToParkedProp)
+		bReturningToParkedProp = true;
+		ReturnToPropElapsed = 0.f;
+		SetActorTickEnabled(true);
+	}
+	else
+	{
+		ResumeLogicAfterConversation();
+	}
+
+	OnConversationEnded.Broadcast();
+}
+
+void ALCONPCBase::ResumeLogicAfterConversation()
+{
 	if (const AAIController* AIController = Cast<AAIController>(GetController()))
 	{
 		if (AIController->BrainComponent)
@@ -707,8 +872,6 @@ void ALCONPCBase::EndConversation()
 			AIController->BrainComponent->ResumeLogic(TEXT("Conversation"));
 		}
 	}
-
-	OnConversationEnded.Broadcast();
 }
 
 void ALCONPCBase::HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor)

@@ -52,9 +52,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trigger")
 	bool bOnce = true;
 
-	// 겹침과 발동을 화면에 표시한다. (테스트용)
+	// 겹침과 발동을 화면에 표시한다. 테스트할 때만 켠다. (패키징용으로 기본은 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger|Debug")
-	bool bDebugLog = true;
+	bool bDebugLog = false;
 
 	UFUNCTION()
 	void HandleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,

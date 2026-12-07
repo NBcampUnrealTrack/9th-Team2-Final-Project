@@ -303,6 +303,15 @@ void ULCOBTTask_DoActivity::RunNextStep()
 
 	case ELCOActivityStepType::PlayMontage:
 	{
+		// 자세 조건이 맞지 않으면 건너뛴다. (이미 앉아 있는데 활동이 반복되어 앉기 몽타주가 다시 나오는 것 방지)
+		const bool bSitting = NPC->GetPosture() == ENPCPosture::Sitting;
+		if ((Step.PlayOnlyWhen == ELCOStepPostureCondition::Standing && bSitting) ||
+			(Step.PlayOnlyWhen == ELCOStepPostureCondition::Sitting && !bSitting))
+		{
+			ScheduleNextStep(0.f);
+			break;
+		}
+
 		float Length = 0.f;
 		if (Step.Montage)
 		{
@@ -543,14 +552,40 @@ void ULCOBTTask_DoActivity::UpdateFacePlayer()
 
 	if (ActiveFaceMode == ELCOFacePlayerMode::Mixed)
 	{
+		// 회전 몽타주가 도는 중이면 끝날 때까지 기다린다. (몸은 루트 모션이 돌리고, 머리는 계속 플레이어를 본다)
+		UAnimInstance* AnimInstance = NPC->GetMesh() ? NPC->GetMesh()->GetAnimInstance() : nullptr;
+		if (bMixedBodyTurning)
+		{
+			UAnimMontage* Turning = ActiveTurnMontage.Get();
+			if (AnimInstance && Turning && AnimInstance->Montage_IsPlaying(Turning))
+			{
+				return;
+			}
+			bMixedBodyTurning = false;
+			ActiveTurnMontage.Reset();
+		}
+
 		// 플레이어가 MixedBodyTurnAngle 안에 있으면 몸은 가만히 두고 머리만 본다.
-		// 그 각도를 넘으면 넘은 만큼만 몸이 부드럽게 따라 돌아, 머리가 돌아간 각도가 MixedBodyTurnAngle을 넘지 않게 한다.
 		const float DeltaYaw = FMath::FindDeltaAngleDegrees(NPC->GetActorRotation().Yaw, TargetRot.Yaw);
 		if (FMath::Abs(DeltaYaw) <= MixedBodyTurnAngle)
 		{
 			return;
 		}
 
+		// 각도를 넘으면 그쪽으로 제자리 90도 회전 몽타주를 한 번 재생한다. (Yaw가 커지는 쪽이 오른쪽)
+		// 45~135도 사이면 돌고 난 뒤 다시 45도 안에 들어오고, 그보다 크면 끝난 뒤 한 번 더 돈다.
+		UAnimMontage* TurnMontage = (DeltaYaw > 0.f) ? TurnRightMontage.Get() : TurnLeftMontage.Get();
+		if (TurnMontage && AnimInstance && !AnimInstance->IsAnyMontagePlaying())
+		{
+			if (NPC->PlayAnimMontage(TurnMontage, TurnMontagePlayRate) > 0.f)
+			{
+				bMixedBodyTurning = true;
+				ActiveTurnMontage = TurnMontage;
+			}
+			return;
+		}
+
+		// 회전 몽타주가 없거나 다른 몽타주가 재생 중이면, 넘은 만큼만 몸을 부드럽게 돌려 머리 각도가 MixedBodyTurnAngle을 넘지 않게 한다.
 		const FRotator BodyTarget(0.f, TargetRot.Yaw - FMath::Sign(DeltaYaw) * MixedBodyTurnAngle, 0.f);
 		NPC->SetActorRotation(FMath::RInterpTo(NPC->GetActorRotation(), BodyTarget, 0.03f, FacePlayerInterpSpeed));
 		return;

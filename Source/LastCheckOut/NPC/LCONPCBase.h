@@ -13,6 +13,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnNPCConversationEnded);
 class ALCOActivitySpot;
 class ALCOOpenableBase;
 class UBehaviorTree;
+class UAnimSequenceBase;
 
 // 이동 위에 상체만 덧씌우는 동작의 종류. 한 번에 하나만 적용된다.
 // 새 동작은 값을 추가하고 애님 블루프린트에서 해당 값에 에셋만 연결한다. (동작마다 bool을 늘리지 않는다)
@@ -78,6 +79,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	virtual void OnConstruction(const FTransform& Transform) override;
+
 	virtual void PossessedBy(AController* NewController) override;
 
 	// 대화 DataTable 등에서 NPC를 식별하는 ID
@@ -131,6 +134,33 @@ protected:
 
 private:
 	TWeakObjectPtr<AActor> CarriedProp;
+
+	// 대화하는 동안 앞에 붙인 물건(카트)을 그 자리에 잠시 내려놓는다. 몸을 돌려도 카트가 따라 돌며 플레이어와 겹치지 않게 한다.
+	// 손(소켓)에 든 물건은 내려놓지 않는다. 내려놓아도 CarriedProp은 그대로 두어, 대화가 끝나면 같은 자리를 다시 잡는다.
+	void ParkCarriedProp();
+
+	// 내려놓았던 물건을 놓기 전과 같은 위치로 다시 붙이고 상체 동작을 되돌린다.
+	void RegrabParkedProp();
+
+	// 내려놓은 상태 정보를 지운다. (물건을 완전히 놓거나 다시 잡을 때)
+	void ClearParkedPropState();
+
+	// 대화가 끝난 뒤 카트를 놓았던 방향으로 몸을 되돌린다. 다 돌면 카트를 다시 잡고 BT를 재개한다.
+	void TickReturnToParkedProp(float DeltaSeconds);
+
+	// 대화 동안 물건을 내려놓은 상태인지
+	bool bPropParked = false;
+
+	// 대화가 끝나고 카트 쪽으로 몸을 되돌리는 중인지
+	bool bReturningToParkedProp = false;
+
+	// 몸을 되돌리기 시작한 뒤 지난 시간(초). 너무 오래 걸리면 바로 맞춘다.
+	float ReturnToPropElapsed = 0.f;
+
+	// 내려놓기 직전의 NPC 기준 물건 위치/방향, NPC 방향, 상체 동작
+	FTransform ParkedPropRelative;
+	FRotator ParkedActorRotation = FRotator::ZeroRotator;
+	ENPCUpperBodyState ParkedUpperBodyState = ENPCUpperBodyState::None;
 #pragma endregion
 
 #pragma region 상체 상태
@@ -143,8 +173,37 @@ public:
 	UFUNCTION(BlueprintPure, Category = "NPC|Pose")
 	ENPCUpperBodyState GetUpperBodyState() const { return bInConversation ? ENPCUpperBodyState::Talk : UpperBodyState; }
 
+	// 멈춰 서 있을 때 상체에 섞을 대기 자세. 비우면 이동 블렌드 스페이스의 일반 서 있기 그대로다. 직원은 AS_Polite_Idle(배꼽손)처럼 NPC마다 지정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> IdleAnim;
+
+	// 대기 자세를 섞는 비율(0~1)을 한 프레임 진행해 돌려준다. 애님 블루프린트가 매 프레임 한 번 부른다.
+	// IdleAnimDelay초 넘게 멈춰 서 있을 때만 올라가고, 걷거나 대화·물건 들기·앉기 중이면 내려간다. (활동 지점을 지나며 잠깐 멈출 때 손이 깜빡이지 않게)
+	UFUNCTION(BlueprintCallable, Category = "NPC|Pose")
+	float UpdateIdleAnimAlpha(float DeltaSeconds);
+
+protected:
+	// 이 시간(초) 넘게 멈춰 있어야 대기 자세를 섞기 시작한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimDelay = 0.5f;
+
+	// 이 속도(cm/s)보다 느리면 멈춘 것으로 본다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimSpeedThreshold = 10.f;
+
+	// 대기 자세가 섞여 들어가는 속도 / 풀리는 속도 (FInterpTo 속도)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimBlendInSpeed = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0"))
+	float IdleAnimBlendOutSpeed = 8.f;
+
 private:
 	ENPCUpperBodyState UpperBodyState = ENPCUpperBodyState::None;
+
+	// 멈춰 서 있은 시간(초)과 현재 대기 자세 비율
+	float IdleStillTime = 0.f;
+	float IdleAnimAlpha = 0.f;
 #pragma endregion
 
 #pragma region 자세
@@ -158,6 +217,36 @@ public:
 	// 일어서기 몽타주 끝의 '충돌 잠금만(Standing)' 노티파이가 잠금을 푼다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
 	bool bSeatLockOnStart = false;
+
+	// 이 NPC가 앉을 의자. 지정하면 캡슐이 이 의자 하나와의 충돌만 계속 무시한다.
+	// 캡슐(반지름 34)이 의자와 겹쳐도 시작 때 밀려나거나 의자 위로 올라타지 않는다. 바닥 충돌과 중력은 그대로다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<AActor> SeatActor;
+
+	// 켜면 처음부터 앉은 자세(Sitting)로 시작한다. 앉기 몽타주 없이 바로 앉은 idle이 나온다.
+	// 의자에 앉혀 둔 채 시작하는 NPC(교수 등)용. 일어서기 몽타주의 Standing 노티파이로 평소처럼 일어난다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	bool bStartSitting = false;
+
+	// 에디터에서 배치한 위치. 캡슐이 카운터/계단과 겹치면 플레이 시작 전에 위로 밀려 올라가므로,
+	// bStartSitting NPC는 앉기 잠금 뒤 이 위치로 되돌린다. OnConstruction에서 에디터 월드일 때만 저장한다.
+	UPROPERTY(VisibleInstanceOnly, Category = "NPC|Pose")
+	FVector PlacedLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "NPC|Pose")
+	bool bHasPlacedLocation = false;
+
+	// 앉아 있을 때 애님 BP가 반복 재생할 모션. 비우면 ABP 기본값(Sit_Chair_Idle)을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> SitIdleAnim;
+
+	// 앉은 채 대화할 때 하체에 재생할 모션. 비우면 ABP 기본값(AS_Sit_03, 다리 꼬기)을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> SitTalkAnim;
+
+	// 서서 대화할 때 상체에 재생할 모션. 비우면 ABP 기본값(MTN_N_Idle, 평범하게 서 있기)을 쓴다. 직원은 AS_Polite_Idle처럼 NPC마다 지정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose")
+	TObjectPtr<UAnimSequenceBase> TalkAnim;
 
 	// 자세 값만 바꾸고 충돌/이동 잠금은 건드리지 않는다. (일어서기 몽타주 시작에서 자세만 먼저 바꿀 때)
 	void SetPostureOnly(ENPCPosture NewPosture) { Posture = NewPosture; }
@@ -269,6 +358,9 @@ protected:
 	float TurnInterpSpeed = 6.f;
 
 private:
+	// 대화 때문에 멈췄던 BT를 다시 이어서 실행한다.
+	void ResumeLogicAfterConversation();
+
 	TWeakObjectPtr<AActor> ConversationPartner;
 
 	bool bInConversation = false;
@@ -433,9 +525,9 @@ public:
 	void SetDebugStatus(const FString& Text) { DebugStatus = Text; }
 
 protected:
-	// NPC 머리 위에 현재 동작(DebugStatus)을 표시한다. 몽타주가 없는 동안 동작을 확인하는 용도이다.
+	// NPC 머리 위에 현재 동작(DebugStatus)을 표시한다. 테스트할 때만 켠다. (패키징용으로 기본은 끔)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC|Debug")
-	bool bDrawDebugStatus = true;
+	bool bDrawDebugStatus = false;
 
 private:
 	FString DebugStatus;

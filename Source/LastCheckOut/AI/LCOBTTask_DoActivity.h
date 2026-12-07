@@ -81,6 +81,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Activity", meta = (ClampMin = "0.0", ClampMax = "90.0"))
 	float MixedBodyTurnAngle = 45.f;
 
+	// Mixed 방식에서 각도를 넘었을 때 재생할 제자리 90도 회전 몽타주. 루트 모션으로 몸이 돌고, 비워 두면 예전처럼 몸을 부드럽게 돌린다.
+	UPROPERTY(EditAnywhere, Category = "Activity|Turn")
+	TObjectPtr<UAnimMontage> TurnLeftMontage;
+
+	UPROPERTY(EditAnywhere, Category = "Activity|Turn")
+	TObjectPtr<UAnimMontage> TurnRightMontage;
+
+	// 회전 몽타주 재생 속도
+	UPROPERTY(EditAnywhere, Category = "Activity|Turn", meta = (ClampMin = "0.1"))
+	float TurnMontagePlayRate = 1.f;
+
 private:
 	// 플레이어 따라 보기를 시작한다. 방식에 따라 머리 시선을 켜고, 몸을 돌려야 하면 타이머를 켠다.
 	// 앉아 있는 NPC는 방식과 상관없이 머리만 돌린다.
@@ -91,8 +102,11 @@ private:
 
 	ELCOFacePlayerMode ActiveFaceMode = ELCOFacePlayerMode::Body;
 
-	// Mixed에서 몸이 돌고 있는 중이면 true
+	// Mixed에서 회전 몽타주로 몸이 돌고 있는 중이면 true
 	bool bMixedBodyTurning = false;
+
+	// 재생 중인 회전 몽타주 (끝났는지 확인용)
+	TWeakObjectPtr<UAnimMontage> ActiveTurnMontage;
 
 	// FaceSlotDirection 동작 중 0.03초마다 슬롯 방향으로 부드럽게 돌고, 맞춰지면 다음 동작으로 넘어간다.
 	void UpdateFaceSlot();

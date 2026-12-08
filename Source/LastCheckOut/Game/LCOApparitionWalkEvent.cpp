@@ -18,6 +18,16 @@
 #include "LevelSequencePlayer.h"
 #include "TimerManager.h"
 
+namespace
+{
+	const FName WaterWatcherTag(TEXT("WaterWatcher"));
+	constexpr float WaterWatcherInnerDistance = 1400.f;
+	constexpr float WaterWatcherOuterDistance = 2400.f;
+	constexpr float WaterWatcherEmergenceRadius = 600.f;
+	constexpr float WaterWatcherSubmergedOffset = -195.f;
+	constexpr float WaterWatcherShoulderOffset = -140.f;
+}
+
 ALCOApparitionWalkEvent::ALCOApparitionWalkEvent()
 {
 	// 코드로 걷는 동안만 Tick
@@ -40,8 +50,19 @@ void ALCOApparitionWalkEvent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
 	SetApparitionVisible(false);
+	if (ActorHasTag(WaterWatcherTag))
+	{
+		TriggerBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (IsValid(ApparitionActor))
+		{
+			ApparitionActor->SetActorLocation(GetActorLocation() + FVector(0.f, 0.f, WaterWatcherSubmergedOffset));
+			SetActorTickEnabled(true);
+		}
+		return;
+	}
+
+	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
 
 	if (!IsValid(ApparitionActor) || (!IsValid(WalkSequence) && !WalkAnimation))
 	{
@@ -171,6 +192,12 @@ void ALCOApparitionWalkEvent::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (ActorHasTag(WaterWatcherTag))
+	{
+		TickWaterWatcher(DeltaSeconds);
+		return;
+	}
+
 	if (!bWalking || !IsValid(ApparitionActor))
 	{
 		SetActorTickEnabled(false);
@@ -196,6 +223,48 @@ void ALCOApparitionWalkEvent::Tick(float DeltaSeconds)
 	FRotator Rotation = ApparitionActor->GetActorRotation();
 	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, Direction.Rotation().Yaw, TurnRate * DeltaSeconds);
 	ApparitionActor->SetActorRotation(Rotation);
+}
+
+void ALCOApparitionWalkEvent::TickWaterWatcher(float DeltaSeconds)
+{
+	if (!IsValid(ApparitionActor))
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+
+	const FVector Surface = GetActorLocation();
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector ToPlayer = Player ? Player->GetActorLocation() - Surface : FVector::ZeroVector;
+	const double DistanceSquared = ToPlayer.SizeSquared2D();
+	const bool bInRange = DistanceSquared > FMath::Square(WaterWatcherInnerDistance)
+		&& DistanceSquared <= FMath::Square(WaterWatcherOuterDistance);
+	if (!bInRange && WaterWatcherRise <= 0.f)
+	{
+		return;
+	}
+
+	// Choose the near side upon emergence and keep that spot until fully submerged.
+	if (WaterWatcherRise <= 0.f)
+	{
+		WaterWatcherSurfacePoint = Surface + ToPlayer.GetSafeNormal2D() * WaterWatcherEmergenceRadius;
+	}
+
+	const float TargetRise = bInRange ? 1.f : 0.f;
+	const float TransitionSpeed = bInRange ? 0.5f : 1.25f;
+	WaterWatcherRise = FMath::FInterpConstantTo(WaterWatcherRise, TargetRise, DeltaSeconds, TransitionSpeed);
+	const float Offset = FMath::Lerp(WaterWatcherSubmergedOffset, WaterWatcherShoulderOffset,
+		FMath::SmoothStep(0.f, 1.f, WaterWatcherRise));
+	ApparitionActor->SetActorLocation(WaterWatcherSurfacePoint + FVector(0.f, 0.f, Offset));
+	ApparitionActor->SetActorHiddenInGame(WaterWatcherRise <= 0.f);
+
+	if (bInRange)
+	{
+		FRotator Rotation = ApparitionActor->GetActorRotation();
+		const FVector WatchDirection = Player->GetActorLocation() - WaterWatcherSurfacePoint;
+		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, WatchDirection.Rotation().Yaw, TurnRate * DeltaSeconds);
+		ApparitionActor->SetActorRotation(Rotation);
+	}
 }
 
 void ALCOApparitionWalkEvent::HandleSequenceFinished()
@@ -332,6 +401,11 @@ FLCOActorSaveState ALCOApparitionWalkEvent::SaveActorState_Implementation() cons
 
 void ALCOApparitionWalkEvent::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
+	if (ActorHasTag(WaterWatcherTag))
+	{
+		return;
+	}
+
 	if (!State.bIsEnabled)
 	{
 		bHasTriggered = true;

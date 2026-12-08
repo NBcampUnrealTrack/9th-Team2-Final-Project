@@ -813,7 +813,10 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 
 void ALCONPCBase::BeginConversation(AActor* Partner)
 {
-	if (!Partner || bInConversation)	return;
+	if (!Partner || bInConversation || IsConversationOnCooldown())
+	{
+		return;
+	}
 
 	bInConversation = true;
 	ConversationPartner = Partner;
@@ -845,6 +848,11 @@ void ALCONPCBase::EndConversation()
 	}
 
 	bInConversation = false;
+	if (const UWorld* World = GetWorld())
+	{
+		constexpr double ConversationCooldownSeconds = 1.0;
+		NextConversationTime = World->GetTimeSeconds() + ConversationCooldownSeconds;
+	}
 	ConversationPartner.Reset();
 	// Tick은 머리가 정면으로 돌아오면 스스로 꺼진다.
 
@@ -885,7 +893,13 @@ void ALCONPCBase::HandleInteraction_Implementation(ULCOInteractComponent* Source
 bool ALCONPCBase::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	// 대화할 수 없는 NPC이거나 이미 대화 중이면 상호작용 불가. 체이싱 중에는 F로 말을 걸 수 없다. (대화로 관리인에게 잡히는 것을 피하는 것을 막는다)
-	return !bCanTalk || bInConversation || IsPlayerBeingChased();
+	return !bCanTalk || bInConversation || IsConversationOnCooldown() || IsPlayerBeingChased();
+}
+
+bool ALCONPCBase::IsConversationOnCooldown() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() < NextConversationTime;
 }
 
 bool ALCONPCBase::IsPlayerBeingChased() const

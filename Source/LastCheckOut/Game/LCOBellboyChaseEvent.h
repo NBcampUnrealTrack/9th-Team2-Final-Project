@@ -7,6 +7,7 @@
 #include "LCOBellboyChaseEvent.generated.h"
 
 class UBoxComponent;
+class UAudioComponent;
 class ACharacter;
 class USoundBase;
 class USoundAttenuation;
@@ -125,6 +126,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chase|Sound")
 	TObjectPtr<USoundBase> ChaseFootstepSound;
 
+	// Music plays from the start of the chase until the player is caught.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chase|Sound")
+	TObjectPtr<USoundBase> ChaseMusic;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chase|Sound", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ChaseMusicVolume = 0.4f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chase|Sound", meta = (ClampMin = "0.1", Units = "s"))
 	float ChaseFootstepInterval = 0.35f;
 
@@ -203,6 +211,7 @@ private:
 	void BindDialogueFinished();
 	void UnbindDialogueFinished();
 	void PlayChaseFootstep();
+	void StopChaseMusic(float FadeOutSeconds = 0.f);
 	void TeleportBehindPlayer(float Distance);
 
 	void SetChaserActive(bool bActive);
@@ -220,6 +229,7 @@ private:
 	FVector VanishLocation = FVector::ZeroVector;
 
 	TWeakObjectPtr<ULCODialogueSubsystem> BoundDialogue;
+	TWeakObjectPtr<UAudioComponent> ChaseMusicComponent;
 
 	FTimerHandle LookBackTimer;
 	FTimerHandle FootstepTimer;

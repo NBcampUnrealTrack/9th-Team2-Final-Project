@@ -360,8 +360,10 @@ protected:
 private:
 	// 대화 때문에 멈췄던 BT를 다시 이어서 실행한다.
 	void ResumeLogicAfterConversation();
+	bool IsConversationOnCooldown() const;
 
 	TWeakObjectPtr<AActor> ConversationPartner;
+	double NextConversationTime = 0.0;
 
 	bool bInConversation = false;
 	bool bSpeakingLine = false;

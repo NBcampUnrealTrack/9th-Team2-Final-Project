@@ -158,6 +158,7 @@ private:
 
 	void StartEvent();
 	void StartCodeWalk();
+	void TickWaterWatcher(float DeltaSeconds);
 	USkeletalMeshComponent* FindWalkMesh() const;
 	void Vanish();
 	void Finish();
@@ -170,6 +171,8 @@ private:
 	bool bHasTriggered = false;
 	bool bVanished = false;
 	bool bWalking = false;
+	float WaterWatcherRise = 0.f;
+	FVector WaterWatcherSurfacePoint = FVector::ZeroVector;
 
 	FVector WalkTargetWorld = FVector::ZeroVector;
 

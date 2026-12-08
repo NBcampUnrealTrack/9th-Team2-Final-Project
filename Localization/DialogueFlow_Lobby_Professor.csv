@@ -1,0 +1,4 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword,AutoAdvanceSeconds
+FIRST_01,Line,Protagonist,LOBBY_PROFESSOR_GAZE,LOBBY_GAZE_TURN,,,,,false,,,2.5
+LOBBY_GAZE_TURN,Line,Protagonist,LOBBY_PROFESSOR_REACT,,,,,,true,,,
+DEFAULT_01,Line,Protagonist,LOBBY_PROFESSOR_GAZE,LOBBY_GAZE_TURN,,,,,false,,,2.5

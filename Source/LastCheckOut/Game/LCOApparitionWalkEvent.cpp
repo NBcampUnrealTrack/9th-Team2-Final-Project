@@ -21,8 +21,8 @@
 namespace
 {
 	const FName WaterWatcherTag(TEXT("WaterWatcher"));
-	constexpr float WaterWatcherInnerDistance = 1400.f;
-	constexpr float WaterWatcherOuterDistance = 2400.f;
+	constexpr float WaterWatcherInnerDistance = 1800.f;
+	constexpr float WaterWatcherOuterDistance = 2800.f;
 	constexpr float WaterWatcherEmergenceRadius = 600.f;
 	constexpr float WaterWatcherSubmergedOffset = -195.f;
 	constexpr float WaterWatcherShoulderOffset = -140.f;

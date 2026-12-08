@@ -38,6 +38,10 @@ public:
 	void RequestDeductionAutosave();
 	bool HasSavedDialogueLine(const FString& Line) const;
 	bool StartContinueFromSlot(int32 Slot);
+	void CaptureEndingCheckpoint();
+	bool HasEndingCheckpoint() const;
+	bool RestoreEndingCheckpoint();
+	void DiscardEndingCheckpoint();
 
 	// 저장 진행 중인지
 	UFUNCTION(BlueprintPure, Category = "LCO|Save")
@@ -91,6 +95,10 @@ private:
 	static FString GetReadableSlotName(int32 Slot);
 	const TSet<FString>& GetSavedDialogueLines() const;
 	bool WriteSlot(int32 Slot);
+	ULCOSaveGame* CaptureSaveData(bool bRefillSenseCharges);
+	bool TravelToLoadedMap();
+	UFUNCTION()
+	void HandleEndingRetryTravelFinished(bool bSuccess);
 	mutable TOptional<TSet<FString>> SavedDialogueLines;
 	TArray<FString> PendingSavedDialogueLines;
 	TWeakObjectPtr<UWorld> DeductionAutosaveWorld;
@@ -116,6 +124,12 @@ private:
 	// LoadSaveFile로 읽어온 데이터
 	UPROPERTY()
 	TObjectPtr<ULCOSaveGame> LoadedSaveGame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOSaveGame> EndingCheckpoint;
+
+	TWeakObjectPtr<UWorld> EndingCheckpointWorld;
+	bool bRestoringEndingCheckpoint = false;
 
 	bool bIsSaving = false;
 

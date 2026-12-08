@@ -1,4 +1,5 @@
 #include "UI/LCODialogueWidget.h"
+#include "Save/LCOSaveManager.h"
 #include "UI/LCOControlHints.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "UI/LCOTutorialSubsystem.h"
@@ -1155,6 +1156,14 @@ void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 	}
 
 	if (!ConfirmActiveNode()) return;
+
+	if (ActiveDialogueID == TEXT("Manager") && SelectedTarget == TEXT("REPORT_K07_01"))
+	{
+		if (ULCOSaveManager* Saves = GetGameInstance()->GetSubsystem<ULCOSaveManager>())
+		{
+			Saves->CaptureEndingCheckpoint();
+		}
+	}
 
 	// 대화 로그: 고른 선택지 한 줄 ("▶ 문장"은 로그 창에서 붙임)
 	if (Choice)

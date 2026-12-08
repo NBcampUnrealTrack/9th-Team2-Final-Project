@@ -217,11 +217,46 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 		return false;
 	}
 
+	ULCOSaveGame* SaveData = CaptureSaveData(true);
+	if (!SaveData)
+	{
+		return false;
+	}
+
+	if (ULCOPhotoSubsystem* Photos = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+	{
+		SaveData->PhotoSnapshot = TEXT("Snapshot_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		if (!Photos->CommitSessionToSlot(SaveData->PhotoSnapshot))
+		{
+			Photos->RemoveSlotPhotos(SaveData->PhotoSnapshot);
+			return false;
+		}
+	}
+	const ULCOSaveGame* Previous = GetReadableSlotName(Slot) == GetSlotName(Slot) ? ReadSlot(Slot) : nullptr;
+	PreviousPhotoSnapshot = Previous ? Previous->PhotoSnapshot : FString();
+	PendingSavedDialogueLines = SaveData->ReadDialogueLines;
+	PendingPhotoSnapshot = SaveData->PhotoSnapshot;
+	bIsSaving = true;
+	OnSaveStarted.Broadcast();
+
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame start: Slot = %d, Map = %s, Chapter = %s, Objective = %s, Notebook = %d, SenseCharges = %d, PlayerLocation = %s"),
+		Slot, *SaveData->MapName, *SaveData->ChapterID.ToString(), *SaveData->ObjectiveID.ToString(),
+		SaveData->NotebookEntries.Num(), SaveData->PlayerData.SenseCharges,
+		SaveData->bHasPlayerTransform ? *SaveData->PlayerLocation.ToString() : TEXT("None"));
+
+	FAsyncSaveGameToSlotDelegate SavedDelegate;
+	SavedDelegate.BindUObject(this, &ULCOSaveManager::HandleAsyncSaveFinished);
+	UGameplayStatics::AsyncSaveGameToSlot(SaveData, GetSlotName(Slot), SaveUserIndex, SavedDelegate);
+	return true;
+}
+
+ULCOSaveGame* ULCOSaveManager::CaptureSaveData(bool bRefillSenseCharges)
+{
 	ULCOSaveGame* SaveData = Cast<ULCOSaveGame>(UGameplayStatics::CreateSaveGameObject(ULCOSaveGame::StaticClass()));
 	if (!SaveData)
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] SaveGame failed: CreateSaveGameObject"));
-		return false;
+		return nullptr;
 	}
 
 	SaveData->SaveVersion = CurrentSaveVersion;
@@ -272,13 +307,12 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	}
 
 	// [Player] 세이브하면 직감 사용 횟수 전체 회복 (직접 저장 / 자동 저장 공통, 상태 저장 전에 처리)
-	int32 SenseCharges = 0;
-	int32 MaxSenseCharges = 0;
 	if (ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)))
 	{
-		Player->RestoreSenseCharges(Player->GetMaxSenseCharges());
-		SenseCharges = Player->GetCurrentSenseCharges();
-		MaxSenseCharges = Player->GetMaxSenseCharges();
+		if (bRefillSenseCharges)
+		{
+			Player->RestoreSenseCharges(Player->GetMaxSenseCharges());
+		}
 
 		// [Player] 위치 / 바라보는 방향 (전화기 저장이면 전화기 앞)
 		SaveData->bHasPlayerTransform = true;
@@ -338,37 +372,7 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 		SaveData->TimeOfDay = LCOGameInstance->GetCurrentTimeOfDay();
 	}
 
-	if (ULCOPhotoSubsystem* Photos = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
-	{
-		SaveData->PhotoSnapshot = TEXT("Snapshot_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		if (!Photos->CommitSessionToSlot(SaveData->PhotoSnapshot))
-		{
-			Photos->RemoveSlotPhotos(SaveData->PhotoSnapshot);
-			return false;
-		}
-	}
-	const ULCOSaveGame* Previous = GetReadableSlotName(Slot) == GetSlotName(Slot) ? ReadSlot(Slot) : nullptr;
-	PreviousPhotoSnapshot = Previous ? Previous->PhotoSnapshot : FString();
-	PendingSavedDialogueLines = SaveData->ReadDialogueLines;
-	PendingPhotoSnapshot = SaveData->PhotoSnapshot;
-	bIsSaving = true;
-	OnSaveStarted.Broadcast();
-
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame start: Map = %s, Chapter = %s, Objective = %s, Completed = %d, Notebook = %d, PlayerData = %s, Items = %d, FirstConversations = %d, SenseCharges = %d/%d, TimeOfDay = %s, PlayerLocation = %s"),
-		*SaveData->MapName, *SaveData->ChapterID.ToString(), *SaveData->ObjectiveID.ToString(),
-		SaveData->CompletedObjectives.Num(), SaveData->NotebookEntries.Num(),
-		SaveData->bHasPlayerData ? TEXT("true") : TEXT("false"), SaveData->PlayerData.InventorySlots.Num(),
-		SaveData->CompletedFirstConversations.Num(), SenseCharges, MaxSenseCharges,
-		*UEnum::GetValueAsString(SaveData->TimeOfDay),
-		SaveData->bHasPlayerTransform ? *SaveData->PlayerLocation.ToString() : TEXT("None"));
-
-	// 비동기 저장 (게임이 멈추지 않음). 완료되면 HandleAsyncSaveFinished 호출
-	FAsyncSaveGameToSlotDelegate SavedDelegate;
-	SavedDelegate.BindUObject(this, &ULCOSaveManager::HandleAsyncSaveFinished);
-	UGameplayStatics::AsyncSaveGameToSlot(SaveData, GetSlotName(Slot), SaveUserIndex, SavedDelegate);
-
-	return true;
+	return SaveData;
 }
 
 void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int32 UserIndex, bool bSuccess)
@@ -402,7 +406,88 @@ bool ULCOSaveManager::StartContinueFromSlot(int32 Slot)
 	{
 		return false;
 	}
+	return TravelToLoadedMap();
+}
 
+void ULCOSaveManager::CaptureEndingCheckpoint()
+{
+	DiscardEndingCheckpoint();
+	ULCOSaveGame* Snapshot = CaptureSaveData(false);
+	if (Snapshot && Snapshot->bHasPlayerTransform && !Snapshot->MapName.IsEmpty())
+	{
+		EndingCheckpoint = Snapshot;
+		EndingCheckpointWorld = GetGameInstance()->GetWorld();
+	}
+}
+
+bool ULCOSaveManager::HasEndingCheckpoint() const
+{
+	return EndingCheckpoint && EndingCheckpointWorld.IsValid()
+		&& EndingCheckpointWorld.Get() == GetGameInstance()->GetWorld();
+}
+
+bool ULCOSaveManager::RestoreEndingCheckpoint()
+{
+	if (!HasEndingCheckpoint())
+	{
+		return false;
+	}
+
+	if (const ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(GetGameInstance()))
+	{
+		for (const FString& Line : Dialogue->GetReadDialogueLines())
+		{
+			EndingCheckpoint->ReadDialogueLines.AddUnique(Line);
+		}
+	}
+	ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
+	if (!Loading || Loading->IsLoading())
+	{
+		return false;
+	}
+
+	LoadedSaveGame = EndingCheckpoint;
+	LoadedSlotName.Reset();
+	bRestoringEndingCheckpoint = true;
+	Loading->OnLoadingFinished.AddUniqueDynamic(this, &ThisClass::HandleEndingRetryTravelFinished);
+	if (!TravelToLoadedMap())
+	{
+		HandleEndingRetryTravelFinished(false);
+		return false;
+	}
+	return true;
+}
+
+void ULCOSaveManager::HandleEndingRetryTravelFinished(bool bSuccess)
+{
+	if (ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>())
+	{
+		Loading->OnLoadingFinished.RemoveDynamic(this, &ThisClass::HandleEndingRetryTravelFinished);
+	}
+	if (!bSuccess && bRestoringEndingCheckpoint)
+	{
+		LoadedSaveGame = nullptr;
+		bRestoringEndingCheckpoint = false;
+		if (ULCOGameInstance* Instance = Cast<ULCOGameInstance>(GetGameInstance()))
+		{
+			Instance->ResetStartMode();
+		}
+	}
+}
+
+void ULCOSaveManager::DiscardEndingCheckpoint()
+{
+	EndingCheckpoint = nullptr;
+	EndingCheckpointWorld.Reset();
+}
+
+bool ULCOSaveManager::TravelToLoadedMap()
+{
+	ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
+	if (!Loading || Loading->IsLoading())
+	{
+		return false;
+	}
 	if (LoadedSaveGame->MapName.IsEmpty())
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] StartContinue failed: saved map is empty"));
@@ -423,7 +508,7 @@ bool ULCOSaveManager::StartContinueFromSlot(int32 Slot)
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] StartContinue: Open %s"), *LoadedSaveGame->MapName);
 
 	// 저장한 맵으로 이동 → 새 맵의 LCOGameMode::StartGame()에서 ApplyLoadedData 호출
-	GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>()->RequestLevelTravel(FName(*LoadedSaveGame->MapName));
+	Loading->RequestLevelTravel(FName(*LoadedSaveGame->MapName));
 	return true;
 }
 
@@ -477,7 +562,9 @@ bool ULCOSaveManager::ApplyLoadedData()
 
 	// [사진] 슬롯 폴더 사진을 다시 로드 (수첩 복원 전에 해야 수첩 UI가 처음부터 실사진을 씀)
 	// 파일 이름이 CaptureID = 수첩 EntryID라 세이브에 따로 저장한 항목 없이 수첩 항목 ID로 찾음
-	if (ULCOPhotoSubsystem* PhotoSubsystem = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>())
+	// Ending retries reload the same map and keep the live session's photographs.
+	if (ULCOPhotoSubsystem* PhotoSubsystem = GetGameInstance()->GetSubsystem<ULCOPhotoSubsystem>();
+		PhotoSubsystem && !bRestoringEndingCheckpoint)
 	{
 		TArray<FName> EntryIDs;
 		EntryIDs.Reserve(LoadedSaveGame->NotebookEntries.Num());
@@ -555,6 +642,12 @@ bool ULCOSaveManager::ApplyLoadedData()
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] ApplyLoadedData done: Notebook = %d, PlayerData = %s, FirstConversations = %d, TimeOfDay = %s"),
 		LoadedSaveGame->NotebookEntries.Num(), LoadedSaveGame->bHasPlayerData ? TEXT("true") : TEXT("false"),
 		LoadedSaveGame->CompletedFirstConversations.Num(), *UEnum::GetValueAsString(LoadedSaveGame->TimeOfDay));
+	if (bRestoringEndingCheckpoint)
+	{
+		LoadedSaveGame = nullptr;
+		bRestoringEndingCheckpoint = false;
+		DiscardEndingCheckpoint();
+	}
 	return true;
 }
 

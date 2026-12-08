@@ -27,6 +27,7 @@
 #include "Game/LCOTimeOfDayPresetAsset.h"
 #include "Story/LCOStoryIDs.h"
 #include "UI/LCODialogueLogSubsystem.h"
+#include "UI/LCOEndingRouteWidget.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -537,7 +538,6 @@ void ALCOGameMode::HandleReportResolved(ELCOStoryFlag PresentedKeyword, ELCORepo
 		break;
 
 	case ELCOReportResult::End3:
-		// 진행 상태를 바꾸지 않았으므로 이어하기 = 마지막 저장 시점
 		ReachEnding(LCOStoryIDs::End3);
 		break;
 
@@ -653,7 +653,7 @@ void ALCOGameMode::ReachEnding(FName EndingID)
 
 void ALCOGameMode::ShowEndingScreen()
 {
-	// 1) 엔딩 위젯이 지정되어 있으면 표시 → EndingScreenDuration 뒤 메인 메뉴
+	// 1) 지정된 엔딩 위젯을 표시하고 EndingScreenDuration 뒤에 종료 흐름을 진행한다.
 	const TSubclassOf<UUserWidget>* WidgetClass = EndingWidgets.Find(PendingEndingID);
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
 	if (WidgetClass && *WidgetClass && PlayerController)
@@ -669,11 +669,11 @@ void ALCOGameMode::ShowEndingScreen()
 
 			if (EndingScreenDuration > 0.f)
 			{
-				GetWorldTimerManager().SetTimer(ReturnToMainMenuTimer, this, &ThisClass::ReturnToMainMenu, EndingScreenDuration, false);
+				GetWorldTimerManager().SetTimer(ReturnToMainMenuTimer, this, &ThisClass::FinishEnding, EndingScreenDuration, false);
 			}
 			else
 			{
-				ReturnToMainMenu();
+				FinishEnding();
 			}
 			return;
 		}
@@ -688,16 +688,16 @@ void ALCOGameMode::ShowEndingScreen()
 		return;
 	}
 
-	// 3) 엔딩 화면 없음: 잠시 후 메인 메뉴로
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] ShowEndingScreen: %s -> No ending screen, return to main menu in %.1fs"),
+	// 3) 엔딩 화면 없음: 잠시 후 종료 흐름을 진행한다.
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameMode] ShowEndingScreen: %s -> No ending screen, finish ending in %.1fs"),
 		*PendingEndingID.ToString(), EndingReturnDelay);
 	if (EndingReturnDelay > 0.f)
 	{
-		GetWorldTimerManager().SetTimer(ReturnToMainMenuTimer, this, &ThisClass::ReturnToMainMenu, EndingReturnDelay, false);
+		GetWorldTimerManager().SetTimer(ReturnToMainMenuTimer, this, &ThisClass::FinishEnding, EndingReturnDelay, false);
 	}
 	else
 	{
-		ReturnToMainMenu();
+		FinishEnding();
 	}
 }
 
@@ -709,6 +709,34 @@ void ALCOGameMode::FinishEnding()
 		return;
 	}
 
+	if (EndingRouteWidget)
+	{
+		return;
+	}
+	if (PendingEndingID == LCOStoryIDs::End3)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); PC && PC->IsLocalController())
+		{
+			EndingRouteWidget = CreateWidget<ULCOEndingRouteWidget>(PC);
+			if (EndingRouteWidget)
+			{
+				GetWorldTimerManager().ClearTimer(ReturnToMainMenuTimer);
+				if (EndingWidget)
+				{
+					EndingWidget->RemoveFromParent();
+					EndingWidget = nullptr;
+				}
+				ULCOSaveManager* Saves = GetGameInstance()->GetSubsystem<ULCOSaveManager>();
+				EndingRouteWidget->OnMainMenu = FSimpleDelegate::CreateUObject(this, &ThisClass::ReturnToMainMenu);
+				if (Saves && Saves->HasEndingCheckpoint())
+				{
+					EndingRouteWidget->OnRetry = TDelegate<bool()>::CreateUObject(Saves, &ULCOSaveManager::RestoreEndingCheckpoint);
+				}
+				EndingRouteWidget->Open();
+				return;
+			}
+		}
+	}
 	ReturnToMainMenu();
 }
 
@@ -770,6 +798,11 @@ void ALCOGameMode::ReturnToMainMenu()
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameMode] ReturnToMainMenu: MainMenuLevel not set (GameMode BP Class Defaults)"));
 		return;
+	}
+
+	if (ULCOSaveManager* Saves = GetGameInstance()->GetSubsystem<ULCOSaveManager>())
+	{
+		Saves->DiscardEndingCheckpoint();
 	}
 
 	// 일시정지 상태로 레벨을 넘기지 않도록 해제

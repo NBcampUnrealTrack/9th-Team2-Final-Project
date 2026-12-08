@@ -11,6 +11,7 @@ class ULCOGameInstance;
 class ALCOTimeOfDayManager;
 class ULCOTimeOfDayPresetAsset;
 class UUserWidget;
+class ULCOEndingRouteWidget;
 struct FLCOPlayerCarryData;
 
 // 챕터 설정 (시작 위치 / 시간대 / 수첩 압수)
@@ -78,7 +79,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Ending")
 	void ReachEnding(FName EndingID);
 
-	// 엔딩 화면이 끝났을 때 호출 → 메인 메뉴로
+	// 엔딩 화면이 끝났을 때 호출. 조사 종결 엔딩은 분기 화면과 복귀 선택지를 표시한다.
 	UFUNCTION(BlueprintCallable, Category = "LCO|Ending")
 	void FinishEnding();
 
@@ -169,6 +170,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> EndingWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOEndingRouteWidget> EndingRouteWidget;
 
 	// 맵 주소에 AutoSave 옵션이 붙어 왔으면 자동 저장
 

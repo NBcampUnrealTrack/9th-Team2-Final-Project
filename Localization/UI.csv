@@ -482,3 +482,11 @@ e ver onde você está.","Paina M avataksesi kartan
 ja nähdäksesi sijaintisi."
 SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä
 SETTINGS_GAMEPAD_CONTROL_MODE,패드 조작 모드,Gamepad Control Mode,ゲームパッド操作モード,手柄操作模式,手把操作模式,Modo de control con mando,Mode manette,Gamepad-Steuerung,Modo de controle com gamepad,Peliohjaintila
+ENDING_ROUTE_TITLE,엔딩 분기,Ending routes,エンディング分岐,结局分支,結局分支,Rutas del final,Embranchements de fin,Endpfade,Rotas do final,Loppuratkaisujen haarat
+ENDING_OPTIONS_TITLE,엔딩 이후,After the ending,エンディング後,结局之后,結局之後,Después del final,Après la fin,Nach dem Ende,Depois do final,Lopun jälkeen
+ENDING_RETRY,엔딩 직전으로,Return to before the ending,エンディング直前に戻る,返回结局前,返回結局前,Volver a antes del final,Revenir juste avant la fin,Vor das Ende zurückkehren,Voltar para antes do final,Palaa hetkeen ennen loppua
+ENDING_VIEW_ROUTE,엔딩 분기 확인,View ending routes,エンディング分岐を見る,查看结局分支,查看結局分支,Ver rutas del final,Voir les embranchements de fin,Endpfade ansehen,Ver rotas do final,Näytä loppuratkaisujen haarat
+ENDING_RETRY_FAILED,엔딩 직전으로 돌아갈 수 없습니다.,Could not restore the point before the ending.,エンディング直前に戻れませんでした。,无法返回结局前。,無法返回結局前。,No se pudo volver al punto anterior al final.,Impossible de revenir au point précédant la fin.,Der Zeitpunkt vor dem Ende konnte nicht geladen werden.,Não foi possível voltar ao ponto anterior ao final.,Loppua edeltävää kohtaa ei voitu palauttaa.
+ENDING_UNVISITED,미확인 분기,Unvisited branch,未到達の分岐,未探索的分支,未探索的分支,Rama sin explorar,Branche inexplorée,Unerkundeter Pfad,Rota inexplorada,Tutkimaton haara
+ENDING_MANAGER_REPORT,지배인에게 보고,Report to the manager,支配人に報告する,向经理报告,向經理報告,Informar al gerente,Faire le rapport au directeur,Dem Direktor Bericht erstatten,Informar o gerente,Raportoi johtajalle
+ENDING_END3_NODE,엔딩 3 · 조사 종결,Ending 3 · Investigation closed,エンディング3 · 調査終結,结局3 · 调查终结,結局3 · 調查終結,Final 3 · Investigación cerrada,Fin 3 · Enquête close,Ende 3 · Ermittlungen abgeschlossen,Final 3 · Investigação encerrada,Loppu 3 · Tutkinta päätetty

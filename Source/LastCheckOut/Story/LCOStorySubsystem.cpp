@@ -294,6 +294,26 @@ bool ULCOStorySubsystem::HasAvailableDeduction() const
 	return false;
 }
 
+bool ULCOStorySubsystem::HasCompletedAllDeductionUses(FName EntryID) const
+{
+	bool bHasDeductionUse = false;
+	for (const TPair<ELCOStoryFlag, FLCOUnlockRule>& Pair : UnlockRules)
+	{
+		if (!IsDeductionFlag(Pair.Key)) continue;
+
+		const FLCOUnlockRule& Rule = Pair.Value;
+		const bool bUsesEntry = Rule.RequiredEvidence.Contains(EntryID)
+			|| Rule.RequiredFlags.ContainsByPredicate([EntryID](ELCOStoryFlag Flag)
+			{
+				return GetFlagName(Flag) == EntryID;
+			});
+		if (!bUsesEntry) continue;
+		if (!HasFlag(Pair.Key)) return false;
+		bHasDeductionUse = true;
+	}
+	return bHasDeductionUse;
+}
+
 ELCODeductionResult ULCOStorySubsystem::TryDeduce(const TArray<FName>& SelectedIDs, ELCOStoryFlag& OutFlag)
 {
 	// 중복 / 빈 칸 제거

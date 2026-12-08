@@ -356,6 +356,7 @@ private:
 	void RefreshChoices();
 	bool HasAvailableQuestions(const FLCODialogueNode& ChoiceNode) const;
 	bool IsExitChoice(const FLCODialogueChoiceRow& Choice) const;
+	bool IsChoiceAvailable(const FLCODialogueChoiceRow& Choice) const;
 	void TryCancelChoice();
 	bool TryStartNoQuestionsDialogue(const FLCODialogueNode& Node);
 	bool IsNotebookConfiscated() const;

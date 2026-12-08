@@ -16,6 +16,7 @@
 #include "UI/LCOMapScreenWidget.h"
 #include "UI/LCONotebookUISubsystem.h"
 #include "UI/LCONotebookWidget.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Save/LCOSaveManager.h"
 #include "Engine/GameInstance.h"
@@ -438,10 +439,12 @@ void ULCODialogueSubsystem::SetNotebookConfiscated(bool bConfiscated)
 	HandleStoryStateFlagChanged(State, bConfiscated);
 }
 
-void ULCODialogueSubsystem::BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey)
+void ULCODialogueSubsystem::BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey,
+	bool bStartedActOneRepeatConversation)
 {
 	PendingProgressTransaction.DialogueID = DialogueID;
 	PendingProgressTransaction.bStartedFirstConversation = bStartedFirstConversation;
+	PendingProgressTransaction.bStartedActOneRepeatConversation = bStartedActOneRepeatConversation;
 	PendingProgressTransaction.ProgressKey = ProgressKey.IsNone() ? DialogueID : ProgressKey;
 }
 
@@ -456,6 +459,10 @@ void ULCODialogueSubsystem::CommitDialogueProgressTransaction(FName DialogueID, 
 	if (bCompletedNormally && bCompletedFirstConversation && PendingProgressTransaction.bStartedFirstConversation)
 	{
 		CompletedFirstConversationNPCIds.Add(PendingProgressTransaction.ProgressKey);
+	}
+	if (bCompletedNormally && PendingProgressTransaction.bStartedActOneRepeatConversation)
+	{
+		CompletedActOneRepeatConversationNPCIds.Add(PendingProgressTransaction.ProgressKey);
 	}
 
 	PendingProgressTransaction.Reset();
@@ -684,12 +691,20 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 	GetChapterDialogueSettings(NPCId, NodePrefix, ProgressKey);
 
 	const bool bPlayFirstConversation = !CompletedFirstConversationNPCIds.Contains(ProgressKey);
+	const ULCOStorySubsystem* Story = GetStorySubsystem();
+	const bool bHasActOneRepeatStage = !bPlayFirstConversation && NodePrefix.IsEmpty()
+		&& Story && Story->GetCurrentChapterID() == LCOStoryIDs::Chapter1
+		&& HasDialogueFlowNode(NPCId, FName(TEXT("K04_DEFAULT_01")));
+	const bool bPlayPostK04Conversation = bHasActOneRepeatStage
+		&& Story->HasFlag(ELCOStoryFlag::K04) && CompletedActOneRepeatConversationNPCIds.Contains(ProgressKey);
+	if (bPlayPostK04Conversation) NodePrefix = TEXT("K04_");
 
 	UE_LOG(LogTemp, Log, TEXT("[LCODialogue] NPC dialogue: NPC = %s, NodePrefix = %s, ProgressKey = %s, First = %s"),
 		*NPCId.ToString(), NodePrefix.IsEmpty() ? TEXT("None") : *NodePrefix, *ProgressKey.ToString(),
 		bPlayFirstConversation ? TEXT("true") : TEXT("false"));
 
-	BeginDialogueProgressTransaction(NPCId, bPlayFirstConversation, ProgressKey);
+	BeginDialogueProgressTransaction(NPCId, bPlayFirstConversation, ProgressKey,
+		bHasActOneRepeatStage && !bPlayPostK04Conversation);
 
 	if (!DialogueWidget->OpenDialogue(NPC, Interactor, bPlayFirstConversation, NodePrefix))
 	{

@@ -2389,12 +2389,21 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 		int32 Count;
 	};
 	TArray<FCandidateGroup> Groups;
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
 
 	if (const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem())
 	{
 		for (const ELCONotebookCategory Category : DeductionCandidateCategories)
 		{
 			TArray<FLCONotebookEntry> Entries = Notebook->GetEntriesByCategory(Category);
+			if (Story && Category == ELCONotebookCategory::Deduction)
+			{
+				Entries.RemoveAll([Story](const FLCONotebookEntry& Entry)
+				{
+					return Story->HasCompletedAllDeductionUses(Entry.EntryID);
+				});
+			}
 			// The hidden wall number (6974) is a door code, not deduction evidence.
 			Entries.RemoveAll([](const FLCONotebookEntry& Entry) { return Entry.EntryID == FName(TEXT("E18")); });
 			if (const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))

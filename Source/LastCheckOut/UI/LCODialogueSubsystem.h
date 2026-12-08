@@ -29,6 +29,9 @@ struct FLCODialogueProgressTransaction
 	UPROPERTY(Transient)
 	bool bStartedFirstConversation = false;
 
+	UPROPERTY(Transient)
+	bool bStartedActOneRepeatConversation = false;
+
 	// 첫 대화 완료 기록에 쓸 이름 (1막: NPCId, 2막 이후: NPCId_Chapter2). 비어 있으면 DialogueID 사용
 	UPROPERTY(Transient)
 	FName ProgressKey = NAME_None;
@@ -37,6 +40,7 @@ struct FLCODialogueProgressTransaction
 	{
 		DialogueID = NAME_None;
 		bStartedFirstConversation = false;
+		bStartedActOneRepeatConversation = false;
 		ProgressKey = NAME_None;
 	}
 };
@@ -100,9 +104,17 @@ public:
 		HandleStoryStateFlagChanged(TEXT("C2_NotebookConfiscated"), IsNotebookConfiscated());
 	}
 
+	TArray<FName> GetCompletedActOneRepeatConversations() const { return CompletedActOneRepeatConversationNPCIds.Array(); }
+	void RestoreCompletedActOneRepeatConversations(const TArray<FName>& InIds)
+	{
+		CompletedActOneRepeatConversationNPCIds.Reset();
+		CompletedActOneRepeatConversationNPCIds.Append(InIds);
+	}
+
 	void ResetDialogueProgress()
 	{
 		CompletedFirstConversationNPCIds.Empty();
+		CompletedActOneRepeatConversationNPCIds.Reset();
 		SeniorCleanerStates.Empty();
 		ReadDialogueLines.Empty();
 	}
@@ -185,7 +197,8 @@ private:
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 	void TryCreateDialogue(APlayerController* PlayerController);
 	void CleanupDialogue();
-	void BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey = NAME_None);
+	void BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey = NAME_None,
+		bool bStartedActOneRepeatConversation = false);
 
 	// 현재 챕터에 맞는 NPC 대화 시작 노드 앞글자(OutNodePrefix)와 첫 대화 기록 이름(OutProgressKey)을 구함
 	// 2막 이후라도 CSV에 해당 챕터 노드(C2_FIRST_01)가 없으면 1막 대화를 그대로 사용
@@ -223,6 +236,9 @@ private:
 
 	UPROPERTY(Transient)
 	TSet<FName> CompletedFirstConversationNPCIds;
+
+	UPROPERTY(Transient)
+	TSet<FName> CompletedActOneRepeatConversationNPCIds;
 
 	UPROPERTY(Transient)
 	TSet<FString> ReadDialogueLines;

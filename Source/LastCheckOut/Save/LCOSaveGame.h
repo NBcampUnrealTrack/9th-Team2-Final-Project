@@ -97,6 +97,10 @@ public:
 	UPROPERTY()
 	TArray<FName> CompletedFirstConversations;
 
+	// Act 1 NPCs whose first repeat conversation was completed in this slot.
+	UPROPERTY()
+	TArray<FName> CompletedActOneRepeatConversations;
+
 	// Per-line replay skip history. Older saves start with an empty history.
 	UPROPERTY()
 	TArray<FString> ReadDialogueLines;

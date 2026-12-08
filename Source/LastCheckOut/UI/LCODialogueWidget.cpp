@@ -1091,6 +1091,11 @@ void ULCODialogueWidget::HandleChoiceSelected(FName ChoiceID)
 	}) : nullptr;
 	if (Choice)
 	{
+		if (!IsChoiceAvailable(*Choice))
+		{
+			RefreshChoices();
+			return;
+		}
 		if (!Choice->AlternateCondition.IsNone() && IsConditionMet(Choice->AlternateCondition))
 		{
 			SelectedTarget = Choice->AlternateTargetNodeID;
@@ -2029,11 +2034,23 @@ bool ULCODialogueWidget::IsExitChoice(const FLCODialogueChoiceRow& Choice) const
 	return Choice.ChoiceID == FName(TEXT("BYE")) || Choice.bEndConversation || IsEndNode(Choice.ChoiceTargetNodeID);
 }
 
+bool ULCODialogueWidget::IsChoiceAvailable(const FLCODialogueChoiceRow& Choice) const
+{
+	if (!IsConditionMet(Choice.Condition)) return false;
+	if (IsExitChoice(Choice)) return true;
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	FLCONotebookEntry Entry;
+	// Direct testimony questions use the awarded notebook entry ID as their choice ID.
+	return !Notebook || !Notebook->FindEntry(Choice.ChoiceID, Entry) || Entry.Category != ELCONotebookCategory::Testimony;
+}
+
 bool ULCODialogueWidget::HasAvailableQuestions(const FLCODialogueNode& ChoiceNode) const
 {
 	return ChoiceNode.Choices.ContainsByPredicate([this](const FLCODialogueChoiceRow& Choice)
 	{
-		return !IsExitChoice(Choice) && IsConditionMet(Choice.Condition);
+		return !IsExitChoice(Choice) && IsChoiceAvailable(Choice);
 	});
 }
 
@@ -2108,7 +2125,7 @@ void ULCODialogueWidget::RefreshChoices()
 
 	for (const FLCODialogueChoiceRow& Choice : Node->Choices)
 	{
-		if (!IsConditionMet(Choice.Condition))
+		if (!IsChoiceAvailable(Choice))
 		{
 			continue;
 		}

@@ -1,18 +1,88 @@
 #pragma once
 
+#include "Blueprint/UserWidget.h"
+#include "Components/TextBlock.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 namespace LCOControlHints
 {
-	inline FText GetConfirmKeyDisplayText(const UObject* WorldContextObject)
+	inline bool UsesGamepad(const UObject* Context)
 	{
-		const FKey InteractKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F);
-		const FText EnterLabel = FText::AsCultureInvariant(TEXT("Enter"));
-		if (!InteractKey.IsValid() || InteractKey == EKeys::Enter)
+		return ULCOGameSettingsSubsystem::UsesGamepadControlHintsForWorld(Context);
+	}
+
+	inline FText GetGamepadActionLabel(const UObject* Context, FName Action)
+	{
+		return ULCOGameSettingsSubsystem::GetGamepadButtonLabel(
+			ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(Context, Action));
+	}
+
+	inline FText GetActionKeyDisplayText(const UObject* Context, FName Action, const FKey& KeyboardFallback)
+	{
+		if (UsesGamepad(Context)) return GetGamepadActionLabel(Context, Action);
+		const FKey Key = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(Context, Action, KeyboardFallback);
+		return ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(Context, Key);
+	}
+
+	inline FText GetInteractHoldKeyDisplayText(const UObject* Context)
+	{
+		if (UsesGamepad(Context)) return GetGamepadActionLabel(Context, TEXT("Interact"));
+		const FKey Key = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(Context, TEXT("Interact"), EKeys::F);
+		return Key.IsMouseButton() ? FText::GetEmpty() : ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(Context, Key);
+	}
+
+	inline FText GetBackKeyDisplayText(const UObject* Context)
+	{
+		return UsesGamepad(Context) ? GetGamepadActionLabel(Context, TEXT("PadBack"))
+			: ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(Context);
+	}
+
+	inline void RefreshBackKeycaps(UUserWidget* Widget, UTextBlock* CancelKeycap)
+	{
+		if (CancelKeycap) CancelKeycap->SetText(GetBackKeyDisplayText(Widget));
+		if (UWidget* EscapeKeycap = Widget->GetWidgetFromName(TEXT("Keycap_Esc")))
 		{
-			return EnterLabel;
+			EscapeKeycap->SetVisibility(UsesGamepad(Widget) ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 		}
-		return FText::Join(FText::AsCultureInvariant(TEXT(" / ")),
-			ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(WorldContextObject, InteractKey), EnterLabel);
+	}
+
+	inline void RefreshMenuSelectKeycap(UUserWidget* Widget)
+	{
+		if (UTextBlock* Keycap = Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("Txt_Keycap_Enter"))))
+		{
+			Keycap->SetText(UsesGamepad(Widget) ? GetGamepadActionLabel(Widget, TEXT("PadConfirm"))
+				: FText::AsCultureInvariant(TEXT("Enter")));
+		}
+	}
+
+	inline FText GetTabKeyDisplayText(const UObject* Context)
+	{
+		return FText::AsCultureInvariant(UsesGamepad(Context) ? TEXT("L1/R1 · LB/RB") : TEXT("Tab"));
+	}
+
+	inline FText GetConfirmKeyDisplayText(const UObject* Context)
+	{
+		const FText Separator = FText::AsCultureInvariant(TEXT(" · "));
+		const FText ActionKeys = GetActionKeyDisplayText(Context, TEXT("Interact"), EKeys::F);
+		if (UsesGamepad(Context))
+		{
+			const FKey PadConfirm = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(Context, TEXT("PadConfirm"));
+			return PadConfirm == ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(Context, TEXT("Interact"))
+				? ActionKeys : FText::Join(Separator, ActionKeys, ULCOGameSettingsSubsystem::GetGamepadButtonLabel(PadConfirm));
+		}
+		const FKey Interact = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(Context, TEXT("Interact"), EKeys::F);
+		return Interact == EKeys::Enter ? ActionKeys
+			: FText::Join(Separator, ActionKeys, FText::AsCultureInvariant(TEXT("Enter")));
+	}
+
+	inline FKey GetDialogueLogGamepadKey(const UObject* Context)
+	{
+		const FKey Interact = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(Context, TEXT("Interact"));
+		const FKey Pause = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(Context, TEXT("PadPause"));
+		for (const FKey& Key : { EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Right })
+		{
+			if (Key != Interact && Key != Pause) return Key;
+		}
+		return EKeys::Gamepad_LeftThumbstick;
 	}
 }

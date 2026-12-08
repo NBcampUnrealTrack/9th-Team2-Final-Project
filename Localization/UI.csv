@@ -192,7 +192,7 @@ QUICKSLOT_GUIDE_SELECT,마우스로 방향 선택,Move the mouse to choose,マ�
 QUICKSLOT_CAMERA,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
 QUICKSLOT_LIGHT_NORMAL,일반,Normal,通常,普通,普通,Normal,Normale,Normal,Normal,Tavallinen
 QUICKSLOT_LIGHT_UV,UV,UV,UV,UV,UV,UV,UV,UV,UV,UV
-QUICKSLOT_GUIDE_RELEASE,Q를 떼면 사용,Release Q to use,Qを離して使用,松开Q键使用,放開Q鍵使用,Suelta Q para usar,Relâchez Q pour utiliser,Q loslassen zum Benutzen,Solte Q para usar,Päästä Q käyttääksesi
+QUICKSLOT_GUIDE_RELEASE,{0}를 떼면 사용,Release {0} to use,{0}を離して使用,松开{0}键使用,放開{0}鍵使用,Suelta {0} para usar,Relâchez {0} pour utiliser,{0} loslassen zum Benutzen,Solte {0} para usar,Päästä {0} käyttääksesi
 QUICKSLOT_GUIDE_UV,마우스 휠로 UV 전환,Mouse wheel: switch UV,マウスホイールでUV切替,鼠标滚轮切换UV,滑鼠滾輪切換UV,Rueda del ratón: cambiar UV,Molette : basculer UV,Mausrad: UV umschalten,Roda do mouse: alternar UV,Hiiren rulla: vaihda UV
 NOTIFICATION_ITEM_ACQUIRED_FORMAT,{0} 획득,Acquired {0},{0}を入手,获得{0},獲得{0},{0} obtenido,{0} obtenu,{0} erhalten,{0} adquirido,{0} saatu
 MONOLOGUE_SENSE_SUCCESS,여기... 뭔가 중요한 단서가 있는 것 같다.,There's something important here...,ここに...何か重要な手がかりがある気がする。,这里...好像有什么重要的线索。,這裡...好像有什麼重要的線索。,Aquí... hay algo importante.,Il y a quelque chose d'important ici...,Hier... ist etwas Wichtiges.,Aqui... há algo importante.,Täällä... on jotain tärkeää.
@@ -361,7 +361,7 @@ PHONE_TUT_TAB_FORMAT,{0} 탭,{0} tab,{0}タブ,{0}页,{0}頁,Pestaña {0},Onglet
 PHONE_TUT_CAMERA_TITLE,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
 PHONE_TUT_HOLD,꾹,Hold,長押し,按住,按住,Mantén,Maintenir,Halten,Segure,Pidä
 PHONE_TUT_CAMERA_1_CAP,휠에서 카메라 선택,Pick the camera on the wheel,ホイールでカメラを選択,在轮盘中选择相机,在輪盤中選擇相機,Elige la cámara en la rueda,Choisissez l'appareil sur la roue,Kamera im Rad wählen,Escolha a câmera na roda,Valitse kamera kiekosta
-PHONE_TUT_CAMERA_1_SUB,방향을 고르고 떼면 장착,Point the mouse and release to equip,マウスで選んで離すと装備,用鼠标选择，松开即装备,用滑鼠選擇，放開即裝備,Apunta con el ratón y suelta para equipar,Visez à la souris et relâchez pour équiper,Mit der Maus zeigen und loslassen,Aponte com o mouse e solte para equipar,Osoita hiirellä ja päästä irti
+PHONE_TUT_CAMERA_1_SUB,방향을 고른 뒤 버튼을 떼면 장착,Choose a direction and release to equip,方向を選んでボタンを離すと装備,选择方向后松开即可装备,選擇方向後放開即可裝備,Elige una dirección y suelta el botón para equipar,Choisissez une direction puis relâchez pour équiper,Richtung wählen und zum Ausrüsten loslassen,Escolha a direção e solte para equipar,Valitse suunta ja päästä irti varustaaksesi
 PHONE_TUT_CAMERA_2_KEY,단서에 조준,Aim at a clue,手がかりに向ける,对准线索,對準線索,Apunta a una pista,Visez un indice,Auf einen Hinweis zielen,Mire numa pista,Tähtää vihjeeseen
 PHONE_TUT_CAMERA_2_CAP,초점선이 맞물리면 촬영 가능,Shoot when the focus lines meet,ピント線が揃えば撮影できる,对焦线重合即可拍摄,對焦線重合即可拍攝,Dispara cuando el enfoque coincida,Déclenchez quand la mise au point s'aligne,Auslösen sobald der Fokus stimmt,Fotografe quando o foco se alinhar,Kuvaa kun tarkennus osuu kohdalleen
 PHONE_TUT_CAMERA_2_SUB,찍을 곳이면 프레임이 밝아진다,The frame brightens on something worth a photo,撮れる場所ならフレームが明るくなる,可拍摄时取景框会变亮,可拍攝時取景框會變亮,El marco se ilumina si vale la pena,Le cadre s'éclaire si ça vaut une photo,Der Rahmen leuchtet bei lohnenden Motiven,A moldura acende quando vale a foto,Kehys kirkastuu kun kohde kannattaa kuvata
@@ -450,3 +450,4 @@ wenn du nach dem Laufen kurz verschnaufst.","O leite ajuda mais a recuperar o f�
 quando você para de correr para descansar.","Maito auttaa palauttamaan kestävyyttä parhaiten,
 kun pysähdyt juoksun jälkeen vetämään henkeä."
 SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä
+SETTINGS_GAMEPAD_CONTROL_MODE,패드 조작 모드,Gamepad Control Mode,ゲームパッド操作モード,手柄操作模式,手把操作模式,Modo de control con mando,Mode manette,Gamepad-Steuerung,Modo de controle com gamepad,Peliohjaintila

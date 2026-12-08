@@ -50,7 +50,6 @@ enum class ELCOStoryFlag : uint8
 	K14 UMETA(DisplayName = "K14 실족사 투숙객의 사고 당일 행적"),
 	K15 UMETA(DisplayName = "K15 사고의 책임 소재"),
 	K16 UMETA(DisplayName = "K16 1981년 11월의 호텔"),
-	K17 UMETA(DisplayName = "K17 잠긴 산책로 입구"),
 };
 
 // 수첩 추리 탭 조합 결과

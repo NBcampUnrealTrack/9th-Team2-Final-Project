@@ -158,6 +158,7 @@ private:
 
 	UFUNCTION()
 	void HandleKeyMappingChanged(FName MappingName, FName SwappedMappingName);
+	void RefreshControlHints();
 
 	// 달성 조건 변화 감지
 	UFUNCTION()

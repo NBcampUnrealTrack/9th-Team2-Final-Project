@@ -330,6 +330,10 @@ public:
 	void SetCameraShakeEnabled(bool bEnable);
 
 	bool IsGameplayUIHidden() const;
+	bool UsesGamepadControlHints() const;
+	void SetUseGamepadControlHints(bool bUseGamepad);
+	static bool UsesGamepadControlHintsForWorld(const UObject* WorldContextObject);
+	FSimpleMulticastDelegate OnControlHintModeChanged;
 	void SetGameplayUIHidden(bool bHide);
 
 	// 카메라 흔들림 설정을 플레이어 카메라·캐릭터 헤드밥에 적용 (nullptr이면 모든 로컬 플레이어)

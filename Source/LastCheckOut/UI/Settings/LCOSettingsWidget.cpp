@@ -1,4 +1,5 @@
 #include "UI/Settings/LCOSettingsWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/Settings/LCOControlsSettingsPanel.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
@@ -116,6 +117,7 @@ void ULCOSettingsWidget::NativeConstruct()
 	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>())
 	{
 		Settings->OnKeyMappingChanged.AddUniqueDynamic(this, &ThisClass::HandleKeyMappingChanged);
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshLocalizedTexts);
 	}
 	InitializeLanguageOptions();
 	SelectCurrentLanguage();
@@ -190,6 +192,7 @@ void ULCOSettingsWidget::NativeDestruct()
 	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>())
 	{
 		Settings->OnKeyMappingChanged.RemoveDynamic(this, &ThisClass::HandleKeyMappingChanged);
+		Settings->OnControlHintModeChanged.RemoveAll(this);
 	}
 	UnbindLocalizationEvents();
 	RowHighlight.ClearAll();
@@ -669,7 +672,7 @@ void ULCOSettingsWidget::HandleKeyMappingChanged(FName /*MappingName*/, FName /*
 
 void ULCOSettingsWidget::RefreshLocalizedTexts()
 {
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{

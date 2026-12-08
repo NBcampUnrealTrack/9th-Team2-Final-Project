@@ -1,4 +1,5 @@
 #include "UI/LCOPhoneMenuWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOSaveSlotsWidget.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
@@ -67,6 +68,13 @@ void ULCOPhoneMenuWidget::HandleLanguageChanged(FName Language)
 
 void ULCOPhoneMenuWidget::RefreshMenuTexts()
 {
+	LCOControlHints::RefreshMenuSelectKeycap(this);
+	if (UTextBlock* BackKeycap = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Keycap_Esc"))))
+	{
+		BackKeycap->SetText(LCOControlHints::UsesGamepad(this)
+			? LCOControlHints::GetGamepadActionLabel(this, TEXT("PadBack"))
+			: FText::AsCultureInvariant(TEXT("Esc")));
+	}
 	if (Txt_MenuTitle)
 	{
 		Txt_MenuTitle->SetText(ResolveFeedbackText(TEXT("PHONE_TITLE"),

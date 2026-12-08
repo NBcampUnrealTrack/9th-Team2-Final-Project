@@ -1,4 +1,5 @@
 #include "UI/LCODialogueWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "UI/LCOTutorialSubsystem.h"
 #include "Core/LCOAudio.h"
@@ -257,9 +258,11 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 	const bool bShouldShow = !ActiveNodeID.IsNone() && !bAutoAdvanceActive && !bChoicesShown && !IsPhoneProgressBlocked();
 	const bool bReady = bShouldShow && !bIsTypewriting;
 
-	if (bShouldShow != bContinueHintShown)
+	const bool bGamepadHints = bShouldShow && LCOControlHints::UsesGamepad(this);
+	if (bShouldShow != bContinueHintShown || bGamepadHints != bContinueHintUsesGamepad)
 	{
 		bContinueHintShown = bShouldShow;
+		bContinueHintUsesGamepad = bGamepadHints;
 		ContinueHintElapsed = 0.f;
 
 		if (bShouldShow)
@@ -270,7 +273,8 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 				NextText = LocalizationSubsystem->GetUIText(ContinueHintTextKey);
 			}
 
-			FString HintString = FString::Printf(TEXT("[%s] %s"), *ContinueHintKeyLabel, *NextText.ToString());
+			const FText KeyLabel = LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F);
+			FString HintString = FString::Printf(TEXT("[%s] %s"), *KeyLabel.ToString(), *NextText.ToString());
 			if (!ContinueHintArrow.IsEmpty())
 			{
 				HintString += TEXT(" ") + ContinueHintArrow;
@@ -279,7 +283,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 			{
 				if (const ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 				{
-					HintString += TEXT("   [Ctrl] ") + Localization->GetUIText(TEXT("DIALOGUE_HINT_SKIP_READ")).ToString();
+					HintString += TEXT("  /  ") + Localization->GetUIText(TEXT("DIALOGUE_HINT_SKIP_READ")).ToString();
 				}
 			}
 			Text_ContinueHint->SetText(FText::FromString(HintString));
@@ -337,35 +341,24 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 {
 	if (bWaitingForExternalInput) return FReply::Handled();
 	const FKey InputKey = InKeyEvent.GetKey();
-	if (IsInViewport() && (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
-		|| (InputKey == EKeys::Escape && AreChoicesVisible())))
+	const FKey PadPause = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("PadPause"));
+	const bool bOptionsKey = InputKey == EKeys::Escape || InputKey == PadPause
+#if WITH_EDITOR
+		|| InputKey == EKeys::O
+#endif
+		;
+	const bool bAdvanceKey = GetAdvanceKeys().Contains(InputKey);
+	if (IsInViewport() && ((ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
+		&& (!bAdvanceKey || AreChoicesVisible())) || (InputKey == EKeys::Escape && AreChoicesVisible())))
 	{
 		if (!InKeyEvent.IsRepeat()) TryCancelChoice();
 		return FReply::Handled();
 	}
-	// 일시정지(메뉴 열림) 중에는 ESC / O(메뉴 닫기)만 통과, 나머지 대화 입력(F, Enter, 선택지, Ctrl 빨리 넘기기)은 막음
+	// 일시정지 중에는 메뉴를 닫는 입력만 통과한다.
 	if (IsInViewport() && IsDialogueActive() && UGameplayStatics::IsGamePaused(this)
-		&& InputKey != EKeys::Escape
-#if WITH_EDITOR
-		&& InputKey != EKeys::O
-#endif
-		)
+		&& !bOptionsKey)
 	{
 		StopFastForward();
-		return FReply::Handled();
-	}
-	if (IsInViewport() && IsDialogueActive() && (InputKey == EKeys::LeftControl || InputKey == EKeys::RightControl))
-	{
-		if (!CanFastForwardCurrentLine())
-		{
-			StopFastForward();
-		}
-		else if (!InKeyEvent.IsRepeat())
-		{
-			if (InputKey == EKeys::LeftControl) bLeftControlHeld = true;
-			else bRightControlHeld = true;
-			FastForwardElapsed = FMath::Max(0.01f, FastForwardInterval);
-		}
 		return FReply::Handled();
 	}
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey())) bPhoneFDown = true;
@@ -385,7 +378,19 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		}
 		return FReply::Handled();
 	}
-	if ((ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InputKey) || InputKey == EKeys::Enter || InputKey == EKeys::SpaceBar) && InKeyEvent.IsRepeat()) return FReply::Handled();
+	if (InputKey == LCOControlHints::GetDialogueLogGamepadKey(this) && IsInViewport() && IsDialogueActive())
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			if (ALCOPlayerController* PC = Cast<ALCOPlayerController>(GetOwningPlayer()))
+			{
+				StopFastForward();
+				PC->ToggleDialogueLog();
+			}
+		}
+		return FReply::Handled();
+	}
+	if (bAdvanceKey && InKeyEvent.IsRepeat()) return FReply::Handled();
 	// Only dialogue/options keys and mouse input may reach focused children or game input.
 	const FKey Key = InKeyEvent.GetKey();
 	// 선택지가 떠 있으면 선택지 이동(↑↓ / W S)과 선택(Enter / Space)도 허용
@@ -394,11 +399,8 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 			|| Key == EKeys::Enter || Key == EKeys::SpaceBar
 			|| Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down
 			|| Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down);
-	const bool bAllowedInput = Key == EKeys::Escape
-#if WITH_EDITOR
-		|| Key == EKeys::O
-#endif
-		|| Key == EKeys::L || Key == EKeys::Enter || Key == EKeys::SpaceBar || ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key) || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key) || Key.IsMouseButton() || bChoiceInput;
+	const bool bAllowedInput = bOptionsKey || bAdvanceKey || Key == EKeys::L
+		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key) || Key.IsMouseButton() || bChoiceInput;
 	if (IsInViewport() && IsDialogueActive() && !bAllowedInput)
 	{
 		return FReply::Handled();
@@ -414,8 +416,9 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (IsInViewport() && (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton
-		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton())))
+	const FKey Key = InMouseEvent.GetEffectingButton();
+	if (IsInViewport() && (Key == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key))
+		&& (AreChoicesVisible() || !GetAdvanceKeys().Contains(Key)))
 	{
 		TryCancelChoice();
 		return FReply::Handled();
@@ -488,11 +491,8 @@ void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID
 
 FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::LeftControl || InKeyEvent.GetKey() == EKeys::RightControl)
+	if (ReleaseAdvanceHold(InKeyEvent.GetKey()))
 	{
-		if (InKeyEvent.GetKey() == EKeys::LeftControl) bLeftControlHeld = false;
-		else bRightControlHeld = false;
-		if (!bLeftControlHeld && !bRightControlHeld) StopFastForward();
 		return FReply::Handled();
 	}
 	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
@@ -522,27 +522,73 @@ void ULCODialogueWidget::ReleaseTutorialInput()
 	if (bResume && IsDialogueActive()) AdvanceDialogue(false);
 }
 
+TArray<FKey, TInlineAllocator<6>> ULCODialogueWidget::GetAdvanceKeys() const
+{
+	TArray<FKey, TInlineAllocator<6>> Keys;
+	Keys.Add(ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F));
+	Keys.AddUnique(EKeys::Enter);
+	Keys.AddUnique(EKeys::SpaceBar);
+	Keys.AddUnique(EKeys::LeftMouseButton);
+	Keys.AddUnique(ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Interact")));
+	Keys.AddUnique(ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("PadConfirm")));
+	return Keys;
+}
+
+bool ULCODialogueWidget::CanAdvanceFromInput() const
+{
+	return IsInViewport() && IsDialogueActive() && !ActiveNodeID.IsNone() && !AreChoicesVisible()
+		&& !bAutoAdvanceActive && !bWaitingForExternalInput && !IsPhoneProgressBlocked()
+		&& !UGameplayStatics::IsGamePaused(this);
+}
+
+bool ULCODialogueWidget::BeginAdvanceHold(const FKey& Key)
+{
+	if (HeldAdvanceKey.IsValid() || !CanAdvanceFromInput()) return false;
+	HeldAdvanceKey = Key;
+	bAdvanceHoldTriggered = false;
+	FastForwardElapsed = 0.f;
+	return true;
+}
+
+bool ULCODialogueWidget::ReleaseAdvanceHold(const FKey& Key)
+{
+	if (Key != HeldAdvanceKey) return false;
+	const bool bTap = !bAdvanceHoldTriggered;
+	StopFastForward();
+	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, Key)) bPhoneFDown = false;
+	if (bTap && CanAdvanceFromInput())
+	{
+		AdvanceFromInput();
+	}
+	return true;
+}
+
 void ULCODialogueWidget::StopFastForward()
 {
-	// Repeats cannot re-arm this; resuming requires a new Ctrl key-down.
-	bLeftControlHeld = false;
-	bRightControlHeld = false;
+	HeldAdvanceKey = FKey();
+	bAdvanceHoldTriggered = false;
 	FastForwardElapsed = 0.f;
 }
 
 void ULCODialogueWidget::TickFastForward(float DeltaSeconds)
 {
-	if (!bLeftControlHeld && !bRightControlHeld) return;
+	if (!HeldAdvanceKey.IsValid()) return;
 	APlayerController* PC = GetOwningPlayer();
-	if (!IsInViewport() || !IsDialogueActive() || !PC
-		|| (!HasUserFocus(PC) && !HasUserFocusedDescendants(PC))
-		|| UGameplayStatics::IsGamePaused(this) || !CanFastForwardCurrentLine())
+	if (!CanAdvanceFromInput() || !PC
+		|| (HeldAdvanceKey.IsMouseButton() ? !HasMouseCapture() : (!HasUserFocus(PC) && !HasUserFocusedDescendants(PC))))
 	{
 		StopFastForward();
 		return;
 	}
 	FastForwardElapsed += DeltaSeconds;
-	if (FastForwardElapsed < FMath::Max(0.01f, FastForwardInterval)) return;
+	const float Interval = bAdvanceHoldTriggered ? FMath::Max(0.01f, FastForwardInterval) : SkipHoldSeconds;
+	if (FastForwardElapsed < Interval) return;
+	bAdvanceHoldTriggered = true;
+	if (!CanFastForwardCurrentLine())
+	{
+		StopFastForward();
+		return;
+	}
 	// At most one existing dialogue action per tick; never catch up in an unbounded loop.
 	FastForwardElapsed = 0.f;
 	ClearAutoAdvanceTimer();
@@ -645,50 +691,70 @@ void ULCODialogueWidget::ResetPhonePresentation()
 
 FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsInViewport() && (ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InKeyEvent.GetKey()) || InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::SpaceBar))
+	const FKey Key = InKeyEvent.GetKey();
+	if (IsInViewport() && GetAdvanceKeys().Contains(Key))
 	{
-		if (IsPhoneProgressBlocked() || InKeyEvent.IsRepeat()) return FReply::Handled();
-		if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
-		if (bAutoAdvanceActive) return FReply::Handled();
-		if (bIsTypewriting)
-		{
-			FinishTypewriter();
-		}
-		else
-		{
-			AdvanceDialogue();
-		}
+		if (!InKeyEvent.IsRepeat()) BeginAdvanceHold(Key);
 		return FReply::Handled();
 	}
 
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
+void ULCODialogueWidget::AdvanceFromInput()
+{
+	if (bIsTypewriting)
+	{
+		FinishTypewriter();
+	}
+	else
+	{
+		AdvanceDialogue();
+	}
+}
+
 FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton
-		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
+	const FKey Key = InMouseEvent.GetEffectingButton();
+	if (IsInViewport() && GetAdvanceKeys().Contains(Key))
 	{
-		TryCancelChoice();
-		return FReply::Handled();
-	}
-	if (IsPhoneProgressBlocked()) return FReply::Handled();
-	if (UGameplayStatics::IsGamePaused(this)) return FReply::Handled();
-	if (IsInViewport() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, InMouseEvent.GetEffectingButton()) && !ActiveNodeID.IsNone())
-	{
-		if (bAutoAdvanceActive) return FReply::Handled();
-		if (bIsTypewriting)
+		if (BeginAdvanceHold(Key))
 		{
-			FinishTypewriter();
-		}
-		else
-		{
-			AdvanceDialogue();
+			CapturedAdvanceMouseKey = Key;
+			return FReply::Handled().CaptureMouse(TakeWidget());
 		}
 		return FReply::Handled();
 	}
 
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+FReply ULCODialogueWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (CanAdvanceFromInput() && GetAdvanceKeys().Contains(InMouseEvent.GetEffectingButton()))
+	{
+		return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	}
+	return Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
+}
+
+FReply ULCODialogueWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const FKey Key = InMouseEvent.GetEffectingButton();
+	if (CapturedAdvanceMouseKey.IsValid() && Key == CapturedAdvanceMouseKey)
+	{
+		CapturedAdvanceMouseKey = FKey();
+		ReleaseAdvanceHold(Key);
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+}
+
+void ULCODialogueWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	CapturedAdvanceMouseKey = FKey();
+	if (HeldAdvanceKey.IsMouseButton()) StopFastForward();
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
 }
 
 bool ULCODialogueWidget::OpenDialogue(ALCONPCBase* InNPC, AActor* InInteractor, bool bPlayFirstConversation, const FString& NodePrefix)

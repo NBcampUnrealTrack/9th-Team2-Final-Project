@@ -211,7 +211,7 @@ void ULCOTutorialSubsystem::ShowCard(APlayerController* PC, FName TutorialId)
 	// 상호작용(F)으로 증거를 줍다가 뜬 경우: F를 한 번 뗀 뒤부터 홀드 인정
 	const FKey InteractKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F);
 	const bool bFHeld = (InteractKey != EKeys::LeftMouseButton && PC->IsInputKeyDown(InteractKey))
-		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+		|| PC->IsInputKeyDown(ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Interact")));
 	Card->BeginStandaloneHold(HoldToCloseSeconds, bFHeld, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCardHoldComplete));
 	Card->AddToViewport(TutorialCardZOrder);
 

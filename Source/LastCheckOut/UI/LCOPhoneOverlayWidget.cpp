@@ -1,4 +1,5 @@
 #include "UI/LCOPhoneOverlayWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -573,9 +574,7 @@ FText ULCOPhoneOverlayWidget::ResolveUIText(const TCHAR* Key, const FText& Fallb
 
 FText ULCOPhoneOverlayWidget::ResolveKeyText(FName MappingName, const FKey& DefaultKey) const
 {
-	// 설정창에서 바꾼 키를 그대로 보여 줌
-	const FKey Key = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, MappingName, DefaultKey);
-	return ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(this, Key);
+	return LCOControlHints::GetActionKeyDisplayText(this, MappingName, DefaultKey);
 }
 
 UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* FontObject, float Size, float Alpha)
@@ -886,12 +885,12 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		HoldRing->SetPicto(ELCOTutorialPicto::HoldRing);
 		HoldSize->SetContent(HoldRing);
 		HoldKey->AddChildToOverlay(HoldSize);
-		if (UOverlaySlot* S = HoldKey->AddChildToOverlay(MakeText(ResolveKeyText(TEXT("Interact"), EKeys::F), FontTitle, 12.f, 1.f)))
-		{
-			S->SetHorizontalAlignment(HAlign_Center);
-			S->SetVerticalAlignment(VAlign_Center);
-		}
 		if (UHorizontalBoxSlot* S = Footer->AddChildToHorizontalBox(HoldKey)) S->SetVerticalAlignment(VAlign_Center);
+		if (UHorizontalBoxSlot* S = Footer->AddChildToHorizontalBox(MakeKeyCap(LCOControlHints::GetInteractHoldKeyDisplayText(this))))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+			S->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+		}
 
 		UTextBlock* HoldText = MakeText(Text(TEXT("PHONE_TUT_HOLD_CLOSE"), NSLOCTEXT("LCOPhoneTutorial", "HoldClose", "길게 눌러 닫기")), FontPen, 19.f, 0.8f);
 		if (UHorizontalBoxSlot* S = Footer->AddChildToHorizontalBox(HoldText))

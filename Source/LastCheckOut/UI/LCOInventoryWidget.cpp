@@ -115,12 +115,14 @@ FReply ULCOInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 		if (!InKeyEvent.IsRepeat()) CloseInventory();
 		return FReply::Handled();
 	}
-	if (IsInViewport() && InKeyEvent.GetKey() == EKeys::Tab)
+	const FKey Key = InKeyEvent.GetKey();
+	if (IsInViewport() && (Key == EKeys::Tab || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder))
 	{
 		// 길게 누른 반복 입력은 무시 (탭이 빠르게 넘어가지 않게), 그래도 소비해서 Slate 이동 / IA_Sense로 안 넘어가게
 		if (!InKeyEvent.IsRepeat())
 		{
-			CycleTab(InKeyEvent.IsShiftDown() ? -1 : 1);
+			const bool bPreviousTab = Key == EKeys::Gamepad_LeftShoulder || (Key == EKeys::Tab && InKeyEvent.IsShiftDown());
+			CycleTab(bPreviousTab ? -1 : 1);
 		}
 		return FReply::Handled();
 	}
@@ -566,7 +568,11 @@ void ULCOInventoryWidget::RefreshLocalizedTexts()
 	{
 		SelectKeycap->SetText(LCOControlHints::GetConfirmKeyDisplayText(this));
 	}
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	if (UTextBlock* TabKeycap = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Keycap_Tab"))))
+	{
+		TabKeycap->SetText(LCOControlHints::GetTabKeyDisplayText(this));
+	}
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)

@@ -1,4 +1,5 @@
 #include "UI/LCOPauseMenuWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOLoadingSubsystem.h"
 
 #include "Components/Button.h"
@@ -582,6 +583,10 @@ void ULCOPauseMenuWidget::HandleLanguageChanged(FName NewLanguage)
 
 void ULCOPauseMenuWidget::BindLocalizationEvents()
 {
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshLocalizedTexts);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -591,6 +596,10 @@ void ULCOPauseMenuWidget::BindLocalizationEvents()
 
 void ULCOPauseMenuWidget::UnbindLocalizationEvents()
 {
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.RemoveAll(this);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -599,7 +608,8 @@ void ULCOPauseMenuWidget::UnbindLocalizationEvents()
 
 void ULCOPauseMenuWidget::RefreshLocalizedTexts()
 {
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	LCOControlHints::RefreshMenuSelectKeycap(this);
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{

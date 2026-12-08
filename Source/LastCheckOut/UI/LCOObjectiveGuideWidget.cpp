@@ -1,4 +1,5 @@
 #include "UI/LCOObjectiveGuideWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Notebook/LCONotebookSubsystem.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -543,6 +544,15 @@ FText ULCOObjectiveGuideWidget::GetUIText(FName Key) const
 
 TArray<FString> ULCOObjectiveGuideWidget::BuildKeyNames(const FLCOControlHintEntry& Entry) const
 {
+	if (LCOControlHints::UsesGamepad(this))
+	{
+		const FName PadAction = Entry.MappingNames.Contains(FName(TEXT("Move_Forward"))) ? FName(TEXT("Move"))
+			: (Entry.MappingNames.IsEmpty() ? NAME_None : Entry.MappingNames[0]);
+		const FKey PadKey = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, PadAction);
+		return PadKey.IsValid() ? TArray<FString>{ ULCOGameSettingsSubsystem::GetGamepadButtonLabel(PadKey).ToString() }
+			: TArray<FString>();
+	}
+
 	TMap<FName, FKey> CurrentKeys;
 	if (const UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -562,7 +572,7 @@ TArray<FString> ULCOObjectiveGuideWidget::BuildKeyNames(const FLCOControlHintEnt
 		{
 			if (Key->IsValid())
 			{
-				KeyNames.Add(Key->GetDisplayName(false).ToString());
+				KeyNames.Add(ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(this, *Key).ToString());
 			}
 		}
 	}
@@ -585,7 +595,6 @@ TArray<FString> ULCOObjectiveGuideWidget::BuildKeyNames(const FLCOControlHintEnt
 		}
 	}
 
-	// 키 하나가 키캡 하나 (이동 = W A S D 네 개)
 	return KeyNames;
 }
 

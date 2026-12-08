@@ -225,6 +225,8 @@ void ULCOObjectiveGuideSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		if (ULCOGameSettingsSubsystem* GameSettings = GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>())
 		{
 			GameSettings->OnKeyMappingChanged.AddUniqueDynamic(this, &ThisClass::HandleKeyMappingChanged);
+			GameSettings->OnGamepadBindingsChanged.AddUObject(this, &ThisClass::RefreshControlHints);
+			GameSettings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshControlHints);
 		}
 		if (ULCONotebookSubsystem* Notebook = GameInstance->GetSubsystem<ULCONotebookSubsystem>())
 		{
@@ -271,6 +273,8 @@ void ULCOObjectiveGuideSubsystem::Deinitialize()
 		if (ULCOGameSettingsSubsystem* GameSettings = GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>())
 		{
 			GameSettings->OnKeyMappingChanged.RemoveDynamic(this, &ThisClass::HandleKeyMappingChanged);
+			GameSettings->OnGamepadBindingsChanged.RemoveAll(this);
+			GameSettings->OnControlHintModeChanged.RemoveAll(this);
 		}
 		if (ULCONotebookSubsystem* Notebook = GameInstance->GetSubsystem<ULCONotebookSubsystem>())
 		{
@@ -928,6 +932,11 @@ void ULCOObjectiveGuideSubsystem::HandleLanguageChanged(FName NewLanguage)
 }
 
 void ULCOObjectiveGuideSubsystem::HandleKeyMappingChanged(FName MappingName, FName SwappedMappingName)
+{
+	RefreshControlHints();
+}
+
+void ULCOObjectiveGuideSubsystem::RefreshControlHints()
 {
 	if (GuideWidget)
 	{

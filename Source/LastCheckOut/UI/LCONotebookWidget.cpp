@@ -2313,7 +2313,11 @@ void ULCONotebookWidget::RefreshStaticLabels()
 	{
 		SelectKeycap->SetText(LCOControlHints::GetConfirmKeyDisplayText(this));
 	}
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	if (UTextBlock* TabKeycap = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Keycap_Tab"))))
+	{
+		TabKeycap->SetText(LCOControlHints::GetTabKeyDisplayText(this));
+	}
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 
 	if (!WidgetTree)
 	{
@@ -2825,10 +2829,21 @@ FText ULCONotebookWidget::GetEntryGroupHeaderText(FName GroupID) const
 
 void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText& InTitle)
 {
+	const FVector2D RightPageTextOffset(-20.f, 0.f);
+	if (Scroll_DeductionResult)
+	{
+		Scroll_DeductionResult->SetRenderTranslation(RightPageTextOffset);
+	}
+	else if (Txt_DeductionResult)
+	{
+		Txt_DeductionResult->SetRenderTranslation(RightPageTextOffset);
+	}
+
 	const bool bHasTitle = !InTitle.IsEmpty();
 
 	if (Txt_DeductionResultTitle)
 	{
+		Txt_DeductionResultTitle->SetRenderTranslation(RightPageTextOffset);
 		Txt_DeductionResultTitle->SetText(InTitle);
 		Txt_DeductionResultTitle->SetVisibility(bHasTitle ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
@@ -3320,6 +3335,7 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	}
 
 	const FKey Key = InKeyEvent.GetKey();
+	const bool bTabKey = Key == EKeys::Tab || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder;
 	if (bEntryReaderOpen && (Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key)))
 	{
 		if (!InKeyEvent.IsRepeat()) ReturnToEntryList();
@@ -3333,7 +3349,7 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 			FocusInitial();
 			return FReply::Handled();
 		}
-		if (Key == EKeys::Tab)
+		if (bTabKey)
 		{
 			return FReply::Handled();
 		}
@@ -3348,7 +3364,7 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	// 여닫는 연출 중: 이동·선택·탭 키 무시 (J / Esc는 그대로 → 닫기)
 	if (BookAnimState != EBookAnimState::None)
 	{
-		const bool bMenuKey = Key == EKeys::Tab || Key == EKeys::Enter || Key == EKeys::SpaceBar
+		const bool bMenuKey = bTabKey || Key == EKeys::Enter || Key == EKeys::SpaceBar
 			|| (!Key.IsMouseButton() && ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(this, Key))
 			|| Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right
 			|| Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D;
@@ -3359,11 +3375,12 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	}
 
 	// Tab / Shift+Tab: 큰 탭 전환 (인벤토리와 같음). Slate Tab 이동과 IA_Sense(Tab)로 안 넘어가게 항상 소비
-	if (Key == EKeys::Tab)
+	if (bTabKey)
 	{
 		if (!InKeyEvent.IsRepeat())
 		{
-			CycleTab(InKeyEvent.IsShiftDown() ? -1 : 1);
+			const bool bPreviousTab = Key == EKeys::Gamepad_LeftShoulder || (Key == EKeys::Tab && InKeyEvent.IsShiftDown());
+			CycleTab(bPreviousTab ? -1 : 1);
 		}
 		return FReply::Handled();
 	}

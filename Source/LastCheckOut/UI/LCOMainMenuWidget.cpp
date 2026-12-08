@@ -1,4 +1,5 @@
 #include "LCOMainMenuWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOSaveSlotsWidget.h"
 #include "UI/LCOTeamIntroWidget.h"
 #include "Engine/World.h"
@@ -817,6 +818,10 @@ void ULCOMainMenuWidget::BindLocalizationEvents()
 		return;
 	}
 
+	if (ULCOGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>())
+	{
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshLocalizedText);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -832,6 +837,10 @@ void ULCOMainMenuWidget::UnbindLocalizationEvents()
 		return;
 	}
 
+	if (ULCOGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<ULCOGameSettingsSubsystem>())
+	{
+		Settings->OnControlHintModeChanged.RemoveAll(this);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -840,6 +849,7 @@ void ULCOMainMenuWidget::UnbindLocalizationEvents()
 
 void ULCOMainMenuWidget::RefreshLocalizedText()
 {
+	LCOControlHints::RefreshMenuSelectKeycap(this);
 	const UGameInstance* GameInstance = GetGameInstance();
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GameInstance
 		? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>()

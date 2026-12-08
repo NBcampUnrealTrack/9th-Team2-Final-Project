@@ -1,9 +1,18 @@
 #include "UI/LCOInteractionWidget.h"
 
+#include "Components/Border.h"
 #include "Components/TextBlock.h"
+#include "UI/LCOControlHints.h"
 
 void ULCOInteractionWidget::ShowInteraction(const FText& Prompt)
 {
+	if (const UBorder* Keycap = Cast<UBorder>(GetWidgetFromName(TEXT("Border_KeyCap"))))
+	{
+		if (UTextBlock* KeyLabel = Cast<UTextBlock>(Keycap->GetContent()))
+		{
+			KeyLabel->SetText(LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F));
+		}
+	}
 	if (PromptTextBlock)
 	{
 		PromptTextBlock->SetText(Prompt);

@@ -1,4 +1,5 @@
 #include "UI/LCODialogueLogWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -263,7 +264,8 @@ FReply ULCODialogueLogWidget::NativeOnKeyDown(const FGeometry& InGeometry, const
 	const FKey Key = InKeyEvent.GetKey();
 
 	// L / ESC: 로그 창만 닫음 (여기서 처리하므로 ESC가 일시정지 메뉴로 넘어가지 않음)
-	if (Key == EKeys::L || Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()))
+	if (Key == EKeys::L || Key == LCOControlHints::GetDialogueLogGamepadKey(this) || Key == EKeys::Escape
+		|| ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key))
 	{
 		if (!InKeyEvent.IsRepeat())
 		{
@@ -272,12 +274,14 @@ FReply ULCODialogueLogWidget::NativeOnKeyDown(const FGeometry& InGeometry, const
 		return FReply::Handled();
 	}
 
-	if (Key == EKeys::Up || Key == EKeys::W)
+	if (Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up
+		|| Key == EKeys::Gamepad_LeftStick_Up)
 	{
 		ScrollBy(-KeyboardScrollStep);
 		return FReply::Handled();
 	}
-	if (Key == EKeys::Down || Key == EKeys::S)
+	if (Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down
+		|| Key == EKeys::Gamepad_LeftStick_Down)
 	{
 		ScrollBy(KeyboardScrollStep);
 		return FReply::Handled();

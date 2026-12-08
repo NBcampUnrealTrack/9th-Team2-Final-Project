@@ -684,8 +684,7 @@ bool ULCOQuickSlotComponent::IsWheelEntryAvailable(int32 WheelIndex) const
 	}
 	if (WheelIndex == WheelCameraIndex)
 	{
-		const UInventoryComponent* Inventory = GetInventory();
-		return Inventory && Inventory->HasItem(CameraItemID);
+		return !IsCameraBlocked();
 	}
 	if (WheelIndex == WheelFlashlightIndex)
 	{

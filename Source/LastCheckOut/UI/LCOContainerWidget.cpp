@@ -1,4 +1,5 @@
 #include "UI/LCOContainerWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Player/LCOPlayerController.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "Kismet/GameplayStatics.h"
@@ -713,9 +714,8 @@ void ULCOContainerWidget::RefreshLocalizedTexts()
 		EmptyText->SetText(LocalizationSubsystem->GetUIText(TEXT("CONTAINER_EMPTY")));
 	}
 
-	if (Txt_Keycap_Interact) Txt_Keycap_Interact->SetText(ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(this,
-		ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F)));
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	if (Txt_Keycap_Interact) Txt_Keycap_Interact->SetText(LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F));
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 	if (Txt_KeyHint_Take)
 	{
 		// UI.csv CONTAINER_TAKE (꺼내기)

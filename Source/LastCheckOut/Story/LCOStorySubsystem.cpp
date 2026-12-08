@@ -154,7 +154,6 @@ void ULCOStorySubsystem::BuildUnlockRules()
 
 	// [실족사]
 	AddUnlockRule(F::K08, { TEXT("E01"), TEXT("E02") }, {});
-	AddUnlockRule(F::K17, { TEXT("E01"), TEXT("E09") }, {});
 	AddUnlockRule(F::K14, {}, { F::T04, F::T06 });
 	AddUnlockRule(F::K04, {}, { F::K08, F::K14 });
 	AddUnlockRule(F::K06, { TEXT("E09") }, { F::T05 });
@@ -426,18 +425,6 @@ void ULCOStorySubsystem::RecordFlagToNotebook(ELCOStoryFlag Flag) const
 	ULCONotebookSubsystem* NotebookSubsystem = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>();
 	if (!NotebookSubsystem)
 	{
-		return;
-	}
-
-	if (Flag == ELCOStoryFlag::K17)
-	{
-		FLCONotebookEntry Deduction;
-		Deduction.EntryID = GetFlagName(Flag);
-		Deduction.Category = ELCONotebookCategory::Deduction;
-		// Notebook.csv provides localized title and description via the entry ID.
-		Deduction.Title = NSLOCTEXT("Notebook", "TrailGateTitle", "잠긴 산책로 입구");
-		Deduction.Description = NSLOCTEXT("Notebook", "TrailGateDescription", "사고 당일 산책로 정문은 잠겨 있었다. 호텔 안에서 직원용 통로를 확인해 보자.");
-		NotebookSubsystem->AddEntry(Deduction);
 		return;
 	}
 

@@ -1032,6 +1032,27 @@ void ULCOGameSettingsSubsystem::SetGameplayUIHidden(bool bHide)
 	}
 }
 
+bool ULCOGameSettingsSubsystem::UsesGamepadControlHints() const
+{
+	return Settings && Settings->bUseGamepadControlHints;
+}
+
+bool ULCOGameSettingsSubsystem::UsesGamepadControlHintsForWorld(const UObject* WorldContextObject)
+{
+	const UGameInstance* GI = UGameplayStatics::GetGameInstance(WorldContextObject);
+	const ULCOGameSettingsSubsystem* Settings = GI ? GI->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr;
+	return Settings && Settings->UsesGamepadControlHints();
+}
+
+void ULCOGameSettingsSubsystem::SetUseGamepadControlHints(bool bUseGamepad)
+{
+	if (!Settings || Settings->bUseGamepadControlHints == bUseGamepad) return;
+	Settings->bUseGamepadControlHints = bUseGamepad;
+	SaveSettings();
+	OnSettingsChanged.Broadcast();
+	OnControlHintModeChanged.Broadcast();
+}
+
 bool ULCOGameSettingsSubsystem::IsCameraShakeEnabled() const
 {
 	return Settings ? Settings->bCameraShakeEnabled : true;
@@ -1155,7 +1176,10 @@ void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
 	Settings->bInvertLookY = Defaults->bInvertLookY;
 	Settings->bCameraShakeEnabled = Defaults->bCameraShakeEnabled;
 	Settings->bHideGameplayUI = Defaults->bHideGameplayUI;
+	const bool bHintModeChanged = Settings->bUseGamepadControlHints != Defaults->bUseGamepadControlHints;
+	Settings->bUseGamepadControlHints = Defaults->bUseGamepadControlHints;
 	SaveSettings();
+	if (bHintModeChanged) OnControlHintModeChanged.Broadcast();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
 	{
@@ -1298,7 +1322,7 @@ FKey ULCOGameSettingsSubsystem::GetBoundKey(FName MappingName, FKey Fallback) co
 
 bool ULCOGameSettingsSubsystem::IsConfirmKey(const FKey& Key) const
 {
-	return Key == GetBoundKey(TEXT("Interact"), EKeys::F) || Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+	return Key == GetBoundKey(TEXT("Interact"), EKeys::F) || Key == EKeys::LeftMouseButton || Key == GetGamepadKey(TEXT("Interact")) || Key == GetGamepadKey(TEXT("PadConfirm"));
 }
 
 bool ULCOGameSettingsSubsystem::IsCancelKey(const FKey& Key) const
@@ -1315,6 +1339,7 @@ FKey ULCOGameSettingsSubsystem::GetBoundKeyForWorld(const UObject* WorldContextO
 
 FText ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
+	if (Key.IsGamepadKey()) return GetGamepadButtonLabel(Key);
 	if (Key != EKeys::LeftMouseButton && Key != EKeys::RightMouseButton) return Key.GetDisplayName(false);
 	const FName TextKey = Key == EKeys::LeftMouseButton ? TEXT("PHONE_TUT_KEY_LMB") : TEXT("PHONE_TUT_KEY_RMB");
 	const UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
@@ -1337,7 +1362,8 @@ FText ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(const UObject* 
 bool ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
 	return Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F)
-		|| Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+		|| Key == EKeys::LeftMouseButton || Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("Interact"))
+		|| Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("PadConfirm"));
 }
 
 bool ULCOGameSettingsSubsystem::IsCancelKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
@@ -1348,7 +1374,8 @@ bool ULCOGameSettingsSubsystem::IsCancelKeyForWorld(const UObject* WorldContextO
 
 bool ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
-	return Key != EKeys::LeftMouseButton && IsConfirmKeyForWorld(WorldContextObject, Key);
+	return !Key.IsMouseButton() && (Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F)
+		|| Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("Interact")));
 }
 
 namespace
@@ -1416,6 +1443,8 @@ FKey ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(const UObject* WorldContex
 
 FText ULCOGameSettingsSubsystem::GetGamepadButtonLabel(const FKey& Key)
 {
+	if (Key == EKeys::Gamepad_Left2D) return FText::AsCultureInvariant(TEXT("LS"));
+	if (Key == EKeys::Gamepad_Right2D) return FText::AsCultureInvariant(TEXT("RS"));
 	if (Key == EKeys::Gamepad_FaceButton_Bottom) return FText::FromString(TEXT("A / ×"));
 	if (Key == EKeys::Gamepad_FaceButton_Right) return FText::FromString(TEXT("B / ○"));
 	if (Key == EKeys::Gamepad_FaceButton_Left) return FText::FromString(TEXT("X / □"));

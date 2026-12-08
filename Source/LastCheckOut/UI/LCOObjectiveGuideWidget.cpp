@@ -672,18 +672,14 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	APlayerController* PC = GetOwningPlayer();
 	const ALCOWaypointMarker* CurrentMarker = Marker.Get();
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	const float Distance = (Pawn && CurrentMarker) ? FVector::Dist(Pawn->GetActorLocation(), CurrentMarker->GetMarkerBaseLocation()) : TNumericLimits<float>::Max();
-
-	// 목표 패널의 거리 줄 (화면 마커를 꺼 둔 경우에도 표시, 달성 연출 중에는 숨김)
-	SetObjectiveDistance((Pawn && CurrentMarker && !bCompleting) ? Distance / 100.f : -1.f);
-
 	// 달성 연출이 시작되면 마커는 바로 사라짐
-	if (!PC || !CurrentMarker || !CurrentMarker->IsMarkerEnabled() || bCompleting)
+	if (!Pawn || !CurrentMarker || !CurrentMarker->IsMarkerEnabled() || bCompleting)
 	{
 		SetMarkerMode(false, FVector2D::ZeroVector, 0.f, 0.f, 0.f);
 		return;
 	}
 
+	const float Distance = FVector::Dist(Pawn->GetActorLocation(), CurrentMarker->GetMarkerBaseLocation());
 	const FVector TargetLocation = CurrentMarker->GetMarkerWorldLocation();
 
 	// 가까워지면 서서히 사라짐
@@ -698,6 +694,7 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	const FVector2D ScreenSize = UWidgetLayoutLibrary::GetViewportSize(this) / ViewportScale;
 	if (ScreenSize.X <= 0.f || ScreenSize.Y <= 0.f)
 	{
+		SetMarkerMode(false, FVector2D::ZeroVector, 0.f, 0.f, 0.f);
 		return;
 	}
 
@@ -706,7 +703,7 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
 	const FVector Local = ViewRotation.UnrotateVector(TargetLocation - ViewLocation); // X = 앞, Y = 오른쪽, Z = 위
 
-	FVector2D ScreenPixel;
+	FVector2D ScreenPixel = FVector2D::ZeroVector;
 	const bool bInFront = Local.X > 0.f;
 	const bool bProjected = bInFront && UGameplayStatics::ProjectWorldToScreen(PC, TargetLocation, ScreenPixel, true);
 	const FVector2D ScreenPos = ScreenPixel / ViewportScale;
@@ -756,9 +753,11 @@ void ULCOObjectiveGuideWidget::SetMarkerMode(bool bOnScreen, const FVector2D& Po
 {
 	if (!MarkerIcon || !MarkerArrow || !MarkerDistanceText)
 	{
+		SetObjectiveDistance(-1.f);
 		return;
 	}
 
+	SetObjectiveDistance(Opacity > 0.f ? DistanceMeters : -1.f);
 	if (Opacity <= 0.f)
 	{
 		MarkerIcon->SetVisibility(ESlateVisibility::Collapsed);

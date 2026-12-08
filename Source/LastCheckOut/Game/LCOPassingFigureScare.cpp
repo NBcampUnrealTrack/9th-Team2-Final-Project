@@ -1,4 +1,5 @@
 #include "Game/LCOPassingFigureScare.h"
+#include "Game/LCOPropaneLeakEvent.h"
 #include "Core/LCOAudio.h"
 #include "LastCheckOut.h"
 #include "Animation/AnimationAsset.h"
@@ -52,6 +53,16 @@ ALCOPassingFigureScare::ALCOPassingFigureScare()
 void ALCOPassingFigureScare::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (ActorHasTag(TEXT("B1.Propane.Sequence")))
+	{
+		FActorSpawnParameters Params;
+		Params.Name = FName(*(GetName() + TEXT("_PropaneLeak")));
+		Params.OverrideLevel = GetLevel();
+		Params.Owner = this;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		PropaneLeakEvent = GetWorld()->SpawnActor<ALCOPropaneLeakEvent>(GetActorLocation(), GetActorRotation(), Params);
+	}
 
 	SetFigureVisible(false);
 
@@ -321,6 +332,11 @@ void ALCOPassingFigureScare::StartFigure()
 		}
 	}
 
+	if (ALCOPropaneLeakEvent* Leak = PropaneLeakEvent.Get())
+	{
+		Leak->BeginTrap(PassSound ? PassSound->GetDuration() : 0.f);
+	}
+
 	if (StingerSound)
 	{
 		LCOAudio::PlayGameplaySound2D(this, StingerSound);
@@ -488,6 +504,10 @@ void ALCOPassingFigureScare::LoadActorState_Implementation(const FLCOActorSaveSt
 		bHasTriggered = true;
 		BindRequiredActors(false);
 		BindArmStateFlag(false);
+		if (ALCOPropaneLeakEvent* Leak = PropaneLeakEvent.Get())
+		{
+			GetWorldTimerManager().SetTimerForNextTick(Leak, &ALCOPropaneLeakEvent::EnableLegacyTrigger);
+		}
 	}
 
 	SetFigureVisible(false);

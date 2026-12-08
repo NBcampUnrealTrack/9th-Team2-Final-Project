@@ -11,6 +11,7 @@ class ULCOViewFocusComponent;
 class UAnimationAsset;
 class USoundBase;
 class ALCOPassingFigureScare;
+class ALCOPropaneLeakEvent;
 
 // 연출이 실제로 시작될 때만 방송 (세이브 불러오기로 "발생함" 상태가 될 때는 방송하지 않음)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOPassingFigureSequenceStarted, ALCOPassingFigureScare*, Scare);
@@ -187,5 +188,6 @@ private:
 
 	TWeakObjectPtr<class ULCODialogueSubsystem> BoundDialogueSubsystem;
 	TWeakObjectPtr<class ULCOStorySubsystem> BoundStorySubsystem;
+	TWeakObjectPtr<ALCOPropaneLeakEvent> PropaneLeakEvent;
 	FTimerHandle SequenceTimer;
 };

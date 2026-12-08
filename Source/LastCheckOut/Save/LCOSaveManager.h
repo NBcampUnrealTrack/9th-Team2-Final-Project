@@ -36,6 +36,7 @@ public:
 	bool DeleteSaveSlot(int32 Slot);
 	bool SaveGameToSlot(int32 Slot);
 	void RequestDeductionAutosave();
+	bool SaveCheckpoint();
 	bool HasSavedDialogueLine(const FString& Line) const;
 	bool StartContinueFromSlot(int32 Slot);
 	void CaptureEndingCheckpoint();
@@ -96,12 +97,18 @@ private:
 	const TSet<FString>& GetSavedDialogueLines() const;
 	bool WriteSlot(int32 Slot);
 	ULCOSaveGame* CaptureSaveData(bool bRefillSenseCharges);
+	ULCOSaveGame* CaptureSlotSaveData();
+	void StartSlotWrite(int32 Slot, ULCOSaveGame* SaveData);
 	bool TravelToLoadedMap();
 	UFUNCTION()
 	void HandleEndingRetryTravelFinished(bool bSuccess);
 	mutable TOptional<TSet<FString>> SavedDialogueLines;
 	TArray<FString> PendingSavedDialogueLines;
 	TWeakObjectPtr<UWorld> DeductionAutosaveWorld;
+	TWeakObjectPtr<UWorld> CheckpointWorld;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOSaveGame> QueuedCheckpoint;
 	ULCOSaveGame* ReadSlot(int32 Slot) const;
 	int32 FindLatestSlot() const;
 	bool LoadSlot(int32 Slot);

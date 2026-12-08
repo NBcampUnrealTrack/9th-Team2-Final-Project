@@ -1,4 +1,4 @@
-﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword,AutoAdvanceSeconds
 HALL_FLASHLIGHT_01,Line,Narrator,OBJ_B1_HALL_FLASHLIGHT_01,HALL_FLASHLIGHT_02,,,,,false,,
 HALL_FLASHLIGHT_02,Line,Protagonist,OBJ_B1_HALL_FLASHLIGHT_02,,,,,,true,,
 HALL_EXIT_DOOR_01,Line,Narrator,OBJ_B1_HALL_EXIT_DOOR_01,HALL_EXIT_DOOR_02,,,,,false,,
@@ -78,3 +78,6 @@ OUTAGE_ELEVATOR_01,Line,Narrator,OBJ_B1_OUTAGE_ELEVATOR_01,,,,,,true,,
 OUTAGE_RESTORED_01,Line,Narrator,OBJ_B1_OUTAGE_RESTORED_01,OUTAGE_RESTORED_02,,,,,false,,
 OUTAGE_RESTORED_02,Line,Protagonist,OBJ_B1_OUTAGE_RESTORED_02,,,,,,true,,
 SUSPICIOUS_WALL_01,Line,Protagonist,OBJ_B1_SUSPICIOUS_WALL_01,,,,,,true,,
+BOILER_PROPANE_LEAK_01,Line,Narrator,OBJ_B1_BOILER_PROPANE_LEAK_01,,,,,,true,,,2.0
+BOILER_PROPANE_WRONG_TOOL_01,Line,Protagonist,OBJ_B1_BOILER_PROPANE_WRONG_TOOL_01,,,,,,true,,,
+BOILER_PROPANE_NEED_TOOL_01,Line,Protagonist,OBJ_B1_BOILER_PROPANE_NEED_TOOL_01,,,,,,true,,,

@@ -44,37 +44,40 @@ namespace
 {
 	// 나눔 계열 프로젝트 글꼴
 	// - Scale = 엔진 기본 글꼴(Roboto)로 바꿀 때 크기 보정 (나눔펜은 글자가 작아 많이 줄임)
-	// - SerifScale = 라틴 문자를 Noto Serif로 바꿀 때 크기 보정 (소문자 높이를 나눔명조와 비슷하게, 글줄 너비는 지금과 비슷하게)
-	// - bSerif = 명조 계열(Noto Serif로 라틴 문자를 바꿀 대상). 나눔펜(손글씨)은 아직 대응 글꼴이 없어 기존 방식 유지
+	// - LatinFolder / LatinFile = 라틴 문자를 바꿀 글꼴 (프로젝트 폴더의 TTF)
+	//   명조 계열 → Noto Serif, 나눔펜(손글씨) → Patrick Hand. 둘 다 SIL Open Font License 1.1 (폴더 안 OFL.txt)
+	// - LatinScale = 그 글꼴로 바꿀 때 크기 보정 (소문자 높이를 나눔 글꼴과 비슷하게, 글줄 너비는 지금과 비슷하게)
 	struct FLCOProjectFontInfo
 	{
 		const TCHAR* Path;
 		float Scale;
-		float SerifScale;
+		float LatinScale;
 		bool bBold;
-		bool bSerif;
+		const TCHAR* LatinFolder;
+		const TCHAR* LatinFile;
 	};
 	const FLCOProjectFontInfo LCOProjectFonts[] =
 	{
-		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"),         0.9f,  0.85f, false, true },
-		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"), 0.9f,  0.82f, true,  true },
-		{ TEXT("/Game/UI/Common/Fonts/NanumPen_Font.NanumPen_Font"),                   0.75f, 1.f,   false, false },
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"),         0.9f,  0.85f, false, TEXT("Fonts/NotoSerif"),   TEXT("NotoSerif-Regular.ttf") },
+		{ TEXT("/Game/UI/Common/Fonts/NanumMyeongjoBold_Font.NanumMyeongjoBold_Font"), 0.9f,  0.82f, true,  TEXT("Fonts/NotoSerif"),   TEXT("NotoSerif-Bold.ttf") },
+		{ TEXT("/Game/UI/Common/Fonts/NanumPen_Font.NanumPen_Font"),                   0.75f, 0.9f,  false, TEXT("Fonts/PatrickHand"), TEXT("PatrickHand-Regular.ttf") },
 	};
 
-	// 라틴 문자 명조 글꼴 (Noto Serif, SIL Open Font License 1.1 — Fonts/NotoSerif/OFL.txt)
-	// 에셋이 아니라 프로젝트 폴더의 TTF를 직접 읽음 (패키지에는 LastCheckOut.Build.cs의 RuntimeDependencies로 같이 들어감)
-	const TCHAR* const LatinSerifFolder = TEXT("Fonts/NotoSerif");
-
+	// 라틴 문자 글꼴: 에셋이 아니라 프로젝트 폴더의 TTF를 직접 읽음 (패키지에는 LastCheckOut.Build.cs의 RuntimeDependencies로 같이 들어감)
 	// 파일이 없으면 false (그때는 예전처럼 Roboto 사용)
-	bool MakeLatinSerifTypeface(bool bBold, FTypeface& OutTypeface)
+	bool MakeLatinTypeface(const FLCOProjectFontInfo& Info, FTypeface& OutTypeface)
 	{
-		const FString FileName = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), LatinSerifFolder,
-			bBold ? TEXT("NotoSerif-Bold.ttf") : TEXT("NotoSerif-Regular.ttf")));
-		if (!IFileManager::Get().FileExists(*FileName))
+		if (!Info.LatinFolder || !Info.LatinFile)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Latin serif font not found: %s (falling back to engine font)"), *FileName);
 			return false;
 		}
+		const FString FileName = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), Info.LatinFolder, Info.LatinFile));
+		if (!IFileManager::Get().FileExists(*FileName))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Latin font not found: %s (falling back to engine font)"), *FileName);
+			return false;
+		}
+		const bool bBold = Info.bBold;
 		OutTypeface = FTypeface();
 		OutTypeface.Fonts.Add(FTypefaceEntry(bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")), FileName, EFontHinting::AutoLight, EFontLoadingPolicy::LazyLoad));
 		return true;
@@ -137,7 +140,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 	const FCompositeFont& EngineComposite = EngineFont->GetInternalCompositeFont();
 	const bool bKorean = (CurrentLanguage == KoreanLanguage);
 	const bool bEnglish = (CurrentLanguage == EnglishLanguage);
-	// 라틴 문자 언어: 영어도 포함 (악센트 글자만 다른 글꼴로 섞이지 않게 라틴 문자 전체를 Noto Serif로)
+	// 라틴 문자 언어: 영어도 포함 (악센트 글자만 다른 글꼴로 섞이지 않게 라틴 문자 전체를 Noto Serif / Patrick Hand로)
 	const bool bLatinLanguage = bEnglish
 		|| CurrentLanguage == SpanishLanguage
 		|| CurrentLanguage == FrenchLanguage
@@ -159,31 +162,31 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		const FCompositeFont& Original = OriginalProjectFonts[Font];
 		const FTypeface EngineTypeface = MakeEngineTypeface(EngineComposite, Info.bBold);
 
-		FTypeface SerifTypeface;
-		const bool bUseSerif = Info.bSerif && (bKorean || bLatinLanguage) && MakeLatinSerifTypeface(Info.bBold, SerifTypeface);
-		// 나눔펜이거나 Noto Serif 파일이 없을 때: 예전 방식 (한국어 / 영어만 나눔 유지, 나머지 언어는 엔진 글꼴)
+		FTypeface LatinTypeface;
+		const bool bUseLatinFont = (bKorean || bLatinLanguage) && MakeLatinTypeface(Info, LatinTypeface);
+		// 라틴 글꼴 파일이 없을 때: 예전 방식 (한국어 / 영어만 나눔 유지, 나머지 언어는 엔진 글꼴)
 		const bool bUseProjectFonts = bKorean || bEnglish;
 
 		FCompositeFont Composite;
-		if (bUseSerif)
+		if (bUseLatinFont)
 		{
-			// 명조 계열 + 한국어 / 라틴 문자 언어: 기본 글꼴은 나눔명조 그대로 (한글, 줄 높이, 글자 기준선은 나눔명조 기준 유지)
-			// - 라틴 문자 언어(en, es, fr, de, pt-BR, fi): 라틴 문자 전체를 Noto Serif로
-			// - 한국어: 악센트 라틴 문자(설정의 언어 이름 Español 등)만 Noto Serif로 (영문·숫자는 나눔명조 유지)
+			// 한국어 / 라틴 문자 언어: 기본 글꼴은 나눔 글꼴 그대로 (한글, 줄 높이, 글자 기준선은 나눔 글꼴 기준 유지)
+			// - 라틴 문자 언어(en, es, fr, de, pt-BR, fi): 라틴 문자 전체를 Noto Serif(명조) / Patrick Hand(나눔펜)로
+			// - 한국어: 악센트 라틴 문자(설정의 언어 이름 Español 등)만 바꿈 (영문·숫자는 나눔 글꼴 유지)
 			// - 그 밖(일본어 / 중국어 언어 이름 등) → 엔진 대체 글꼴
 			Composite = Original;
-			FCompositeSubFont SerifSubFont;
-			SerifSubFont.Typeface = SerifTypeface;
+			FCompositeSubFont LatinFontSubFont;
+			LatinFontSubFont.Typeface = LatinTypeface;
 			if (bLatinLanguage)
 			{
-				AddFullLatinRanges(SerifSubFont);
+				AddFullLatinRanges(LatinFontSubFont);
 			}
 			else
 			{
-				AddAccentLatinRanges(SerifSubFont);
+				AddAccentLatinRanges(LatinFontSubFont);
 			}
-			SerifSubFont.ScalingFactor = Info.SerifScale;
-			Composite.SubTypefaces.Add(SerifSubFont);
+			LatinFontSubFont.ScalingFactor = Info.LatinScale;
+			Composite.SubTypefaces.Add(LatinFontSubFont);
 			Composite.FallbackTypeface.Typeface = EngineComposite.FallbackTypeface.Typeface;
 			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
 		}
@@ -204,7 +207,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		}
 		else
 		{
-			// 일본어 / 중국어 (그리고 나눔펜의 한국어·영어 외 언어): 전부 엔진 글꼴 (크기는 나눔 글꼴과 비슷하게 줄임)
+			// 일본어 / 중국어 (그리고 라틴 글꼴 파일이 없을 때 한국어·영어 외 언어): 전부 엔진 글꼴 (크기는 나눔 글꼴과 비슷하게 줄임)
 			// 모든 글자를 Roboto 서브 글꼴로 보내고, Roboto에 없는 글자(한자 / 가나 등)는 대체 글꼴로
 			Composite = EngineComposite;
 			Composite.DefaultTypeface = EngineTypeface;

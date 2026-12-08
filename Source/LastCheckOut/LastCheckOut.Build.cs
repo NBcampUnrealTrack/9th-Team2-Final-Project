@@ -12,6 +12,8 @@ public class LastCheckOut : ModuleRules
 		RuntimeDependencies.Add(Path.Combine("$(ProjectDir)", "Localization", "*.csv"), StagedFileType.NonUFS);
 		// 라틴 문자 명조 글꼴 (Noto Serif TTF + 라이선스 OFL.txt). ULCOLocalizationSubsystem이 실행 중에 파일로 읽음
 		RuntimeDependencies.Add(Path.Combine("$(ProjectDir)", "Fonts", "NotoSerif", "*"), StagedFileType.NonUFS);
+		// 라틴 문자 손글씨 글꼴 (Patrick Hand TTF + 라이선스 OFL.txt). 나눔펜의 라틴 문자를 바꿀 때 같은 방식으로 읽음
+		RuntimeDependencies.Add(Path.Combine("$(ProjectDir)", "Fonts", "PatrickHand", "*"), StagedFileType.NonUFS);
 	
 		PublicDependencyModuleNames.AddRange(new string[] 
 			{ "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", 

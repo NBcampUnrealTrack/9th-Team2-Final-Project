@@ -7,6 +7,7 @@
 class UInputMappingContext;
 class UInputAction;
 class ULCODialogueLogWidget;
+class ULCOMapScreenWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOMenuRequested);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOPuzzleExitRequested, AActor*, PuzzleActor);
@@ -89,6 +90,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|DialogueLog")
 	bool IsDialogueLogOpen() const;
 
+	// ---------- 지도 (M / 패드 십자키 위) ----------
+
+	// M 키 / 패드 십자키 위: 지도 화면 열기 / 닫기 (열 수 없는 상태면 무시. ULCOMapScreenWidget::CanOpenFor)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Map")
+	void ToggleMapScreen();
+
+	// 지도가 열려 있으면 닫고 true (일시정지 메뉴 / 대화 시작 때 지도만 닫는 용도)
+	bool CloseMapScreenIfOpen();
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Map")
+	bool IsMapScreenOpen() const;
+
 	// 퍼즐 액터가 사라지면 자동으로 false
 	UFUNCTION(BlueprintPure, Category = "LCO|Puzzle")
 	bool IsInPuzzleView() const { return CurrentPuzzleActor.IsValid(); }
@@ -139,7 +152,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|DialogueLog")
 	TSubclassOf<ULCODialogueLogWidget> DialogueLogWidgetClass;
 
+	// 지도 화면 클래스 (비우면 C++ 기본 ULCOMapScreenWidget)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Map")
+	TSubclassOf<ULCOMapScreenWidget> MapScreenWidgetClass;
+
 private:
+	// 실제로 여는 지도 클래스 (MapScreenWidgetClass가 비어 있으면 C++ 기본 클래스)
+	TSubclassOf<ULCOMapScreenWidget> GetMapScreenWidgetClass() const;
+
 	TSet<TWeakObjectPtr<UObject>> ActionRestrictionSources;
 	TSet<TWeakObjectPtr<UObject>> DialogueLogBlockSources;
 	bool bInUIMode = false;
@@ -149,6 +169,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCODialogueLogWidget> DialogueLogWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOMapScreenWidget> MapScreenWidget;
 	// 현재 보고 있는 퍼즐 (없으면 퍼즐 보기 아님)
 	TWeakObjectPtr<AActor> CurrentPuzzleActor;
 };

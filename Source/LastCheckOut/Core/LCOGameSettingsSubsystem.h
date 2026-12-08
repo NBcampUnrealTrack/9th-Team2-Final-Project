@@ -400,9 +400,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Key")
 	void ResetKeysToDefault();
 
-	// 지정할 수 없는 키인지 (ESC / O / Windows 키 / 게임패드 / 마우스 이동 등 축 입력)
+	// 지정할 수 없는 키인지 (ESC / O / L / M / Windows 키 / 게임패드 / 마우스 이동 등 축 입력)
 	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Key")
 	static bool IsKeyBlocked(const FKey& Key);
+
+	// 저장된 키 설정에서 지정할 수 없는 키(예: 예전 저장에서 지정한 M)를 쓰는 동작을 기본 키로 되돌리고 저장
+	// 기본 키를 다른 동작이 쓰고 있으면 그 동작도 자기 기본 키로 되돌림. 바뀐 게 있으면 true
+	bool ResetBlockedKeyMappings();
 
 	// 키가 바뀌었을 때 (설정창 조작 탭 갱신, 교체 안내 표시)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Settings|Key")

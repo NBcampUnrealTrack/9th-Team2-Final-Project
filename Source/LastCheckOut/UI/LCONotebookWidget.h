@@ -33,7 +33,7 @@ enum class ELCONotebookTab : uint8
 	Clue       UMETA(DisplayName = "단서·증거"),
 	Testimony  UMETA(DisplayName = "증언"),
 	Photo      UMETA(DisplayName = "사진·도면"),
-	Map        UMETA(DisplayName = "지도"),
+	Map        UMETA(Hidden),                 // 쓰지 않음 (예전 지도 탭. 지도는 M 지도 화면 ULCOMapScreenWidget). 저장된 값 호환용으로 남김
 	Deduction  UMETA(DisplayName = "추리"),     // 추리 기록 목록 (조합 성공 독백)
 	Combine    UMETA(DisplayName = "조합")      // 단서 2개 연결 (예전 추리 탭 기능)
 };
@@ -45,16 +45,15 @@ enum class ELCONotebookTab : uint8
  * - 위젯 생성은 ULCONotebookUISubsystem이 자동 처리 (DefaultGame.ini에 클래스 지정)
  *
  * [디자이너 배치 - 이름 그대로]
- * 탭(필수)    : Btn_Tab_Objective / Btn_Tab_Clue / Btn_Tab_Testimony / Btn_Tab_Photo / Btn_Tab_Map
- * 페이지(필수) : Switcher_Pages  (0번 = 목록/상세, 1번 = 지도)
+ * 탭(필수)    : Btn_Tab_Objective / Btn_Tab_Clue / Btn_Tab_Testimony / Btn_Tab_Photo
+ * 페이지(필수) : Switcher_Pages  (0번 = 목록/상세)
  * 목록/상세   : Panel_EntryList(필수, ScrollBox 권장), Txt_DetailTitle, Txt_DetailDescription, Img_DetailImage
  *              Txt_EmptyList(선택), Txt_PageTitle(선택)
- * 지도        : Panel_MapAreaList(필수), Img_Map(필수), Txt_MapAreaName(선택)
  * 기타        : Btn_Close(선택)
  *
  * [추리 탭 - 전부 선택 사항, 없으면 추리 탭만 동작 안 함]
  * 탭          : Btn_Tab_Deduction
- * 페이지      : Switcher_Pages의 2번 (DeductionPageIndex로 변경 가능)
+ * 페이지      : Switcher_Pages의 1번 (DeductionPageIndex로 변경 가능)
  * 후보 목록   : Panel_DeductionCandidates (ScrollBox 권장, 단서·증언·추리 항목이 나옴. 클릭 = 슬롯에 넣기/빼기)
  * 슬롯        : Txt_DeductionSlot1~2 (고른 항목 이름), Btn_DeductionSlot1~2 (클릭 시 해당 칸 비우기)
  * 버튼        : Btn_DeductionCombine (연결하기), Btn_DeductionClear (비우기)
@@ -151,37 +150,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	TSubclassOf<ULCONotebookListItemWidget> ListItemWidgetClass;
 
-	// 지도 층 버튼 위젯 (손글씨 층 표시). 비우면 ListItemWidgetClass 사용
+	// 목표 탭 분류 버튼 위젯 (손글씨 층 표시 모양). 비우면 ListItemWidgetClass 사용
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
 	TSoftClassPtr<ULCONotebookListItemWidget> FloorItemWidgetClass = TSoftClassPtr<ULCONotebookListItemWidget>(FSoftObjectPath(TEXT("/Game/UI/NoteBook/WBP_NotebookFloorItem.WBP_NotebookFloorItem_C")));
-
-	// 지도 탭 데이터 (DA_NotebookMap)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
-	TObjectPtr<ULCONotebookMapData> MapData;
-	
-	// 지도 이미지 최대 크기 (SizeBox_Map이 있을 때 이미지 비율을 유지하며 맞춤)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FVector2D MaxMapSize = FVector2D(500.f, 340.f);
- 
-	// 현재 위치 문구 (UI.csv 키, {0} = 구역, {1} = 층. 키가 없으면 "현재 위치: {0} {1}")
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FName MapCurrentLocationTextKey = TEXT("NOTEBOOK_MAP_CURRENT_LOCATION");
- 
-	// 위치를 알 수 없을 때 문구 (UI.csv 키. 키가 없으면 "현재 위치: 확인 불가")
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FName MapUnknownLocationTextKey = TEXT("NOTEBOOK_MAP_LOCATION_UNKNOWN");
-
-	// 지도 구역 이름 번역 키 접두사 (UI.csv의 "<접두사><구역 이름>", 없으면 데이터 이름 그대로)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FString MapAreaNameKeyPrefix = TEXT("NOTEBOOK_MAP_AREA_");
-
-	// 지도 도면 제목 키 접두사 (UI.csv의 "<접두사><구역 이름>", {0} = 층 이름. 예: "HOTEL HOSTIA — {0} PLAN")
-	// 구역별 키가 없으면 MapPlanTitleDefaultFormat 사용
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FString MapPlanTitleKeyPrefix = TEXT("NOTEBOOK_MAP_PLAN_TITLE_");
-
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Map")
-	FText MapPlanTitleDefaultFormat = FText::FromString(TEXT("HOTEL HOSTIA — {0} PLAN"));
 
 	// 탭별 페이지 제목 (Txt_PageTitle에 표시, 비우면 표시 안 함)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook")
@@ -251,9 +222,9 @@ protected:
 
 	// ---------- 추리 탭 설정 ----------
 
-	// Switcher_Pages에서 추리 페이지 번호
+	// Switcher_Pages에서 추리 페이지 번호 (지도 탭 페이지를 없애서 1번)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
-	int32 DeductionPageIndex = 2;
+	int32 DeductionPageIndex = 1;
 
 	// 후보 목록에 나올 분류 (위에서부터 순서대로)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|Deduction")
@@ -421,9 +392,6 @@ protected:
 	TObjectPtr<UButton> Btn_Tab_Photo;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> Btn_Tab_Map;
-
-	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UWidgetSwitcher> Switcher_Pages;
 
 	UPROPERTY(meta = (BindWidget))
@@ -510,12 +478,6 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UScrollBox> Scroll_Detail;
 
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UPanelWidget> Panel_MapAreaList;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> Img_Map;
-
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_EmptyList;
 
@@ -523,35 +485,8 @@ protected:
 	TObjectPtr<UTextBlock> Txt_PageTitle;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> Txt_MapAreaName;
-	
-	// 청사진 위 도면 제목 "HOTEL HOSTIA — 1F PLAN" (층 탭에 따라 바뀜, 층 없는 구역은 숨김)
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> Txt_MapPlanTitle;
-
-	// 층 버튼 목록 (VerticalBox 권장)
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UPanelWidget> Panel_MapFloorList;
-
-	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> Panel_ObjectiveCategoryList;
  
-	// Img_Map을 감싸는 SizeBox (이미지 비율 유지용)
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<USizeBox> SizeBox_Map;
- 
-	// Img_Map 위에 겹치는 Canvas Panel (마커 배치용)
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UCanvasPanel> Canvas_MapMarker;
- 
-	// 현재 위치 화살표 (Canvas_MapMarker 안, 위쪽을 가리키는 이미지)
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UImage> Img_PlayerMarker;
- 
-	// "현재 위치: 별관 2F"
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> Txt_MapCurrentLocation;
-
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Btn_Close;
 
@@ -697,9 +632,6 @@ private:
 	void HandleTabPhotoClicked();
 
 	UFUNCTION()
-	void HandleTabMapClicked();
-
-	UFUNCTION()
 	void HandleTabDeductionClicked();
 
 	UFUNCTION()
@@ -724,21 +656,9 @@ private:
 	UFUNCTION()
 	void HandleEntryClicked(int32 ItemIndex);
 
-	UFUNCTION()
-	void HandleMapAreaClicked(int32 ItemIndex);
-	
-	UFUNCTION()
-	void HandleMapFloorClicked(int32 ItemIndex);
-
 	// 방향키로 포커스가 옮겨 왔을 때 (상세가 포커스를 따라감. 조합 후보는 설명만, 칸에 넣기는 Enter)
 	UFUNCTION()
 	void HandleEntryFocused(int32 ItemIndex);
-
-	UFUNCTION()
-	void HandleMapAreaFocused(int32 ItemIndex);
-
-	UFUNCTION()
-	void HandleMapFloorFocused(int32 ItemIndex);
 
 	UFUNCTION()
 	void HandleDeductionCandidateFocused(int32 ItemIndex);
@@ -873,24 +793,6 @@ private:
 	int32 ReaderPage = 0;
 	bool bEntryReaderOpen = false;
 
-	void RebuildMapAreaList();
-	void SelectMapArea(int32 ItemIndex, int32 PreferredFloorIndex = INDEX_NONE);
-	void RebuildMapFloorList();
-	void SelectMapFloor(int32 FloorIndex);
-	void ShowMapImage(UTexture2D* Texture);
-	void UpdatePlayerMapMarker();
-	void UpdateMapLocationText();
- 
-	// 플레이어가 있는 구역/층 갱신 (바뀌었으면 true)
-	bool RefreshPlayerMapLocation();
-	bool GetPlayerMapView(FVector& OutLocation, float& OutYaw) const;
-	const FLCONotebookMapArea* GetSelectedMapArea() const;
-	const FLCONotebookMapFloor* GetSelectedMapFloor() const;
-	static int32 FindDefaultMapFloor(const FLCONotebookMapArea& Area);
-
-	// 지도 탭에 보여줄 구역인지 (UnlockChapterID 전이면 숨김, 그 구역 맵에 와 있으면 표시)
-	bool IsMapAreaUnlocked(int32 AreaIndex) const;
-
 	void RebuildDeductionCandidates();
 	void RefreshDeductionSlots();
 	void RemoveDeductionSlot(int32 SlotIndex);
@@ -934,11 +836,6 @@ private:
 
 	// 보이는 큰 탭 사이를 순환 (Direction: +1 다음, -1 이전)
 	void CycleTab(int32 Direction);
-
-	// 지도 탭에서 층 탭이 2개 이상 보일 때만 true
-	bool CanStepMapFloor() const;
-	// 층 탭 한 칸 이동 (끝에서 멈춤). 층 항목에 포커스가 있었으면 포커스도 따라감
-	void StepMapFloor(int32 Direction);
 
 	// 검색창(목록 / 조합)에 키보드 포커스가 있는지
 	void BuildSearchControl(UEditableTextBox* Box, TObjectPtr<UButton>& Button, TObjectPtr<UTextBlock>& Label, TObjectPtr<UImage>& Focus);
@@ -1060,22 +957,10 @@ private:
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> EntryItemWidgets;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<ULCONotebookListItemWidget>> MapAreaItemWidgets;
-	
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<ULCONotebookListItemWidget>> MapFloorItemWidgets;
- 
-	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> ObjectiveCategoryItemWidgets;
 	bool bObjectiveSubquestCategory = false;
 	bool bObjectiveCategoryFilterActive = false;
 	bool bPreferTrackedObjectiveSelection = false;
-
-	int32 SelectedMapFloorIndex = INDEX_NONE;
- 
-	// 플레이어가 있는 구역/층 (없으면 INDEX_NONE)
-	int32 PlayerMapAreaIndex = INDEX_NONE;
-	int32 PlayerMapFloorIndex = INDEX_NONE;
 
 	// 현재 탭에 표시 중인 항목 (목록 순서와 동일)
 	TArray<FLCONotebookEntry> CurrentEntries;
@@ -1107,7 +992,6 @@ private:
 
 	ELCONotebookTab CurrentTab = ELCONotebookTab::Objective;
 	int32 SelectedEntryIndex = INDEX_NONE;
-	int32 SelectedMapAreaIndex = INDEX_NONE;
 
 	// 목록 갱신 중 읽음 처리로 인한 재귀 갱신 방지
 	bool bIsRefreshing = false;
@@ -1120,9 +1004,6 @@ private:
 	// 0 = 닫힌 책, 1 = 다 펼침
 	float BookOpenAlpha = 1.f;
 
-	FText GetMapAreaDisplayName(const FText& AreaName) const;
-	// 도면 제목 갱신 (Floor가 nullptr이면 숨김)
-	void UpdateMapPlanTitle(const FLCONotebookMapArea& Area, const FLCONotebookMapFloor* Floor);
 	FText GetTabLabelText(ELCONotebookTab Tab) const;
 
 	bool HasBookAnim() const;

@@ -13,6 +13,7 @@
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCODialogueLogWidget.h"
+#include "UI/LCOMapScreenWidget.h"
 #include "UI/LCONotebookUISubsystem.h"
 #include "UI/LCONotebookWidget.h"
 #include "Story/LCOStorySubsystem.h"
@@ -38,6 +39,7 @@ void ULCODialogueSubsystem::CloseMenusForDialogue(APlayerController* PlayerContr
 		if (ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget)) Notebook->CloseNotebook();
 		else if (ULCOInventoryWidget* Inventory = Cast<ULCOInventoryWidget>(Widget)) Inventory->CloseInventory();
 		else if (ULCODialogueLogWidget* LogWidget = Cast<ULCODialogueLogWidget>(Widget)) LogWidget->CloseLog();
+		else if (ULCOMapScreenWidget* MapWidget = Cast<ULCOMapScreenWidget>(Widget)) MapWidget->CloseMap();
 		else if (ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget)) ContainerWidget->CloseContainer();
 	}
 }

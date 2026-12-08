@@ -6,6 +6,7 @@
 
 class ALCODrawerContainer;
 class UStaticMesh;
+class UBoxComponent;
 
 // 플레이어가 서랍을 열었을 때 (퍼즐 / 코드에서 OpenDrawer()를 직접 부르거나 세이브 복원 때는 호출되지 않음)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDrawerOpenedSignature, ALCODrawerContainer*, Drawer, AActor*, Interactor);
@@ -144,6 +145,13 @@ private:
 
 	// 서랍 메시 크기에 맞춰 바닥 + 벽 판정 박스 생성, 서랍 메시 충돌 끄기 (bUseHollowCollision)
 	void BuildHollowCollision();
+
+	// 내부 차단 박스 (HollowBlocker): 서랍 안쪽 공간 전체를 채운 박스. 서랍이 닫혀 있는 동안 Visibility만 막아서
+	// 수납장 본체(Visibility 무시)를 통과한 조준이 위 / 옆 / 뒤 어느 쪽에서도 서랍 안 아이템에 닿지 않게 함
+	UBoxComponent* FindContentsBlocker() const;
+
+	// 서랍 열림 상태에 맞춰 차단 박스 충돌 켜기 / 끄기 (게임 중 + 닫힘일 때만 막음. 에디터에서는 End 바닥 붙이기에 방해되지 않게 항상 끔)
+	void RefreshContentsBlocker();
 
 	// 플레이어가 서랍을 열었을 때 처리 (의심도 증가 + OnDrawerOpenedDelegate)
 	void HandleDrawerOpenedByInteractor(AActor* Interactor);

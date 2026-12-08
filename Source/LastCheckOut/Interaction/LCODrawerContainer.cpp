@@ -1,6 +1,7 @@
 #include "Interaction/LCODrawerContainer.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "AI/SuspicionComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -41,12 +42,19 @@ void ALCODrawerContainer::BeginPlay()
 		}
 	}
 
+	// 차단 박스가 없으면 (이 기능 추가 전에 저장된 레벨 등) 다시 만듦
+	if (bUseHollowCollision && !FindContentsBlocker())
+	{
+		BuildHollowCollision();
+	}
+
 	// Super에서도 BP BeginPlay / OnInitialized가 실행되므로 닫힌 위치에서 먼저 붙인다.
 	AttachFieldItemsToDrawer();
 
 	Super::BeginPlay();
 
 	OnDrawerInitialized(bDrawerOpen);
+	RefreshContentsBlocker();
 }
 
 void ALCODrawerContainer::OnConstruction(const FTransform& Transform)
@@ -192,8 +200,65 @@ void ALCODrawerContainer::BuildHollowCollision()
 		}
 	}
 
+	// 내부 차단 박스: 바닥 / 벽 판정 박스 안쪽 공간을 꽉 채움 (앞에서는 앞판 판정 박스가 먼저 맞으므로 서랍 열기 / 닫기는 그대로)
+	// 상호작용 컴포넌트가 아니라서 조준이 여기 맞으면 아무것도 선택되지 않음
+	UBoxComponent* Blocker = FindContentsBlocker();
+	if (!Blocker)
+	{
+		Blocker = NewObject<UBoxComponent>(this, MakeUniqueObjectName(this, UBoxComponent::StaticClass(), TEXT("HollowBlocker")), RF_Transient | RF_TextExportTransient);
+	}
+	if (Blocker)
+	{
+		Blocker->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Blocker->SetMobility(DrawerMesh->Mobility);
+		if (!Blocker->IsRegistered())
+		{
+			Blocker->SetupAttachment(DrawerMesh);
+		}
+		Blocker->SetRelativeLocation(FVector(Center.X, Center.Y, Min.Z + Floor + (Size.Z - Floor) * 0.5));
+		Blocker->SetBoxExtent(FVector(FMath::Max(Size.X * 0.5 - WallX, 0.1), FMath::Max(Size.Y * 0.5 - WallY, 0.1), FMath::Max((Size.Z - Floor) * 0.5, 0.1)), false);
+		Blocker->SetCollisionObjectType(ECC_WorldDynamic);
+		Blocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Blocker->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		Blocker->SetGenerateOverlapEvents(false);
+		Blocker->SetHiddenInGame(true);
+		Blocker->SetCanEverAffectNavigation(false);
+		if (!Blocker->IsRegistered())
+		{
+			Blocker->RegisterComponent();
+		}
+		RefreshContentsBlocker();
+	}
+
 	// 꽉 찬 서랍 메시 충돌은 끔 (외곽선 / 상호작용 대상 역할은 그대로)
 	DrawerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+UBoxComponent* ALCODrawerContainer::FindContentsBlocker() const
+{
+	const UPrimitiveComponent* DrawerMesh = FindDrawerMesh();
+	const TInlineComponentArray<UBoxComponent*> Boxes(this);
+	for (UBoxComponent* Box : Boxes)
+	{
+		if (IsValid(Box) && DrawerMesh && Box->GetAttachParent() == DrawerMesh && Box->GetFName().GetPlainNameString() == TEXT("HollowBlocker"))
+		{
+			return Box;
+		}
+	}
+	return nullptr;
+}
+
+void ALCODrawerContainer::RefreshContentsBlocker()
+{
+	UBoxComponent* Blocker = FindContentsBlocker();
+	if (!Blocker)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const bool bBlock = bUseHollowCollision && !bDrawerOpen && World && World->IsGameWorld();
+	Blocker->SetCollisionEnabled(bBlock ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 }
 
 void ALCODrawerContainer::AttachFieldItemsToDrawer()
@@ -366,6 +431,7 @@ void ALCODrawerContainer::LoadActorState_Implementation(const FLCOActorSaveState
 
 	UE_LOG(LogTemp, Log, TEXT("[LCODrawerContainer] %s LoadActorState (DrawerOpen: %d)"), *GetName(), bDrawerOpen);
 	OnDrawerInitialized(bDrawerOpen);
+	RefreshContentsBlocker();
 }
 
 void ALCODrawerContainer::OpenDrawer()
@@ -376,6 +442,7 @@ void ALCODrawerContainer::OpenDrawer()
 	}
 
 	bDrawerOpen = true;
+	RefreshContentsBlocker();
 
 	UE_LOG(LogTemp, Log, TEXT("[LCODrawerContainer] %s OpenDrawer"), *GetName());
 	OnDrawerOpened();
@@ -390,6 +457,7 @@ void ALCODrawerContainer::CloseDrawer()
 	}
 
 	bDrawerOpen = false;
+	RefreshContentsBlocker();
 
 	UE_LOG(LogTemp, Log, TEXT("[LCODrawerContainer] %s CloseDrawer"), *GetName());
 	OnDrawerClosed();

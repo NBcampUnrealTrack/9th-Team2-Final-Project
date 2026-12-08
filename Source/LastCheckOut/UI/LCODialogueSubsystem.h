@@ -68,6 +68,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
 	bool StartDialogue(FName DialogueID, FName StartNodeID, AActor* Interactor);
 
+	// 잠금 없는 대화 시작 (추격 중 대사 등). 이동 / 시점을 잠그지 않고 LineSeconds마다 자동 진행
+	// 대사 줄만 지원. 다른 대화 중이면 false. 일반 대화가 시작되면 자동으로 닫힘
+	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
+	bool StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds = 2.5f);
+
+	// 잠금 없는 대화가 떠 있으면 닫음 (중단으로 처리)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
+	void StopPassiveDialogue();
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
+	bool IsPassiveDialogueActive() const;
+
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
 	bool HasCompletedWorkSeniorCall() const { return CompletedFirstConversationNPCIds.Contains(FName(TEXT("WorkSenior"))); }
 

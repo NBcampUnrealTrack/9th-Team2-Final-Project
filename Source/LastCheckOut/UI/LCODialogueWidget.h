@@ -101,6 +101,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
 	bool OpenDialogueByID(FName DialogueID, FName StartNodeID, AActor* InInteractor, bool bPlayFirstConversation = false);
 
+	// 잠금 없는 대화 (추격 중 대사 등): 이동 / 시점 / 입력 모드를 건드리지 않고 LineSeconds마다 자동으로 다음 줄
+	// - 대사 줄만 지원 (선택지 X). 이미 대화 중이면 false
+	// - 일반 대화를 열려고 하면 먼저 닫힘
+	bool OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds);
+
+	bool IsPassiveDialogue() const { return bPassiveMode && IsDialogueActive(); }
+
 	// Shared NPC replacement; no NPC CSV or first-conversation progress is used.
 	bool OpenNotebookConfiscatedDialogue(ALCONPCBase* InNPC, AActor* InInteractor);
 
@@ -431,6 +438,13 @@ private:
 	FTimerHandle TypewriterTimerHandle;
 	FTimerHandle AutoAdvanceTimerHandle;
 	bool bAutoAdvanceActive = false;
+
+	// 잠금 없는 대화 중 / 줄당 표시 시간
+	bool bPassiveMode = false;
+	float PassiveLineSeconds = 2.5f;
+
+	// 잠금 없는 대화가 떠 있으면 닫음 (일반 대화가 열리기 전에 호출)
+	void ClosePassiveDialogueForNormal();
 
 	FLCODialogueFlow ActiveFlow;
 

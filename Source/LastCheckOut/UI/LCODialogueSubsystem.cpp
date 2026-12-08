@@ -105,6 +105,9 @@ void ULCODialogueSubsystem::PlayerControllerChanged(APlayerController* NewPlayer
 
 bool ULCODialogueSubsystem::StartDialogue(FName DialogueID, FName StartNodeID, AActor* Interactor)
 {
+	// 잠금 없는 대화는 일반 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
+	StopPassiveDialogue();
+
 	// NPC 대화 중이면 시작하지 않음
 	if (ActiveNPC.IsValid())
 	{
@@ -231,6 +234,48 @@ void ULCODialogueSubsystem::HandleDialogueClosed(ALCONPCBase* NPC, FName Dialogu
 bool ULCODialogueSubsystem::IsDialogueActive() const
 {
 	return DialogueWidget && DialogueWidget->IsDialogueActive();
+}
+
+bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds)
+{
+	if (ActiveNPC.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue ignored: NPC conversation is active (%s)"), *GetNameSafe(ActiveNPC.Get()));
+		return false;
+	}
+
+	APlayerController* PlayerController = BoundPlayerController.Get();
+	if (!PlayerController)
+	{
+		const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+		PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(GetWorld()) : nullptr;
+	}
+
+	if (!DialogueWidget || DialogueWidget->GetOwningPlayer() != PlayerController)
+	{
+		TryCreateDialogue(PlayerController);
+	}
+
+	if (!DialogueWidget)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue failed: dialogue widget is not available"));
+		return false;
+	}
+
+	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds);
+}
+
+void ULCODialogueSubsystem::StopPassiveDialogue()
+{
+	if (DialogueWidget && DialogueWidget->IsPassiveDialogue())
+	{
+		DialogueWidget->CloseDialogue(false);
+	}
+}
+
+bool ULCODialogueSubsystem::IsPassiveDialogueActive() const
+{
+	return DialogueWidget && DialogueWidget->IsPassiveDialogue();
 }
 
 bool ULCODialogueSubsystem::HasReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey) const
@@ -641,6 +686,9 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 	{
 		return;
 	}
+
+	// 잠금 없는 대화는 NPC 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
+	StopPassiveDialogue();
 
 	APlayerController* PlayerController = BoundPlayerController.Get();
 	if (!DialogueWidget || DialogueWidget->GetOwningPlayer() != PlayerController)

@@ -339,6 +339,8 @@ void ULCODialogueWidget::NativeDestruct()
 
 FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	// 잠금 없는 대화: 입력은 전부 게임으로
+	if (bPassiveMode) return FReply::Unhandled();
 	if (bWaitingForExternalInput) return FReply::Handled();
 	const FKey InputKey = InKeyEvent.GetKey();
 	const FKey PadPause = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("PadPause"));
@@ -416,6 +418,7 @@ bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (bPassiveMode) return FReply::Unhandled();
 	const FKey Key = InMouseEvent.GetEffectingButton();
 	if (IsInViewport() && (Key == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key))
 		&& (AreChoicesVisible() || !GetAdvanceKeys().Contains(Key)))
@@ -691,6 +694,7 @@ void ULCODialogueWidget::ResetPhonePresentation()
 
 FReply ULCODialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (bPassiveMode) return FReply::Unhandled();
 	const FKey Key = InKeyEvent.GetKey();
 	if (IsInViewport() && GetAdvanceKeys().Contains(Key))
 	{
@@ -715,6 +719,7 @@ void ULCODialogueWidget::AdvanceFromInput()
 
 FReply ULCODialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (bPassiveMode) return FReply::Unhandled();
 	const FKey Key = InMouseEvent.GetEffectingButton();
 	if (IsInViewport() && GetAdvanceKeys().Contains(Key))
 	{
@@ -759,6 +764,7 @@ void ULCODialogueWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& Captu
 
 bool ULCODialogueWidget::OpenDialogue(ALCONPCBase* InNPC, AActor* InInteractor, bool bPlayFirstConversation, const FString& NodePrefix)
 {
+	ClosePassiveDialogueForNormal();
 	if (!IsValid(InNPC))
 	{
 		return false;
@@ -785,6 +791,8 @@ bool ULCODialogueWidget::OpenDialogueByID(FName DialogueID, FName StartNodeID, A
 		return false;
 	}
 
+	ClosePassiveDialogueForNormal();
+
 	// 진행 중인 대화를 덮어쓰지 않음
 	if (IsDialogueActive())
 	{
@@ -795,15 +803,51 @@ bool ULCODialogueWidget::OpenDialogueByID(FName DialogueID, FName StartNodeID, A
 	return OpenDialogueInternal(nullptr, InInteractor, DialogueID, StartNodeID, bPlayFirstConversation);
 }
 
+bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds)
+{
+	if (DialogueID.IsNone() || StartNodeID.IsNone() || IsDialogueActive())
+	{
+		return false;
+	}
+
+	bPassiveMode = true;
+	PassiveLineSeconds = FMath::Max(0.5f, LineSeconds);
+
+	if (!OpenDialogueInternal(nullptr, GetOwningPlayerPawn(), DialogueID, StartNodeID, false))
+	{
+		bPassiveMode = false;
+		return false;
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Log, TEXT("[LCODialogue] Passive dialogue %s / %s (%.1f s per line)"),
+		*DialogueID.ToString(), *StartNodeID.ToString(), PassiveLineSeconds);
+	return true;
+}
+
+void ULCODialogueWidget::ClosePassiveDialogueForNormal()
+{
+	if (bPassiveMode && IsDialogueActive())
+	{
+		// Log Test
+		UE_LOG(LogTemp, Log, TEXT("[LCODialogue] Passive dialogue %s closed for normal dialogue"), *ActiveDialogueID.ToString());
+		CloseDialogue(false);
+	}
+}
+
 bool ULCODialogueWidget::OpenNotebookConfiscatedDialogue(ALCONPCBase* InNPC, AActor* InInteractor)
 {
+	ClosePassiveDialogueForNormal();
 	if (!IsValid(InNPC) || !IsValid(InInteractor) || IsDialogueActive()) return false;
 	return OpenDialogueInternal(InNPC, InInteractor, NotebookConfiscatedNodeID, NotebookConfiscatedNodeID, false);
 }
 
 bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInteractor, FName DialogueID, FName InitialNodeID, bool bPlayFirstConversation)
 {
-	ULCODialogueSubsystem::CloseMenusForDialogue(GetOwningPlayer());
+	if (!bPassiveMode)
+	{
+		ULCODialogueSubsystem::CloseMenusForDialogue(GetOwningPlayer());
+	}
 	ActiveNPC = InNPC;
 	Interactor = InInteractor;
 	ActiveDialogueID = DialogueID;
@@ -891,17 +935,22 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 	{
 		AddToViewport(ViewportZOrder);
 	}
-	ShowDialogueLogButton();
 
-	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	// 잠금 없는 대화는 로그 버튼 / 상호작용 안내 차단 / 입력 모드를 건드리지 않음
+	if (!bPassiveMode)
 	{
-		if (ULCOInteractionPromptSubsystem* InteractionPromptSubsystem = LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>())
-		{
-			InteractionPromptSubsystem->NotifyBlockingWidgetVisibilityChanged(this, true);
-		}
-	}
+		ShowDialogueLogButton();
 
-	ApplyDialogueInputMode();
+		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (ULCOInteractionPromptSubsystem* InteractionPromptSubsystem = LocalPlayer->GetSubsystem<ULCOInteractionPromptSubsystem>())
+			{
+				InteractionPromptSubsystem->NotifyBlockingWidgetVisibilityChanged(this, true);
+			}
+		}
+
+		ApplyDialogueInputMode();
+	}
 
 	StartNode(InitialNodeID);
 	return true;
@@ -962,6 +1011,7 @@ void ULCODialogueWidget::CloseDialogue(bool bEndNPCConversation)
 	bActiveDialogueCompletedNormally = false;
 	bActiveDialogueConfirms407 = false;
 	bActiveDialogueIsPostT15 = false;
+	bPassiveMode = false;
 	SetChoicesVisible(false);
 
 	// 로그 창 때문에 숨긴 상태로 닫히면 다음 대화가 안 보이지 않게 되돌림
@@ -1019,6 +1069,8 @@ void ULCODialogueWidget::HandleOptionsRequested()
 
 void ULCODialogueWidget::ReapplyDialogueInputAfterMenu()
 {
+	// 잠금 없는 대화는 메뉴를 닫아도 잠그지 않음
+	if (bPassiveMode) return;
 	if (bWaitingForExternalInput) return;
 	if (bIsClosingDialogue || UGameplayStatics::IsGamePaused(this) || !IsInViewport() || !IsDialogueActive())
 	{
@@ -1437,7 +1489,10 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 			DialogueLog->AddDialogueLine(Node->SpeakerID, Node->TextKey);
 		}
 
-		bAutoAdvanceActive = Node->AutoAdvanceSeconds > 0.f;
+		// 잠금 없는 대화는 CSV 값이 없으면 PassiveLineSeconds마다 자동 진행
+		const float AutoAdvanceSeconds = Node->AutoAdvanceSeconds > 0.f ? Node->AutoAdvanceSeconds
+			: (bPassiveMode ? PassiveLineSeconds : 0.f);
+		bAutoAdvanceActive = AutoAdvanceSeconds > 0.f;
 		ShowCurrentLine();
 		if (NodeActivationSerial != EntrySerial) return;
 		if (bAutoAdvanceActive)
@@ -1445,7 +1500,7 @@ void ULCODialogueWidget::StartNode(FName NodeID)
 			if (UWorld* World = GetWorld())
 			{
 				World->GetTimerManager().SetTimer(AutoAdvanceTimerHandle, this,
-					&ThisClass::HandleAutoAdvance, Node->AutoAdvanceSeconds, false);
+					&ThisClass::HandleAutoAdvance, AutoAdvanceSeconds, false);
 			}
 		}
 	}
@@ -1741,6 +1796,13 @@ void ULCODialogueWidget::HandleAutoAdvance()
 {
 	if (!bAutoAdvanceActive || !IsInViewport()) return;
 	bAutoAdvanceActive = false;
+
+	// 잠금 없는 대화: 글자가 다 안 나왔어도 바로 다음 줄로
+	if (bPassiveMode && bIsTypewriting)
+	{
+		ClearTypewriterTimer();
+		bIsTypewriting = false;
+	}
 	AdvanceDialogue(false);
 }
 

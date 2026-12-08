@@ -82,6 +82,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Ending")
 	void FinishEnding();
 
+	// Return through the normal loading flow without changing the current save.
+	void ReturnToMainMenu();
+
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Ending")
 	FOnLCOEndingReached OnEndingReached;
 	
@@ -171,9 +174,6 @@ private:
 	TObjectPtr<UUserWidget> EndingWidget;
 
 	// 맵 주소에 AutoSave 옵션이 붙어 왔으면 자동 저장
-
-	// 메인 메뉴로 이동 (END 3 후). 저장하지 않음 → 이어하기는 마지막 저장 시점부터
-	void ReturnToMainMenu();
 
 	// 저장된 시간대(챕터 시간대보다 이르면 챕터 시간대)로 조명 적용
 	void RefreshTimeOfDay();

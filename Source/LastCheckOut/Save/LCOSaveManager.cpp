@@ -207,6 +207,33 @@ void ULCOSaveManager::RequestDeductionAutosave()
 	if (!WriteSlot(AutoSlot)) UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] Deduction autosave could not start"));
 }
 
+bool ULCOSaveManager::SaveCheckpoint()
+{
+	UWorld* World = GetGameInstance()->GetWorld();
+	ULCOSaveGame* SaveData = World ? CaptureSaveData() : nullptr;
+	if (!SaveData)
+	{
+		return false;
+	}
+
+	// Capture at the threshold even when a previous disk write has not finished.
+	DeductionAutosaveWorld.Reset();
+	if (bIsSaving)
+	{
+		if (QueuedCheckpoint)
+		{
+			ReleaseUnusedPhotoSnapshot(QueuedCheckpoint->PhotoSnapshot);
+		}
+		QueuedCheckpoint = SaveData;
+		CheckpointWorld = World;
+	}
+	else
+	{
+		StartSlotWrite(AutoSlot, SaveData);
+	}
+	return true;
+}
+
 bool ULCOSaveManager::WriteSlot(int32 Slot)
 {
 	if (Slot < 0 || Slot > AutoSlot || !GetGameInstance()->GetWorld()) return false;
@@ -217,11 +244,22 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 		return false;
 	}
 
+	ULCOSaveGame* SaveData = CaptureSaveData();
+	if (!SaveData)
+	{
+		return false;
+	}
+	StartSlotWrite(Slot, SaveData);
+	return true;
+}
+
+ULCOSaveGame* ULCOSaveManager::CaptureSaveData()
+{
 	ULCOSaveGame* SaveData = Cast<ULCOSaveGame>(UGameplayStatics::CreateSaveGameObject(ULCOSaveGame::StaticClass()));
 	if (!SaveData)
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOSaveManager] SaveGame failed: CreateSaveGameObject"));
-		return false;
+		return nullptr;
 	}
 
 	SaveData->SaveVersion = CurrentSaveVersion;
@@ -272,13 +310,9 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	}
 
 	// [Player] 세이브하면 직감 사용 횟수 전체 회복 (직접 저장 / 자동 저장 공통, 상태 저장 전에 처리)
-	int32 SenseCharges = 0;
-	int32 MaxSenseCharges = 0;
 	if (ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)))
 	{
 		Player->RestoreSenseCharges(Player->GetMaxSenseCharges());
-		SenseCharges = Player->GetCurrentSenseCharges();
-		MaxSenseCharges = Player->GetMaxSenseCharges();
 
 		// [Player] 위치 / 바라보는 방향 (전화기 저장이면 전화기 앞)
 		SaveData->bHasPlayerTransform = true;
@@ -344,9 +378,14 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 		if (!Photos->CommitSessionToSlot(SaveData->PhotoSnapshot))
 		{
 			Photos->RemoveSlotPhotos(SaveData->PhotoSnapshot);
-			return false;
+			return nullptr;
 		}
 	}
+	return SaveData;
+}
+
+void ULCOSaveManager::StartSlotWrite(int32 Slot, ULCOSaveGame* SaveData)
+{
 	const ULCOSaveGame* Previous = GetReadableSlotName(Slot) == GetSlotName(Slot) ? ReadSlot(Slot) : nullptr;
 	PreviousPhotoSnapshot = Previous ? Previous->PhotoSnapshot : FString();
 	PendingSavedDialogueLines = SaveData->ReadDialogueLines;
@@ -355,11 +394,11 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	OnSaveStarted.Broadcast();
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame start: Map = %s, Chapter = %s, Objective = %s, Completed = %d, Notebook = %d, PlayerData = %s, Items = %d, FirstConversations = %d, SenseCharges = %d/%d, TimeOfDay = %s, PlayerLocation = %s"),
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] SaveGame start: Map = %s, Chapter = %s, Objective = %s, Completed = %d, Notebook = %d, PlayerData = %s, Items = %d, FirstConversations = %d, SenseCharges = %d, TimeOfDay = %s, PlayerLocation = %s"),
 		*SaveData->MapName, *SaveData->ChapterID.ToString(), *SaveData->ObjectiveID.ToString(),
 		SaveData->CompletedObjectives.Num(), SaveData->NotebookEntries.Num(),
 		SaveData->bHasPlayerData ? TEXT("true") : TEXT("false"), SaveData->PlayerData.InventorySlots.Num(),
-		SaveData->CompletedFirstConversations.Num(), SenseCharges, MaxSenseCharges,
+		SaveData->CompletedFirstConversations.Num(), SaveData->PlayerData.SenseCharges,
 		*UEnum::GetValueAsString(SaveData->TimeOfDay),
 		SaveData->bHasPlayerTransform ? *SaveData->PlayerLocation.ToString() : TEXT("None"));
 
@@ -367,8 +406,6 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	FAsyncSaveGameToSlotDelegate SavedDelegate;
 	SavedDelegate.BindUObject(this, &ULCOSaveManager::HandleAsyncSaveFinished);
 	UGameplayStatics::AsyncSaveGameToSlot(SaveData, GetSlotName(Slot), SaveUserIndex, SavedDelegate);
-
-	return true;
 }
 
 void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int32 UserIndex, bool bSuccess)
@@ -387,6 +424,19 @@ void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int
 	const TWeakObjectPtr<UWorld> QueuedWorld = DeductionAutosaveWorld;
 	DeductionAutosaveWorld.Reset();
 	OnSaveFinished.Broadcast(bSuccess);
+	if (QueuedCheckpoint && !bIsSaving)
+	{
+		ULCOSaveGame* Checkpoint = QueuedCheckpoint.Get();
+		QueuedCheckpoint = nullptr;
+		const bool bSameWorld = CheckpointWorld.IsValid() && CheckpointWorld.Get() == GetGameInstance()->GetWorld();
+		CheckpointWorld.Reset();
+		if (bSameWorld)
+		{
+			StartSlotWrite(AutoSlot, Checkpoint);
+			return;
+		}
+		ReleaseUnusedPhotoSnapshot(Checkpoint->PhotoSnapshot);
+	}
 	if (QueuedWorld.IsValid() && QueuedWorld.Get() == GetGameInstance()->GetWorld()) RequestDeductionAutosave();
 }
 

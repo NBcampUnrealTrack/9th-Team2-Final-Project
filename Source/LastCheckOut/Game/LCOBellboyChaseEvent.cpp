@@ -1,11 +1,13 @@
 #include "Game/LCOBellboyChaseEvent.h"
 #include "LastCheckOut.h"
+#include "Core/LCOAudio.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Game/LCOViewFocusComponent.h"
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "AIController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -16,6 +18,7 @@
 #include "NavigationSystem.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 ALCOBellboyChaseEvent::ALCOBellboyChaseEvent()
 {
@@ -31,6 +34,10 @@ ALCOBellboyChaseEvent::ALCOBellboyChaseEvent()
 	TriggerBox->SetHiddenInGame(true);
 
 	ViewFocus = CreateDefaultSubobject<ULCOViewFocusComponent>(TEXT("ViewFocus"));
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultChaseMusic(TEXT(
+		"/Game/Audio/BGM/audioatlant-destruction-tension-horror-trailer-34sec-572725.audioatlant-destruction-tension-horror-trailer-34sec-572725"));
+	ChaseMusic = DefaultChaseMusic.Object;
 }
 
 void ALCOBellboyChaseEvent::BeginPlay()
@@ -50,6 +57,7 @@ void ALCOBellboyChaseEvent::BeginPlay()
 
 void ALCOBellboyChaseEvent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopChaseMusic();
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 
 	UnbindDialogueFinished();
@@ -125,8 +133,11 @@ void ALCOBellboyChaseEvent::BeginChase()
 
 	Phase = EPhase::Chasing;
 	ChaseElapsed = 0.f;
-
 	SetStateFlag(StartedStateFlag);
+	if (ChaseMusic && ChaseMusicVolume > 0.f)
+	{
+		ChaseMusicComponent = LCOAudio::SpawnGameplaySound2D(this, ChaseMusic, ChaseMusicVolume);
+	}
 
 	// 추격 중 대사: 잠금 없는 대화창
 	if (!ChaseDialogueNode.IsNone())
@@ -233,6 +244,7 @@ void ALCOBellboyChaseEvent::TickChase(float DeltaSeconds)
 void ALCOBellboyChaseEvent::Catch()
 {
 	Phase = EPhase::Caught;
+	StopChaseMusic(0.6f);
 
 	SetActorTickEnabled(false);
 	GetWorldTimerManager().ClearTimer(FootstepTimer);
@@ -467,6 +479,22 @@ void ALCOBellboyChaseEvent::UnbindDialogueFinished()
 	BoundDialogue.Reset();
 }
 
+void ALCOBellboyChaseEvent::StopChaseMusic(float FadeOutSeconds)
+{
+	UAudioComponent* Audio = ChaseMusicComponent.Get();
+	if (!Audio) return;
+
+	if (FadeOutSeconds > 0.f)
+	{
+		Audio->FadeOut(FadeOutSeconds, 0.f);
+	}
+	else
+	{
+		ChaseMusicComponent.Reset();
+		Audio->Stop();
+	}
+}
+
 void ALCOBellboyChaseEvent::PlayChaseFootstep()
 {
 	if (Phase != EPhase::Chasing || !IsValid(Chaser) || !ChaseFootstepSound)
@@ -609,6 +637,7 @@ void ALCOBellboyChaseEvent::LoadActorState_Implementation(const FLCOActorSaveSta
 {
 	if (!State.bIsEnabled)
 	{
+		StopChaseMusic();
 		bCompleted = true;
 		Phase = EPhase::Done;
 		SetChaserActive(false);

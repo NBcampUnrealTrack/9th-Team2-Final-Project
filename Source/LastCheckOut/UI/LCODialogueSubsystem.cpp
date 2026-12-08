@@ -13,8 +13,10 @@
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCODialogueLogWidget.h"
+#include "UI/LCOMapScreenWidget.h"
 #include "UI/LCONotebookUISubsystem.h"
 #include "UI/LCONotebookWidget.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Save/LCOSaveManager.h"
 #include "Engine/GameInstance.h"
@@ -38,6 +40,7 @@ void ULCODialogueSubsystem::CloseMenusForDialogue(APlayerController* PlayerContr
 		if (ULCONotebookWidget* Notebook = Cast<ULCONotebookWidget>(Widget)) Notebook->CloseNotebook();
 		else if (ULCOInventoryWidget* Inventory = Cast<ULCOInventoryWidget>(Widget)) Inventory->CloseInventory();
 		else if (ULCODialogueLogWidget* LogWidget = Cast<ULCODialogueLogWidget>(Widget)) LogWidget->CloseLog();
+		else if (ULCOMapScreenWidget* MapWidget = Cast<ULCOMapScreenWidget>(Widget)) MapWidget->CloseMap();
 		else if (ULCOContainerWidget* ContainerWidget = Cast<ULCOContainerWidget>(Widget)) ContainerWidget->CloseContainer();
 	}
 }
@@ -102,6 +105,9 @@ void ULCODialogueSubsystem::PlayerControllerChanged(APlayerController* NewPlayer
 
 bool ULCODialogueSubsystem::StartDialogue(FName DialogueID, FName StartNodeID, AActor* Interactor)
 {
+	// 잠금 없는 대화는 일반 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
+	StopPassiveDialogue();
+
 	// NPC 대화 중이면 시작하지 않음
 	if (ActiveNPC.IsValid())
 	{
@@ -228,6 +234,48 @@ void ULCODialogueSubsystem::HandleDialogueClosed(ALCONPCBase* NPC, FName Dialogu
 bool ULCODialogueSubsystem::IsDialogueActive() const
 {
 	return DialogueWidget && DialogueWidget->IsDialogueActive();
+}
+
+bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds)
+{
+	if (ActiveNPC.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue ignored: NPC conversation is active (%s)"), *GetNameSafe(ActiveNPC.Get()));
+		return false;
+	}
+
+	APlayerController* PlayerController = BoundPlayerController.Get();
+	if (!PlayerController)
+	{
+		const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+		PlayerController = LocalPlayer ? LocalPlayer->GetPlayerController(GetWorld()) : nullptr;
+	}
+
+	if (!DialogueWidget || DialogueWidget->GetOwningPlayer() != PlayerController)
+	{
+		TryCreateDialogue(PlayerController);
+	}
+
+	if (!DialogueWidget)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue failed: dialogue widget is not available"));
+		return false;
+	}
+
+	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds);
+}
+
+void ULCODialogueSubsystem::StopPassiveDialogue()
+{
+	if (DialogueWidget && DialogueWidget->IsPassiveDialogue())
+	{
+		DialogueWidget->CloseDialogue(false);
+	}
+}
+
+bool ULCODialogueSubsystem::IsPassiveDialogueActive() const
+{
+	return DialogueWidget && DialogueWidget->IsPassiveDialogue();
 }
 
 bool ULCODialogueSubsystem::HasReadDialogueLine(FName DialogueID, FName NodeID, FName TextKey) const
@@ -436,10 +484,12 @@ void ULCODialogueSubsystem::SetNotebookConfiscated(bool bConfiscated)
 	HandleStoryStateFlagChanged(State, bConfiscated);
 }
 
-void ULCODialogueSubsystem::BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey)
+void ULCODialogueSubsystem::BeginDialogueProgressTransaction(FName DialogueID, bool bStartedFirstConversation, FName ProgressKey,
+	bool bStartedActOneRepeatConversation)
 {
 	PendingProgressTransaction.DialogueID = DialogueID;
 	PendingProgressTransaction.bStartedFirstConversation = bStartedFirstConversation;
+	PendingProgressTransaction.bStartedActOneRepeatConversation = bStartedActOneRepeatConversation;
 	PendingProgressTransaction.ProgressKey = ProgressKey.IsNone() ? DialogueID : ProgressKey;
 }
 
@@ -454,6 +504,10 @@ void ULCODialogueSubsystem::CommitDialogueProgressTransaction(FName DialogueID, 
 	if (bCompletedNormally && bCompletedFirstConversation && PendingProgressTransaction.bStartedFirstConversation)
 	{
 		CompletedFirstConversationNPCIds.Add(PendingProgressTransaction.ProgressKey);
+	}
+	if (bCompletedNormally && PendingProgressTransaction.bStartedActOneRepeatConversation)
+	{
+		CompletedActOneRepeatConversationNPCIds.Add(PendingProgressTransaction.ProgressKey);
 	}
 
 	PendingProgressTransaction.Reset();
@@ -633,6 +687,9 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 		return;
 	}
 
+	// 잠금 없는 대화는 NPC 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
+	StopPassiveDialogue();
+
 	APlayerController* PlayerController = BoundPlayerController.Get();
 	if (!DialogueWidget || DialogueWidget->GetOwningPlayer() != PlayerController)
 	{
@@ -682,12 +739,20 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 	GetChapterDialogueSettings(NPCId, NodePrefix, ProgressKey);
 
 	const bool bPlayFirstConversation = !CompletedFirstConversationNPCIds.Contains(ProgressKey);
+	const ULCOStorySubsystem* Story = GetStorySubsystem();
+	const bool bHasActOneRepeatStage = !bPlayFirstConversation && NodePrefix.IsEmpty()
+		&& Story && Story->GetCurrentChapterID() == LCOStoryIDs::Chapter1
+		&& HasDialogueFlowNode(NPCId, FName(TEXT("K04_DEFAULT_01")));
+	const bool bPlayPostK04Conversation = bHasActOneRepeatStage
+		&& Story->HasFlag(ELCOStoryFlag::K04) && CompletedActOneRepeatConversationNPCIds.Contains(ProgressKey);
+	if (bPlayPostK04Conversation) NodePrefix = TEXT("K04_");
 
 	UE_LOG(LogTemp, Log, TEXT("[LCODialogue] NPC dialogue: NPC = %s, NodePrefix = %s, ProgressKey = %s, First = %s"),
 		*NPCId.ToString(), NodePrefix.IsEmpty() ? TEXT("None") : *NodePrefix, *ProgressKey.ToString(),
 		bPlayFirstConversation ? TEXT("true") : TEXT("false"));
 
-	BeginDialogueProgressTransaction(NPCId, bPlayFirstConversation, ProgressKey);
+	BeginDialogueProgressTransaction(NPCId, bPlayFirstConversation, ProgressKey,
+		bHasActOneRepeatStage && !bPlayPostK04Conversation);
 
 	if (!DialogueWidget->OpenDialogue(NPC, Interactor, bPlayFirstConversation, NodePrefix))
 	{

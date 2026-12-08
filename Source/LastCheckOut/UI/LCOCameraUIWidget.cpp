@@ -1,4 +1,5 @@
 #include "UI/LCOCameraUIWidget.h"
+#include "UI/LCOControlHints.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Components/Image.h"
@@ -269,7 +270,7 @@ void ULCOCameraUIWidget::RefreshKeyHints()
 {
 	if (Txt_HintClose) Txt_HintClose->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
 	// Esc는 WBP의 별도 키캡(Keycap_Esc). 여기는 취소 키만 (수첩 / 인벤토리와 같은 모양)
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 }
 
 void ULCOCameraUIWidget::HandleLanguageChanged(FName /*NewLanguage*/)

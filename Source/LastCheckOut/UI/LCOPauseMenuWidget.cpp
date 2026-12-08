@@ -1,4 +1,5 @@
 #include "UI/LCOPauseMenuWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOLoadingSubsystem.h"
 
 #include "Components/Button.h"
@@ -269,10 +270,11 @@ void ULCOPauseMenuWidget::CloseOtherMenus()
 		}
 	}
 
-	// 대화 로그 창 (보통은 ESC가 로그 창을 먼저 닫아서 여기까지 오지 않음)
+	// 대화 로그 창 / 지도 (보통은 ESC가 로그 창·지도를 먼저 닫아서 여기까지 오지 않음)
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
 	{
 		LCOPC->CloseDialogueLogIfOpen();
+		LCOPC->CloseMapScreenIfOpen();
 	}
 
 	// 퀵슬롯 휠: 취소로 닫음 (선택 실행 없음). 휠이 건 시점 고정·슬로우 모션도 같이 풀림
@@ -338,6 +340,11 @@ bool ULCOPauseMenuWidget::CloseOpenGameWindows()
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC))
 	{
 		if (LCOPC->CloseDialogueLogIfOpen())
+		{
+			return true;
+		}
+		// 지도도 같은 방식 (ESC는 지도만 닫음)
+		if (LCOPC->CloseMapScreenIfOpen())
 		{
 			return true;
 		}
@@ -582,6 +589,10 @@ void ULCOPauseMenuWidget::HandleLanguageChanged(FName NewLanguage)
 
 void ULCOPauseMenuWidget::BindLocalizationEvents()
 {
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshLocalizedTexts);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -591,6 +602,10 @@ void ULCOPauseMenuWidget::BindLocalizationEvents()
 
 void ULCOPauseMenuWidget::UnbindLocalizationEvents()
 {
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.RemoveAll(this);
+	}
 	if (ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>())
 	{
 		LocalizationSubsystem->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
@@ -599,7 +614,8 @@ void ULCOPauseMenuWidget::UnbindLocalizationEvents()
 
 void ULCOPauseMenuWidget::RefreshLocalizedTexts()
 {
-	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	LCOControlHints::RefreshMenuSelectKeycap(this);
+	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{

@@ -1,4 +1,5 @@
 #include "UI/LCOKeyHintBarWidget.h"
+#include "UI/LCOControlHints.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -26,6 +27,10 @@ void ULCOKeyHintBarWidget::NativeConstruct()
 	{
 		Localization->OnLanguageChanged.AddUniqueDynamic(this, &ThisClass::HandleLanguageChanged);
 	}
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshKeyHints);
+	}
 	RefreshKeyHints();
 }
 
@@ -34,6 +39,10 @@ void ULCOKeyHintBarWidget::NativeDestruct()
 	if (ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
 	{
 		Localization->OnLanguageChanged.RemoveDynamic(this, &ThisClass::HandleLanguageChanged);
+	}
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.RemoveAll(this);
 	}
 	Super::NativeDestruct();
 }
@@ -96,7 +105,7 @@ void ULCOKeyHintBarWidget::BuildWidgetTree()
 
 void ULCOKeyHintBarWidget::RefreshKeyHints()
 {
-	if (CancelKeyText) CancelKeyText->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
+	LCOControlHints::RefreshBackKeycaps(this, CancelKeyText);
 	if (BackLabel)
 	{
 		const ULCOLocalizationSubsystem* Localization = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;

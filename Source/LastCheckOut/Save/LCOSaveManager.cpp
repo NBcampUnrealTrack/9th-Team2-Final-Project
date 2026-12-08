@@ -312,6 +312,7 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	if (const ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem(GetGameInstance()))
 	{
 		SaveData->CompletedFirstConversations = DialogueSubsystem->GetCompletedFirstConversations();
+		SaveData->CompletedActOneRepeatConversations = DialogueSubsystem->GetCompletedActOneRepeatConversations();
 	}
 
 	// Preserve skip history even when overwriting the only slot containing a previously read line.
@@ -522,6 +523,7 @@ bool ULCOSaveManager::ApplyLoadedData()
 	if (ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem(GetGameInstance()))
 	{
 		DialogueSubsystem->RestoreCompletedFirstConversations(LoadedSaveGame->CompletedFirstConversations);
+		DialogueSubsystem->RestoreCompletedActOneRepeatConversations(LoadedSaveGame->CompletedActOneRepeatConversations);
 		DialogueSubsystem->RestoreReadDialogueLines(LoadedSaveGame->ReadDialogueLines);
 	}
 	else

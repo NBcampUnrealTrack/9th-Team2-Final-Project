@@ -64,8 +64,93 @@ struct FLCONotebookEntry : public FTableRowBase
 };
 
 // ---------------------------------------------------------------------
-// 지도
+// 지도 (M 지도 화면, ULCOMapScreenWidget)
 // ---------------------------------------------------------------------
+
+/**
+ * 방 이름 1개의 언어별 덮어쓰기
+ * - 켠 항목만 바꿈. 나머지는 FLCOMapRoomLabel 기본값 그대로
+ * - 예: 핀란드어에서 긴 이름을 방 밖으로 빼고 지시선을 붙이거나, 글자를 줄이고 두 줄로 나눔
+ */
+USTRUCT(BlueprintType)
+struct FLCOMapRoomLabelOverride
+{
+    GENERATED_BODY()
+
+    // 언어 코드 (ko, en, ja, zh-CN, zh-TW, es, fr, de, pt-BR, fi)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    FName Language;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (InlineEditConditionToggle))
+    bool bOverridePosition = false;
+
+    // 글자 가운데 위치 (월드 X, Y cm)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bOverridePosition"))
+    FVector2D WorldPosition = FVector2D::ZeroVector;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (InlineEditConditionToggle))
+    bool bOverrideFontSize = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bOverrideFontSize", ClampMin = "1.0"))
+    float FontSize = 28.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (InlineEditConditionToggle))
+    bool bOverrideWrapAfterWord = false;
+
+    // 몇 번째 단어 뒤에서 줄을 바꿀지 (0 = 한 줄)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bOverrideWrapAfterWord", ClampMin = "0"))
+    int32 WrapAfterWord = 0;
+
+    // 켜면 아래 두 값으로 기본값의 지시선 설정(bLeader, LeaderEnd)을 바꿈
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    bool bOverrideLeader = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bOverrideLeader"))
+    bool bLeader = false;
+
+    // 지시선 끝점 (월드 X, Y cm)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bOverrideLeader"))
+    FVector2D LeaderEnd = FVector2D::ZeroVector;
+};
+
+/**
+ * 지도에 표시할 방 이름 1개
+ * - 방 하나 추가 = 층의 RoomLabels 배열에 한 줄 추가 (문구 키 + 위치만 넣으면 나머지는 기본값)
+ * - 문구는 Localization/UI.csv의 키 (10개 언어). 같은 이름을 여러 곳에 쓰면 같은 키를 여러 줄에
+ * - 자동 배치 없음: 위치 / 크기 / 줄바꿈 / 지시선을 방마다 직접 지정, 언어별로 다르게 하려면 LanguageOverrides
+ */
+USTRUCT(BlueprintType)
+struct FLCOMapRoomLabel
+{
+    GENERATED_BODY()
+
+    // UI.csv 문구 키 (예: NOTEBOOK_MAP_ROOM_BAR)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    FName TextKey;
+
+    // 글자 가운데 위치 (월드 X, Y cm. 레벨에서 방 가운데 좌표를 그대로 복사)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    FVector2D WorldPosition = FVector2D::ZeroVector;
+
+    // 글자 크기 (0 = 지도 화면 기본 크기)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0.0"))
+    float FontSize = 0.f;
+
+    // 몇 번째 단어 뒤에서 줄을 바꿀지 (0 = 한 줄)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0"))
+    int32 WrapAfterWord = 0;
+
+    // 이름을 방 밖에 둘 때 방까지 잇는 지시선
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    bool bLeader = false;
+
+    // 지시선 끝점 (월드 X, Y cm)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (EditCondition = "bLeader"))
+    FVector2D LeaderEnd = FVector2D::ZeroVector;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+    TArray<FLCOMapRoomLabelOverride> LanguageOverrides;
+};
 
 /**
  * 구역 안의 층 1개 (B1, 1F, 2F ...)
@@ -105,6 +190,10 @@ struct FLCONotebookMapFloor
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook|Location")
     float MarkerYawOffset = 0.f;
 
+    // 이 층 지도에 올릴 방 이름. 비워두면 이름 없이 지도만
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook|Rooms")
+    TArray<FLCOMapRoomLabel> RoomLabels;
+
     // 위치 정보가 입력된 층인지 (비워두면 마커 없이 이미지만 표시)
     bool HasWorldBounds() const
     {
@@ -136,7 +225,7 @@ struct FLCONotebookMapFloor
     }
 };
 
-// 지도 탭의 구역 1개 (본관 / 별관 / 지하 / 외부 등)
+// 지도의 구역 1개 (본관 / 별관 / 지하 / 외부 등)
 USTRUCT(BlueprintType)
 struct FLCONotebookMapArea
 {
@@ -158,7 +247,7 @@ struct FLCONotebookMapArea
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook|Location")
     TArray<TSoftObjectPtr<UWorld>> Levels;
 
-    // 이 챕터가 시작되기 전에는 지도 탭에 표시하지 않음 (예: 별관 = Chapter2). 비워두면 항상 표시
+    // 이 챕터가 시작되기 전에는 지도의 구역 탭에 표시하지 않음 (예: 별관 = Chapter2). 비워두면 항상 표시
     // 단, 이 구역의 맵(Levels)에 이미 와 있으면 챕터와 상관없이 표시
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Notebook")
     FName UnlockChapterID;
@@ -182,7 +271,7 @@ struct FLCONotebookMapArea
 };
 
 /**
- * 지도 탭 데이터 (DA_NotebookMap)
+ * 지도 데이터 (DA_NotebookMap, M 지도 화면에서 사용. 이름은 예전 수첩 지도 탭 때 그대로)
  * 콘텐츠 브라우저 → Miscellaneous → Data Asset → LCONotebookMapData 로 생성
  */
 UCLASS(BlueprintType)
@@ -191,7 +280,7 @@ class LASTCHECKOUT_API ULCONotebookMapData : public UPrimaryDataAsset
     GENERATED_BODY()
 
 public:
-    // 위에서부터 순서대로 지도 탭 버튼으로 표시
+    // 위에서부터 순서대로 구역 탭으로 표시
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Notebook")
     TArray<FLCONotebookMapArea> Areas;
 };

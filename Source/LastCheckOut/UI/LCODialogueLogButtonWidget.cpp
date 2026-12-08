@@ -1,4 +1,6 @@
 #include "UI/LCODialogueLogButtonWidget.h"
+#include "UI/LCOControlHints.h"
+#include "Engine/GameInstance.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -35,6 +37,36 @@ void ULCODialogueLogButtonWidget::NativeConstruct()
 	// 화면에 올라갈 때마다(대화를 열 때마다) 현재 언어로 다시 읽음
 	HandleLanguageChanged(NAME_None);
 	RefreshLogAvailability();
+	RefreshLogKeycap();
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.AddUObject(this, &ThisClass::RefreshLogKeycap);
+		Settings->OnGamepadBindingsChanged.AddUObject(this, &ThisClass::RefreshLogKeycap);
+	}
+}
+
+void ULCODialogueLogButtonWidget::NativeDestruct()
+{
+	if (ULCOGameSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+	{
+		Settings->OnControlHintModeChanged.RemoveAll(this);
+		Settings->OnGamepadBindingsChanged.RemoveAll(this);
+	}
+	Super::NativeDestruct();
+}
+
+void ULCODialogueLogButtonWidget::RefreshLogKeycap()
+{
+	if (!KeyText) return;
+	if (!LCOControlHints::UsesGamepad(this))
+	{
+		KeyText->SetText(FText::AsCultureInvariant(TEXT("L")));
+		return;
+	}
+	const FKey Key = LCOControlHints::GetDialogueLogGamepadKey(this);
+	const FText Label = ULCOGameSettingsSubsystem::GetGamepadButtonLabel(Key);
+	KeyText->SetText(Key == EKeys::Gamepad_LeftThumbstick ? Label
+		: FText::Format(FText::AsCultureInvariant(TEXT("D-pad {0}")), Label));
 }
 
 void ULCODialogueLogButtonWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -95,9 +127,9 @@ void ULCODialogueLogButtonWidget::BuildWidgetTree()
 	UBorder* KeyBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	KeyBadge->SetBrushColor(FLinearColor(1.f, 1.f, 1.f, 0.18f));
 	KeyBadge->SetPadding(FMargin(6.f, 1.f));
-	UTextBlock* KeyText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	KeyText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	KeyText->SetFont(KeyFont);
-	KeyText->SetText(FText::FromString(TEXT("L")));
+	RefreshLogKeycap();
 	KeyText->SetColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.92f, 0.90f, 1.f)));
 	KeyBadge->SetContent(KeyText);
 	if (UHorizontalBoxSlot* KeySlot = Content->AddChildToHorizontalBox(KeyBadge))

@@ -84,8 +84,8 @@ void ULCONotebookSubsystem::RestoreEntries(const TArray<FLCONotebookEntry>& InEn
 {
 	for (const FLCONotebookEntry& Entry : InEntries)
 	{
-		// AddEntry와 같은 기준 (ID 없음 / 중복은 건너뜀)
-		if (Entry.EntryID.IsNone() || HasEntry(Entry.EntryID))
+		// Skip invalid, duplicate, and retired entries from older saves.
+		if (Entry.EntryID.IsNone() || Entry.EntryID == TEXT("K17") || HasEntry(Entry.EntryID))
 		{
 			continue;
 		}

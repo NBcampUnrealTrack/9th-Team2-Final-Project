@@ -67,12 +67,16 @@ private:
 	void HandleHideGameplayUIChanged(bool bIsChecked);
 
 	UFUNCTION()
-	void RefreshHideGameplayUI();
+	void RefreshGameplayToggles();
+
+	UFUNCTION()
+	void HandleGamepadControlHintsChanged(bool bIsChecked);
 
 	UFUNCTION()
 	void HandleResetDefaultsClicked();
 
-	void BuildHideGameplayUIRow();
+	void BuildGameplayToggleRow(FName RowName, int32 RowOffset,
+		TObjectPtr<UTextBlock>& Label, TObjectPtr<UCheckBox>& CheckBox);
 	void BindControls();
 	void UnbindControls();
 	void InitializeControls();
@@ -92,6 +96,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> HideGameplayUIText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCheckBox> GamepadControlHintsCheckBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> GamepadControlHintsText;
 
 	bool bUpdatingControls = false;
 };

@@ -87,7 +87,6 @@ NOTEBOOK_OBJECTIVES,목표,Objectives,目標,目标,目標,Objetivos,Objectifs,Z
 NOTEBOOK_CLUES,단서,Clues,証拠,线索,線索,Pistas,Indices,Hinweise,Pistas,Vihjeet
 NOTEBOOK_TESTIMONIES,증언,Testimonies,証言,证词,證詞,Testimonios,Témoignages,Aussagen,Depoimentos,Todistukset
 NOTEBOOK_PHOTOS,사진,Photos,写真,照片,照片,Fotos,Photos,Fotos,Fotos,Valokuvat
-NOTEBOOK_MAPS,지도,Maps,地図,地图,地圖,Mapas,Cartes,Karten,Mapas,Kartat
 NOTEBOOK_EMPTY,아직 기록이 없습니다,No entries yet.,まだ記録がありません。,暂无记录,尚無記錄,Aún no hay registros.,Aucune entrée pour le moment.,Noch keine Einträge vorhanden.,Ainda não há registros.,Ei vielä merkintöjä.
 NOTEBOOK_SEARCH_HINT,태그로 검색,Search by tag,タグで検索,按标签搜索,依標籤搜尋,Buscar por etiqueta,Rechercher par étiquette,Nach Schlagwort suchen,Buscar por tag,Hae tunnisteella
 NOTEBOOK_SEARCH_NO_RESULT,일치하는 기록이 없습니다,No matching entries,一致する記録はありません,没有匹配的记录,沒有符合的記錄,No hay registros coincidentes,Aucune entrée correspondante,Keine passenden Einträge,Nenhum registro correspondente,Ei vastaavia merkintöjä
@@ -192,7 +191,7 @@ QUICKSLOT_GUIDE_SELECT,마우스로 방향 선택,Move the mouse to choose,マ�
 QUICKSLOT_CAMERA,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
 QUICKSLOT_LIGHT_NORMAL,일반,Normal,通常,普通,普通,Normal,Normale,Normal,Normal,Tavallinen
 QUICKSLOT_LIGHT_UV,UV,UV,UV,UV,UV,UV,UV,UV,UV,UV
-QUICKSLOT_GUIDE_RELEASE,Q를 떼면 사용,Release Q to use,Qを離して使用,松开Q键使用,放開Q鍵使用,Suelta Q para usar,Relâchez Q pour utiliser,Q loslassen zum Benutzen,Solte Q para usar,Päästä Q käyttääksesi
+QUICKSLOT_GUIDE_RELEASE,{0}를 떼면 사용,Release {0} to use,{0}を離して使用,松开{0}键使用,放開{0}鍵使用,Suelta {0} para usar,Relâchez {0} pour utiliser,{0} loslassen zum Benutzen,Solte {0} para usar,Päästä {0} käyttääksesi
 QUICKSLOT_GUIDE_UV,마우스 휠로 UV 전환,Mouse wheel: switch UV,マウスホイールでUV切替,鼠标滚轮切换UV,滑鼠滾輪切換UV,Rueda del ratón: cambiar UV,Molette : basculer UV,Mausrad: UV umschalten,Roda do mouse: alternar UV,Hiiren rulla: vaihda UV
 NOTIFICATION_ITEM_ACQUIRED_FORMAT,{0} 획득,Acquired {0},{0}を入手,获得{0},獲得{0},{0} obtenido,{0} obtenu,{0} erhalten,{0} adquirido,{0} saatu
 MONOLOGUE_SENSE_SUCCESS,여기... 뭔가 중요한 단서가 있는 것 같다.,There's something important here...,ここに...何か重要な手がかりがある気がする。,这里...好像有什么重要的线索。,這裡...好像有什麼重要的線索。,Aquí... hay algo importante.,Il y a quelque chose d'important ici...,Hier... ist etwas Wichtiges.,Aqui... há algo importante.,Täällä... on jotain tärkeää.
@@ -215,7 +214,7 @@ NOTEBOOK_GROUP_Lobby,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,
 NOTEBOOK_GROUP_Trail,산책로,Walking Trail,遊歩道,步道,步道,Sendero,Sentier,Wanderweg,Trilha,Polku
 NOTEBOOK_GROUP_Office,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
 NOTEBOOK_GROUP_RecordRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
-NOTEBOOK_GROUP_MaintenanceRoom,관리실,Maintenance Room,管理室,管理室,管理室,Sala de mantenimiento,Local technique,Hausmeisterraum,Sala de manutenção,Huoltohuone
+NOTEBOOK_GROUP_MaintenanceRoom,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
 NOTEBOOK_GROUP_Room205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
 "NOTEBOOK_GROUP_Annex, Room 407",별관 405호,"Annex, Room 405",別館405号室,别馆405号房,別館405號房,"Anexo, habitación 405","Annexe, chambre 405","Nebengebäude, Zimmer 405","Anexo, quarto 405","Sivurakennus, huone 405"
 NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
@@ -307,6 +306,7 @@ OBJECTIVE_C1_FIND_WITNESS,피해자를 봤던 다른 증인을 찾자,Find other
 OBJECTIVE_C1_RESPONSIBILITY,사고의 책임 소재를 가리자,Determine who was responsible for the accident,事故の責任の所在を明らかにしよう,查明事故的责任归属,查明事故的責任歸屬,Determina de quién fue la responsabilidad del accidente,Établir les responsabilités de l'accident,Die Verantwortung für den Unfall klären,Determine de quem foi a responsabilidade pelo acidente,"Selvitä, kuka on vastuussa onnettomuudesta"
 OBJECTIVE_C1_TOWARD_CLOSURE,조사 종결을 향해,Toward closing the case,調査の終結に向けて,准备结束调查,準備結束調查,Hacia el cierre de la investigación,Vers la clôture de l'enquête,Auf dem Weg zum Abschluss der Ermittlung,Rumo ao encerramento da investigação,Kohti tutkinnan päättämistä
 OBJECTIVE_C1_CLOSE_CASE,조사를 종결하자,Close the investigation,調査を終わらせよう,结束调查,結束調查,Cierra la investigación,Clore l'enquête,Die Ermittlung abschließen,Encerre a investigação,Päätä tutkinta
+OBJECTIVE_C1_ESCAPE_TO_HOTEL,도망쳐서 본관으로 돌아가자,Escape back to the main building,逃げて本館に戻ろう,逃回主楼,逃回主樓,Huye y vuelve al edificio principal,Fuir et regagner le bâtiment principal,Fliehen und zum Hauptgebäude zurückkehren,Fuja e volte ao prédio principal,Pakene takaisin päärakennukseen
 OBJECTIVE_SUB_PHOTO_OUTDOOR,야외 현장을 촬영하자,Photograph the outdoor sites,屋外の現場を撮影しよう,拍摄户外现场,拍攝戶外現場,Fotografía los lugares exteriores,Photographier les lieux extérieurs,Die Orte im Freien fotografieren,Fotografe os locais externos,Kuvaa ulkoalueet
 OBJECTIVE_SUB_PHOTO_MAIN,호텔 안을 촬영하자,Photograph the hotel interior,ホテルの中を撮影しよう,拍摄酒店内部,拍攝飯店內部,Fotografía el interior del hotel,Photographier l'intérieur de l'hôtel,Das Innere des Hotels fotografieren,Fotografe o interior do hotel,Kuvaa hotellin sisätilat
 OBJECTIVE_SUB_PHOTO_REPORT,선배에게 전화하자,Call my senior colleague,先輩に電話しよう,给前辈打电话,給前輩打電話,Llama a mi colega sénior,Appeler mon collègue senior,Meinen Senior-Kollegen anrufen,Ligue para o colega sênior,Soita vanhemmalle kollegalle
@@ -352,6 +352,31 @@ NOTEBOOK_MAP_AREA_본관,본관,Main Building,本館,主楼,主樓,Edificio prin
 NOTEBOOK_MAP_AREA_별관,별관,Annex,別館,别馆,別館,Anexo,Annexe,Nebengebäude,Anexo,Sivurakennus
 NOTEBOOK_MAP_PLAN_TITLE_본관,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN
 NOTEBOOK_MAP_PLAN_TITLE_별관,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN
+NOTEBOOK_MAP_ROOM_BAR,바,Bar,バー,酒吧,酒吧,Bar,Bar,Bar,Bar,Baari
+NOTEBOOK_MAP_ROOM_ARCHIVE1,문서보관1실,Document Storage Room 1,文書保管1号室,文件保管1室,文件保管1室,Sala de documentos 1,Salle des documents 1,Dokumentenlager 1,Sala de documentos 1,Asiakirjavarasto 1
+NOTEBOOK_MAP_ROOM_ARCHIVE2,문서보관2실,Document Storage Room 2,文書保管2号室,文件保管2室,文件保管2室,Sala de documentos 2,Salle des documents 2,Dokumentenlager 2,Sala de documentos 2,Asiakirjavarasto 2
+NOTEBOOK_MAP_ROOM_OFFICE,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
+NOTEBOOK_MAP_ROOM_MANAGER,지배인실,Manager's Office,支配人室,经理室,經理室,Despacho del gerente,Bureau du directeur,Büro des Direktors,Sala do gerente,Johtajan toimisto
+NOTEBOOK_MAP_ROOM_MGMT,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
+NOTEBOOK_MAP_ROOM_RESTROOM,화장실,Restrooms,トイレ,洗手间,洗手間,Aseos,Toilettes,Toiletten,Banheiros,WC
+NOTEBOOK_MAP_ROOM_LOBBY,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,Saguão,Aula
+NOTEBOOK_MAP_ROOM_GARDEN,정원,Garden,庭園,花园,花園,Jardín,Jardin,Garten,Jardim,Puutarha
+NOTEBOOK_MAP_ROOM_GUEST,객실,Guest Rooms,客室,客房,客房,Habitaciones,Chambres,Zimmer,Quartos,Huoneet
+NOTEBOOK_MAP_ROOM_RESTAURANT,레스토랑,Restaurant,レストラン,餐厅,餐廳,Restaurante,Restaurant,Restaurant,Restaurante,Ravintola
+NOTEBOOK_MAP_ROOM_KITCHEN,주방,Kitchen,厨房,厨房,廚房,Cocina,Cuisine,Küche,Cozinha,Keittiö
+NOTEBOOK_MAP_ROOM_FOODSTORAGE,식품창고,Food Storage,食品倉庫,食品仓库,食品倉庫,Almacén de alimentos,Réserve alimentaire,Lebensmittellager,Depósito de alimentos,Ruokavarasto
+NOTEBOOK_MAP_ROOM_SIDEHALL,서브 홀,Side Hall,サブホール,副厅,副廳,Sala secundaria,Salle annexe,Nebenhalle,Salão secundário,Sivuhalli
+NOTEBOOK_MAP_ROOM_LOUNGE,라운지,Lounge,ラウンジ,休息厅,休息廳,Salón,Salon,Lounge,Sala de estar,Oleskelutila
+NOTEBOOK_MAP_ROOM_STORAGE,창고,Storeroom,倉庫,仓库,倉庫,Almacén,Réserve,Lager,Depósito,Varasto
+NOTEBOOK_MAP_ROOM_SUPPLY,비품 창고,Supply Room,備品倉庫,备品仓库,備品倉庫,Almacén de suministros,Réserve de fournitures,Materiallager,Depósito de suprimentos,Tarvikevarasto
+MAP_SCREEN_TITLE,지도,Map,地図,地图,地圖,Mapa,Plan,Karte,Mapa,Kartta
+MAP_SCREEN_AREA,구역,Area,エリア,区域,區域,Zona,Zone,Bereich,Área,Alue
+MAP_SCREEN_FLOOR,층,Floor,フロア,楼层,樓層,Planta,Étage,Etage,Andar,Kerros
+MAP_SCREEN_LEGEND,범례,Legend,凡例,图例,圖例,Leyenda,Légende,Legende,Legenda,Selitteet
+MAP_SCREEN_LEGEND_HERE,현재 위치,You are here,現在地,当前位置,目前位置,Estás aquí,Vous êtes ici,Sie sind hier,Você está aqui,Olet tässä
+MAP_SCREEN_LEGEND_STAIRS,계단,Stairs,階段,楼梯,樓梯,Escaleras,Escalier,Treppe,Escada,Portaat
+MAP_SCREEN_LEGEND_ELEVATOR,엘리베이터,Elevator,エレベーター,电梯,電梯,Ascensor,Ascenseur,Aufzug,Elevador,Hissi
+MAP_SCREEN_LEGEND_GARDEN,정원 (바깥),Garden (outdoors),庭園（屋外）,花园（室外）,花園（室外）,Jardín (exterior),Jardin (extérieur),Garten (draußen),Jardim (área externa),Puutarha (ulkona)
 KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä
 PHONE_TUT_CALLING,선배와 통화 중,On the phone with my senior,先輩と通話中,正在与前辈通话,正在與前輩通話,Al teléfono con mi veterano,En ligne avec mon collègue,Im Gespräch mit meinem Kollegen,Ao telefone com meu veterano,Puhelu kollegan kanssa
 PHONE_TUT_HOLD_CLOSE,길게 눌러 닫기,Hold to close,長押しで閉じる,长按关闭,長按關閉,Mantén pulsado para cerrar,Maintenir pour fermer,Gedrückt halten zum Schließen,Segure para fechar,Pidä pohjassa sulkeaksesi
@@ -361,7 +386,7 @@ PHONE_TUT_TAB_FORMAT,{0} 탭,{0} tab,{0}タブ,{0}页,{0}頁,Pestaña {0},Onglet
 PHONE_TUT_CAMERA_TITLE,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
 PHONE_TUT_HOLD,꾹,Hold,長押し,按住,按住,Mantén,Maintenir,Halten,Segure,Pidä
 PHONE_TUT_CAMERA_1_CAP,휠에서 카메라 선택,Pick the camera on the wheel,ホイールでカメラを選択,在轮盘中选择相机,在輪盤中選擇相機,Elige la cámara en la rueda,Choisissez l'appareil sur la roue,Kamera im Rad wählen,Escolha a câmera na roda,Valitse kamera kiekosta
-PHONE_TUT_CAMERA_1_SUB,방향을 고르고 떼면 장착,Point the mouse and release to equip,マウスで選んで離すと装備,用鼠标选择，松开即装备,用滑鼠選擇，放開即裝備,Apunta con el ratón y suelta para equipar,Visez à la souris et relâchez pour équiper,Mit der Maus zeigen und loslassen,Aponte com o mouse e solte para equipar,Osoita hiirellä ja päästä irti
+PHONE_TUT_CAMERA_1_SUB,방향을 고른 뒤 버튼을 떼면 장착,Choose a direction and release to equip,方向を選んでボタンを離すと装備,选择方向后松开即可装备,選擇方向後放開即可裝備,Elige una dirección y suelta el botón para equipar,Choisissez une direction puis relâchez pour équiper,Richtung wählen und zum Ausrüsten loslassen,Escolha a direção e solte para equipar,Valitse suunta ja päästä irti varustaaksesi
 PHONE_TUT_CAMERA_2_KEY,단서에 조준,Aim at a clue,手がかりに向ける,对准线索,對準線索,Apunta a una pista,Visez un indice,Auf einen Hinweis zielen,Mire numa pista,Tähtää vihjeeseen
 PHONE_TUT_CAMERA_2_CAP,초점선이 맞물리면 촬영 가능,Shoot when the focus lines meet,ピント線が揃えば撮影できる,对焦线重合即可拍摄,對焦線重合即可拍攝,Dispara cuando el enfoque coincida,Déclenchez quand la mise au point s'aligne,Auslösen sobald der Fokus stimmt,Fotografe quando o foco se alinhar,Kuvaa kun tarkennus osuu kohdalleen
 PHONE_TUT_CAMERA_2_SUB,찍을 곳이면 프레임이 밝아진다,The frame brightens on something worth a photo,撮れる場所ならフレームが明るくなる,可拍摄时取景框会变亮,可拍攝時取景框會變亮,El marco se ilumina si vale la pena,Le cadre s'éclaire si ça vaut une photo,Der Rahmen leuchtet bei lohnenden Motiven,A moldura acende quando vale a foto,Kehys kirkastuu kun kohde kannattaa kuvata
@@ -449,4 +474,11 @@ si vous le buvez après avoir arrêté de courir, le temps de reprendre votre so
 wenn du nach dem Laufen kurz verschnaufst.","O leite ajuda mais a recuperar o fôlego
 quando você para de correr para descansar.","Maito auttaa palauttamaan kestävyyttä parhaiten,
 kun pysähdyt juoksun jälkeen vetämään henkeä."
+LOADING_TIP_010,M 키를 누르면 지도를 열어 현재 위치를 확인할 수 있습니다.,Press M to open the map and check where you are.,Mキーで地図を開き、現在地を確認できます。,按M键可以打开地图，查看当前位置。,按M鍵可以開啟地圖，查看目前位置。,"Pulsa M para abrir el mapa
+y ver dónde te encuentras.","Appuyez sur M pour ouvrir le plan
+et voir où vous vous trouvez.","Drücke M, um die Karte zu öffnen
+und deinen Standort zu sehen.","Pressione M para abrir o mapa
+e ver onde você está.","Paina M avataksesi kartan
+ja nähdäksesi sijaintisi."
 SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä
+SETTINGS_GAMEPAD_CONTROL_MODE,패드 조작 모드,Gamepad Control Mode,ゲームパッド操作モード,手柄操作模式,手把操作模式,Modo de control con mando,Mode manette,Gamepad-Steuerung,Modo de controle com gamepad,Peliohjaintila

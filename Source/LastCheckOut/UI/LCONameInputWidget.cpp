@@ -1,4 +1,5 @@
 #include "UI/LCONameInputWidget.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOModalStyle.h"
 
 #include "Core/LCOGameSettingsSubsystem.h"
@@ -71,9 +72,12 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 	NameEditorStyle = FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>(TEXT("NormalEditableText"));
 	NameEditorStyle.SetFont(BodyFont).SetColorAndOpacity(Paper);
 
-	auto Keycap = [&](const FText& Text) -> TSharedRef<SWidget>
+	const bool bGamepadHints = LCOControlHints::UsesGamepad(this);
+	const FText ConfirmKey = bGamepadHints ? LCOControlHints::GetGamepadActionLabel(this, TEXT("PadConfirm"))
+		: FText::AsCultureInvariant(TEXT("Enter"));
+	auto Keycap = [&](const FText& Text, EVisibility KeycapVisibility = EVisibility::Visible) -> TSharedRef<SWidget>
 	{
-		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f))
+		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)).Visibility(KeycapVisibility)
 			[ SNew(STextBlock).Text(Text).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ];
 	};
 
@@ -138,11 +142,11 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f) [ Keycap(FText::FromString(TEXT("Enter"))) ]
+							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f) [ Keycap(ConfirmKey) ]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 20.f, 0.f)
 							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_INPUT_CONFIRM"))).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
-							[ Keycap(FText::FromString(TEXT("Esc"))) ]
+							[ Keycap(FText::AsCultureInvariant(TEXT("Esc")), bGamepadHints ? EVisibility::Collapsed : EVisibility::Visible) ]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
 							[ SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)) [ SNew(STextBlock).Text_UObject(this, &ThisClass::GetCancelKeycap).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ] ]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -270,7 +274,7 @@ FText ULCONameInputWidget::GetDefaultQuestion() const
 
 FText ULCONameInputWidget::GetCancelKeycap() const
 {
-	return ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this);
+	return LCOControlHints::GetBackKeyDisplayText(this);
 }
 
 EVisibility ULCONameInputWidget::GetInputVisibility() const { return bAskingDefault ? EVisibility::Collapsed : EVisibility::Visible; }

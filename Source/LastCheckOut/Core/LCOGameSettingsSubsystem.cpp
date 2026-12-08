@@ -1032,6 +1032,27 @@ void ULCOGameSettingsSubsystem::SetGameplayUIHidden(bool bHide)
 	}
 }
 
+bool ULCOGameSettingsSubsystem::UsesGamepadControlHints() const
+{
+	return Settings && Settings->bUseGamepadControlHints;
+}
+
+bool ULCOGameSettingsSubsystem::UsesGamepadControlHintsForWorld(const UObject* WorldContextObject)
+{
+	const UGameInstance* GI = UGameplayStatics::GetGameInstance(WorldContextObject);
+	const ULCOGameSettingsSubsystem* Settings = GI ? GI->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr;
+	return Settings && Settings->UsesGamepadControlHints();
+}
+
+void ULCOGameSettingsSubsystem::SetUseGamepadControlHints(bool bUseGamepad)
+{
+	if (!Settings || Settings->bUseGamepadControlHints == bUseGamepad) return;
+	Settings->bUseGamepadControlHints = bUseGamepad;
+	SaveSettings();
+	OnSettingsChanged.Broadcast();
+	OnControlHintModeChanged.Broadcast();
+}
+
 bool ULCOGameSettingsSubsystem::IsCameraShakeEnabled() const
 {
 	return Settings ? Settings->bCameraShakeEnabled : true;
@@ -1155,7 +1176,10 @@ void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
 	Settings->bInvertLookY = Defaults->bInvertLookY;
 	Settings->bCameraShakeEnabled = Defaults->bCameraShakeEnabled;
 	Settings->bHideGameplayUI = Defaults->bHideGameplayUI;
+	const bool bHintModeChanged = Settings->bUseGamepadControlHints != Defaults->bUseGamepadControlHints;
+	Settings->bUseGamepadControlHints = Defaults->bUseGamepadControlHints;
 	SaveSettings();
+	if (bHintModeChanged) OnControlHintModeChanged.Broadcast();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
 	{
@@ -1298,7 +1322,7 @@ FKey ULCOGameSettingsSubsystem::GetBoundKey(FName MappingName, FKey Fallback) co
 
 bool ULCOGameSettingsSubsystem::IsConfirmKey(const FKey& Key) const
 {
-	return Key == GetBoundKey(TEXT("Interact"), EKeys::F) || Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+	return Key == GetBoundKey(TEXT("Interact"), EKeys::F) || Key == EKeys::LeftMouseButton || Key == GetGamepadKey(TEXT("Interact")) || Key == GetGamepadKey(TEXT("PadConfirm"));
 }
 
 bool ULCOGameSettingsSubsystem::IsCancelKey(const FKey& Key) const
@@ -1315,6 +1339,7 @@ FKey ULCOGameSettingsSubsystem::GetBoundKeyForWorld(const UObject* WorldContextO
 
 FText ULCOGameSettingsSubsystem::GetKeyDisplayTextForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
+	if (Key.IsGamepadKey()) return GetGamepadButtonLabel(Key);
 	if (Key != EKeys::LeftMouseButton && Key != EKeys::RightMouseButton) return Key.GetDisplayName(false);
 	const FName TextKey = Key == EKeys::LeftMouseButton ? TEXT("PHONE_TUT_KEY_LMB") : TEXT("PHONE_TUT_KEY_RMB");
 	const UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
@@ -1337,7 +1362,8 @@ FText ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(const UObject* 
 bool ULCOGameSettingsSubsystem::IsConfirmKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
 	return Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F)
-		|| Key == EKeys::LeftMouseButton || Key == EKeys::Gamepad_FaceButton_Bottom;
+		|| Key == EKeys::LeftMouseButton || Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("Interact"))
+		|| Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("PadConfirm"));
 }
 
 bool ULCOGameSettingsSubsystem::IsCancelKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
@@ -1348,7 +1374,8 @@ bool ULCOGameSettingsSubsystem::IsCancelKeyForWorld(const UObject* WorldContextO
 
 bool ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(const UObject* WorldContextObject, const FKey& Key)
 {
-	return Key != EKeys::LeftMouseButton && IsConfirmKeyForWorld(WorldContextObject, Key);
+	return !Key.IsMouseButton() && (Key == GetBoundKeyForWorld(WorldContextObject, TEXT("Interact"), EKeys::F)
+		|| Key == GetGamepadKeyForWorld(WorldContextObject, TEXT("Interact")));
 }
 
 namespace
@@ -1416,6 +1443,8 @@ FKey ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(const UObject* WorldContex
 
 FText ULCOGameSettingsSubsystem::GetGamepadButtonLabel(const FKey& Key)
 {
+	if (Key == EKeys::Gamepad_Left2D) return FText::AsCultureInvariant(TEXT("LS"));
+	if (Key == EKeys::Gamepad_Right2D) return FText::AsCultureInvariant(TEXT("RS"));
 	if (Key == EKeys::Gamepad_FaceButton_Bottom) return FText::FromString(TEXT("A / ×"));
 	if (Key == EKeys::Gamepad_FaceButton_Right) return FText::FromString(TEXT("B / ○"));
 	if (Key == EKeys::Gamepad_FaceButton_Left) return FText::FromString(TEXT("X / □"));
@@ -1437,13 +1466,15 @@ FText ULCOGameSettingsSubsystem::GetGamepadButtonLabel(const FKey& Key)
 
 bool ULCOGameSettingsSubsystem::CanBindGamepadKey(const FKey& Key)
 {
+	// 십자키 위는 지도 열기/닫기 고정 버튼 (ALCOPlayerController::InputKey)이라 다른 동작에 지정할 수 없음
+	// 예전 저장에 십자키 위로 지정된 동작은 GetGamepadKey에서 기본 버튼으로 돌아감
 	static const TSet<FKey> Buttons = {
 		EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top,
 		EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder,
 		EKeys::Gamepad_LeftTrigger, EKeys::Gamepad_RightTrigger,
 		EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
 		EKeys::Gamepad_Special_Left, EKeys::Gamepad_Special_Right,
-		EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Right
+		EKeys::Gamepad_DPad_Down, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Right
 	};
 	return Buttons.Contains(Key);
 }
@@ -1675,7 +1706,86 @@ bool ULCOGameSettingsSubsystem::IsKeyBlocked(const FKey& Key)
 		return true;
 	}
 
-	// ESC / O: 옵션(일시정지) 고정 키, L: 대화 로그 고정 키, Windows 키: 시스템 키
-	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::F10
+	// ESC / O: 옵션(일시정지) 고정 키, L: 대화 로그 고정 키, M: 지도 고정 키, Windows 키: 시스템 키
+	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::M || Key == EKeys::F10
 		|| Key == EKeys::LeftCommand || Key == EKeys::RightCommand;
+}
+
+bool ULCOGameSettingsSubsystem::ResetBlockedKeyMappings()
+{
+	UEnhancedInputUserSettings* InputSettings = GetInputUserSettings();
+	if (!InputSettings)
+	{
+		return false;
+	}
+
+	const TArray<FName> MappingNames = GetRemappableKeyNames();
+	TArray<FName> ChangedNames;
+	FGameplayTagContainer FailureReason;
+
+	// Name을 기본 키로 되돌림. 그 키를 다른 동작이 쓰고 있으면 그 동작도 기본 키로 (연쇄, 동작 수만큼만 반복)
+	auto ResetToDefault = [&](FName StartName)
+	{
+		FName Name = StartName;
+		for (int32 Guard = 0; Guard < MappingNames.Num() && !Name.IsNone(); ++Guard)
+		{
+			const FPlayerKeyMapping* Mapping = InputSettings->FindCurrentMappingForSlot(Name, KeyMappingSlot);
+			if (!Mapping || Mapping->GetCurrentKey() == Mapping->GetDefaultKey() || IsKeyBlocked(Mapping->GetDefaultKey()))
+			{
+				return;
+			}
+			const FKey OldKey = Mapping->GetCurrentKey();
+			const FKey DefaultKey = Mapping->GetDefaultKey();
+
+			FName HolderName = NAME_None;
+			for (const FName& OtherName : MappingNames)
+			{
+				const FPlayerKeyMapping* Other = OtherName != Name ? InputSettings->FindCurrentMappingForSlot(OtherName, KeyMappingSlot) : nullptr;
+				if (Other && Other->GetCurrentKey() == DefaultKey)
+				{
+					HolderName = OtherName;
+					break;
+				}
+			}
+
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Name;
+			Args.Slot = KeyMappingSlot;
+			Args.NewKey = DefaultKey;
+			FailureReason.Reset();
+			InputSettings->MapPlayerKey(Args, FailureReason);
+			if (!FailureReason.IsEmpty())
+			{
+				UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] ResetBlockedKeyMappings: %s -> %s failed (%s)"),
+					*Name.ToString(), *DefaultKey.ToString(), *FailureReason.ToStringSimple());
+				return;
+			}
+			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] ResetBlockedKeyMappings: %s %s -> %s (default)"),
+				*Name.ToString(), *OldKey.ToString(), *DefaultKey.ToString());
+			ChangedNames.AddUnique(Name);
+			Name = HolderName;
+		}
+	};
+
+	for (const FName& Name : MappingNames)
+	{
+		const FPlayerKeyMapping* Mapping = InputSettings->FindCurrentMappingForSlot(Name, KeyMappingSlot);
+		if (Mapping && IsKeyBlocked(Mapping->GetCurrentKey()) && !IsKeyBlocked(Mapping->GetDefaultKey()))
+		{
+			ResetToDefault(Name);
+		}
+	}
+
+	if (ChangedNames.Num() == 0)
+	{
+		return false;
+	}
+
+	InputSettings->SaveSettings();
+	for (const FName& Name : ChangedNames)
+	{
+		OnKeyMappingChanged.Broadcast(Name, NAME_None);
+	}
+	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
+	return true;
 }

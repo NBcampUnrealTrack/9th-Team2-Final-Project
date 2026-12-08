@@ -105,6 +105,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	virtual EMouseCursor::Type GetMouseCursor() const override;
 
 	void RequestInventory();
 	void RequestNotebook();

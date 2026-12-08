@@ -15,6 +15,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -109,7 +110,7 @@ public:
 				+ SOverlay::Slot()
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(0.0f, 60.0f, 0.0f, 0.0f))
+				.Padding(FMargin(32.0f, 60.0f, 32.0f, 0.0f))
 				[
 					SAssignNew(TipBox, SVerticalBox)
 
@@ -146,15 +147,22 @@ public:
 						SNew(SBox)
 						.MaxDesiredWidth(980.0f)
 						[
-							SNew(STextBlock)
-							.Text(this, &SLCOLoadingScreen::GetTipText)
-							.Font(TipFont)
-							.ColorAndOpacity(FSlateColor(PaperColor))
-							.Justification(ETextJustify::Center)
-							.LineHeightPercentage(1.35f)
-							.AutoWrapText(true)
-							.ShadowOffset(FVector2D(1.0f, 1.5f))
-							.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f))
+							SNew(SScaleBox)
+							.Stretch(EStretch::ScaleToFitX)
+							.StretchDirection(EStretchDirection::DownOnly)
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Top)
+							[
+								SNew(STextBlock)
+								.Text(this, &SLCOLoadingScreen::GetTipText)
+								.Font(TipFont)
+								.ColorAndOpacity(FSlateColor(PaperColor))
+								.Justification(ETextJustify::Center)
+								.LineHeightPercentage(1.35f)
+								.AutoWrapText(false)
+								.ShadowOffset(FVector2D(1.0f, 1.5f))
+								.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f))
+							]
 						]
 					]
 				]

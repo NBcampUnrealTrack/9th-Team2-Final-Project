@@ -1,5 +1,9 @@
 #include "UI/LCONotebookWidget.h"
+#include "Brushes/SlateNoResource.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Widgets/SWidget.h"
 #include "Core/LCOGameSettingsSubsystem.h"
+#include "UI/LCOControlHints.h"
 
 #include "UI/LCONotebookListItemWidget.h"
 #include "Notebook/LCONotebookSubsystem.h"
@@ -9,6 +13,7 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/EditableTextBox.h"
 #include "Components/Image.h"
 #include "Components/CanvasPanel.h"
@@ -194,7 +199,13 @@ void ULCONotebookWidget::NativeOnInitialized()
 		ApplyFocusFrames();
 	}
 
-	// 태그 검색창 (선택)
+	BuildSearchControl(Input_EntrySearch, EntrySearchButton, EntrySearchLabel, EntrySearchFocus);
+	BuildSearchControl(Input_DeductionSearch, DeductionSearchButton, DeductionSearchLabel, DeductionSearchFocus);
+	if (EntrySearchButton) EntrySearchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ActivateEntrySearch);
+	if (DeductionSearchButton) DeductionSearchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ActivateDeductionSearch);
+
+	BuildEntryReader();
+
 	if (Input_EntrySearch)
 	{
 		Input_EntrySearch->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleSearchTextChanged);
@@ -237,6 +248,7 @@ void ULCONotebookWidget::NativeConstruct()
 
 void ULCONotebookWidget::NativeDestruct()
 {
+	SetEditingSearch(nullptr);
 	CancelReadDwell();
 
 	if (FocusTickerHandle.IsValid())
@@ -624,12 +636,12 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	{
 		BodyText = Txt_DetailDescription;
 	}
-	if (!BodyText || !Img_PageRight || !BodyText->IsVisible())
+	if (!BodyText || !Img_PageRight || (!bEntryReaderOpen && !BodyText->IsVisible()))
 	{
 		return;
 	}
 
-	const FGeometry& TextGeo = BodyText->GetCachedGeometry();
+	const FGeometry& TextGeo = bEntryReaderOpen ? ReaderRightBody->GetCachedGeometry() : BodyText->GetCachedGeometry();
 	const FGeometry& PageGeo = Img_PageRight->GetCachedGeometry();
 	if (TextGeo.GetLocalSize().Y <= 1.f || PageGeo.GetLocalSize().Y <= 1.f)
 	{
@@ -643,7 +655,7 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	const float FontScale = FMath::Max(TextGeo.Scale, 0.01f);
 	const float MaxHeight = FontMeasure->GetMaxCharacterHeight(Font, FontScale) / FontScale;
 	const float Baseline = FontMeasure->GetBaseline(Font, FontScale) / FontScale; // 음수 (아래로 내려간 글자 길이)
-	float Spacing = LCONotebookWidgetPrivate::GetTextLineSpacing(BodyText);
+	float Spacing = bEntryReaderOpen ? DetailLineHeight : LCONotebookWidgetPrivate::GetTextLineSpacing(BodyText);
 
 	// 실제 그려진 높이 / 줄 수로 다시 잼 (페이지 나누기에서 줄마다 \n 으로 끊어 두므로 줄 수가 정확함)
 	int32 LineCount = 1;
@@ -654,7 +666,7 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 			++LineCount;
 		}
 	}
-	if (LineCount >= 2 && Spacing > 1.f)
+	if (!bEntryReaderOpen && LineCount >= 2 && Spacing > 1.f)
 	{
 		const float Measured = TextGeo.GetLocalSize().Y / LineCount;
 		if (FMath::Abs(Measured - Spacing) < Spacing * 0.08f)
@@ -672,7 +684,7 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	const float TextTop = PageGeo.AbsoluteToLocal(TextGeo.GetAbsolutePosition()).Y;
 	const float Offset = TextTop + MaxHeight + Baseline + PaperLineBaselineNudge;
 	// 줄은 본문 첫 줄부터 그음 (그 위 제목 / 사진 영역은 빈 종이)
-	const float LineStart = Offset - Spacing * 0.5f;
+	const float LineStart = Offset - Spacing * (bEntryReaderOpen ? 1.5f : 0.5f);
 
 	if (FMath::Abs(Offset - AppliedPaperLineOffset) < 0.25f && FMath::Abs(Spacing - AppliedPaperLineSpacing) < 0.01f)
 	{
@@ -786,7 +798,17 @@ void ULCONotebookWidget::SelectTabByPlayer(ELCONotebookTab NewTab)
 
 void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 {
+	SetEditingSearch(nullptr);
+	bEntryReaderOpen = false;
 	CurrentTab = NewTab;
+	if (OriginalEntryDetail)
+	{
+		OriginalEntryDetail->SetVisibility(UsesEntryReader() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (RightEntryList)
+	{
+		RightEntryList->SetVisibility(UsesEntryReader() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 	if (Panel_ObjectiveCategoryList) Panel_ObjectiveCategoryList->SetVisibility(ESlateVisibility::Collapsed);
 	bObjectiveCategoryFilterActive = false;
 	if (CurrentTab == ELCONotebookTab::Objective)
@@ -1355,6 +1377,7 @@ void ULCONotebookWidget::RebuildEntryList()
 		: NAME_None;
 
 	Panel_EntryList->ClearChildren();
+	if (RightEntryList) RightEntryList->ClearChildren();
 	EntryItemWidgets.Reset();
 	CurrentEntries.Reset();
 	SelectedEntryIndex = INDEX_NONE;
@@ -1416,25 +1439,29 @@ void ULCONotebookWidget::RebuildEntryList()
 	TSubclassOf<ULCONotebookListItemWidget> ItemClass = bUseCards ? CardItemWidgetClass : ListItemWidgetClass;
 	UWrapBox* CardRow = nullptr;
 
+	const int32 ColumnBreak = UsesEntryReader() && RightEntryList && CurrentEntries.Num() > 4
+		? FMath::DivideAndRoundUp(CurrentEntries.Num(), 2) : INDEX_NONE;
 	int32 IndexToSelect = 0;
 	for (int32 i = 0; i < CurrentEntries.Num(); ++i)
 	{
-		// 묶음이 바뀌는 곳에 머리말 (GroupID 없는 항목은 머리말 없음)
-		bool bNewGroup = (i == 0);
+		UPanelWidget* EntryColumn = ColumnBreak != INDEX_NONE && i >= ColumnBreak
+			? static_cast<UPanelWidget*>(RightEntryList.Get()) : Panel_EntryList.Get();
+		// Repeat the group name if a group continues onto the right page.
+		bool bNewGroup = i == 0 || i == ColumnBreak;
 		if (bUseGroups)
 		{
 			const FName GroupID = CurrentEntries[i].GroupID;
-			bNewGroup = (i == 0) || (CurrentEntries[i - 1].GroupID != GroupID);
+			bNewGroup = bNewGroup || CurrentEntries[i - 1].GroupID != GroupID;
 			if (bNewGroup && !GroupID.IsNone())
 			{
-				AddListHeader(Panel_EntryList, GetEntryGroupHeaderText(GroupID));
+				AddListHeader(EntryColumn, GetEntryGroupHeaderText(GroupID));
 			}
 		}
 
 		if (bUseCards && (bNewGroup || !CardRow) && WidgetTree)
 		{
 			CardRow = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
-			Panel_EntryList->AddChild(CardRow);
+			EntryColumn->AddChild(CardRow);
 		}
 
 		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ItemClass);
@@ -1476,7 +1503,7 @@ void ULCONotebookWidget::RebuildEntryList()
 		}
 		else
 		{
-			Panel_EntryList->AddChild(Item);
+			EntryColumn->AddChild(Item);
 		}
 		EntryItemWidgets.Add(Item);
 
@@ -1504,12 +1531,17 @@ void ULCONotebookWidget::RebuildEntryList()
 			}
 		}
 	}
-	SelectEntry(IndexToSelect);
+	SelectEntry(IndexToSelect, !UsesEntryReader());
 	RefreshObjectiveTrackingLabels();
 }
 
 void ULCONotebookWidget::HandleEntryClicked(int32 ItemIndex)
 {
+	if (UsesEntryReader())
+	{
+		OpenEntryReader(ItemIndex);
+		return;
+	}
 	if (CurrentTab == ELCONotebookTab::Objective && CurrentEntries.IsValidIndex(ItemIndex))
 	{
 		if (ULocalPlayer* LP = GetOwningLocalPlayer())
@@ -1677,6 +1709,7 @@ void ULCONotebookWidget::HandleNotebookChanged()
 void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (bEntryReaderOpen) UpdateReaderPages();
 
 	// 레이아웃이 잡히기 전에 기본값으로 나눈 페이지는 실제 크기로 한 번 다시 나눔
 	if (bDetailNeedsRepaginate && Scroll_Detail && Scroll_Detail->GetCachedGeometry().GetLocalSize().Y > 10.f)
@@ -2276,6 +2309,10 @@ FText ULCONotebookWidget::GetTabLabelText(ELCONotebookTab Tab) const
 
 void ULCONotebookWidget::RefreshStaticLabels()
 {
+	if (UTextBlock* SelectKeycap = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Keycap_Enter"))))
+	{
+		SelectKeycap->SetText(LCOControlHints::GetConfirmKeyDisplayText(this));
+	}
 	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
 
 	if (!WidgetTree)
@@ -2314,7 +2351,7 @@ void ULCONotebookWidget::RefreshStaticLabels()
 		SetLabel(Label.Front, Text);
 	}
 
-	// 키 안내: [Tab] 탭 전환 [Enter] 선택 [Esc] 닫기 (키캡은 WBP 고정)
+	// Key captions follow the current bindings while keeping Enter and Escape available.
 	if (Txt_KeyHint_Tab)
 	{
 		Txt_KeyHint_Tab->SetText(GetUIText(TEXT("KEYHINT_TAB_SWITCH")));
@@ -2599,7 +2636,8 @@ void ULCONotebookWidget::UpdateSearchInputVisibility()
 	if (Input_EntrySearch)
 	{
 		// 검색창을 감싼 박스(돋보기 아이콘 포함)째로 숨김
-		UWidget* SearchRow = Input_EntrySearch->GetParent() ? static_cast<UWidget*>(Input_EntrySearch->GetParent()) : static_cast<UWidget*>(Input_EntrySearch.Get());
+		UWidget* SearchControl = EntrySearchButton ? static_cast<UWidget*>(Input_EntrySearch->GetParent()) : Input_EntrySearch.Get();
+		UWidget* SearchRow = SearchControl->GetParent() ? static_cast<UWidget*>(SearchControl->GetParent()) : SearchControl;
 		SearchRow->SetVisibility(CurrentTab == ELCONotebookTab::Objective ? ESlateVisibility::Hidden : ESlateVisibility::Visible); // Hidden: 목록 줄 맞춤 유지
 	}
 }
@@ -2615,6 +2653,7 @@ void ULCONotebookWidget::ApplySearchHintText()
 	{
 		Input_DeductionSearch->SetHintText(HintText);
 	}
+	RefreshSearchLabels();
 }
 
 void ULCONotebookWidget::SyncSearchInputs()
@@ -2630,6 +2669,7 @@ void ULCONotebookWidget::SyncSearchInputs()
 	{
 		Input_DeductionSearch->SetText(QueryText);
 	}
+	RefreshSearchLabels();
 }
 
 void ULCONotebookWidget::SetSearchQuery(const FString& NewQuery, FName TagKey, bool bRebuildList)
@@ -3280,10 +3320,29 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	}
 
 	const FKey Key = InKeyEvent.GetKey();
-	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InKeyEvent.GetKey()))
+	if (bEntryReaderOpen && (Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key)))
 	{
-		if (!IsSearchInputFocused() && !InKeyEvent.IsRepeat()) CloseNotebookByPlayer();
-		if (!IsSearchInputFocused() || Key.IsGamepadKey()) return FReply::Handled();
+		if (!InKeyEvent.IsRepeat()) ReturnToEntryList();
+		return FReply::Handled();
+	}
+	if (EditingSearchInput.IsValid())
+	{
+		if (Key == EKeys::Enter || Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key))
+		{
+			SetEditingSearch(nullptr);
+			FocusInitial();
+			return FReply::Handled();
+		}
+		if (Key == EKeys::Tab)
+		{
+			return FReply::Handled();
+		}
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+	if (ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key))
+	{
+		if (!InKeyEvent.IsRepeat()) CloseNotebookByPlayer();
+		return FReply::Handled();
 	}
 
 	// 여닫는 연출 중: 이동·선택·탭 키 무시 (J / Esc는 그대로 → 닫기)
@@ -3307,17 +3366,6 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 			CycleTab(InKeyEvent.IsShiftDown() ? -1 : 1);
 		}
 		return FReply::Handled();
-	}
-
-	// 검색창: Enter / Esc → 목록으로 나감 (Esc 첫 번째는 수첩을 닫지 않음). 나머지는 글자 입력
-	if (IsSearchInputFocused())
-	{
-		if (Key == EKeys::Enter || Key == EKeys::Escape)
-		{
-			FocusInitial();
-			return FReply::Handled();
-		}
-		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
 
 	// 지도 탭: ←→ / A D 로 층 탭 이동 (층 탭이 2개 이상 보일 때만)
@@ -3351,7 +3399,7 @@ FReply ULCONotebookWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 {
 	// 검색창에 입력 중: 검색창이 처리하지 않은 키(J 토글, O 옵션, I 인벤토리 등)가 게임 입력으로 올라가지 않게 막음
 	// (글자는 KeyChar로 따로 들어가므로 입력에는 영향 없음)
-	if (IsInViewport() && IsSearchInputFocused())
+	if (IsInViewport() && EditingSearchInput.IsValid())
 	{
 		return FReply::Handled();
 	}
@@ -3363,7 +3411,13 @@ FReply ULCONotebookWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeo
 {
 	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
 	{
-		if (!IsSearchInputFocused()) CloseNotebookByPlayer();
+		if (EditingSearchInput.IsValid())
+		{
+			SetEditingSearch(nullptr);
+			FocusInitial();
+		}
+		else if (bEntryReaderOpen) ReturnToEntryList();
+		else CloseNotebookByPlayer();
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
@@ -3373,7 +3427,7 @@ FReply ULCONotebookWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, 
 {
 	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InMouseEvent.GetEffectingButton()))
 	{
-		if (!IsSearchInputFocused()) CloseNotebookByPlayer();
+		if (!EditingSearchInput.IsValid()) CloseNotebookByPlayer();
 		return FReply::Handled();
 	}
 	// 빈 곳 클릭으로 포커스가 게임 화면으로 빠지면 방향키 조작이 끊기므로 여기서 받음 (인벤토리와 같음)
@@ -3383,6 +3437,14 @@ FReply ULCONotebookWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, 
 void ULCONotebookWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	if (UEditableTextBox* Search = EditingSearchInput.Get())
+	{
+		const TSharedPtr<SWidget> Cached = Search->GetCachedWidget();
+		if (!Cached.IsValid() || !NewWidgetPath.ContainsWidget(Cached.Get()))
+		{
+			SetEditingSearch(nullptr);
+		}
+	}
 
 	UButton* FrameButtons[NumFocusFrames];
 	UImage* FrameImages[NumFocusFrames];
@@ -3412,6 +3474,11 @@ void ULCONotebookWidget::GetFocusFrameWidgets(UButton* (&OutButtons)[NumFocusFra
 	OutButtons[5] = Btn_DeductionSlot2;   OutImages[5] = Img_Focus_DeductionSlot2;
 	OutButtons[6] = Btn_DeductionCombine; OutImages[6] = Img_Focus_DeductionCombine;
 	OutButtons[7] = Btn_DeductionClear;   OutImages[7] = Img_Focus_DeductionClear;
+	OutButtons[8] = ReaderBack;          OutImages[8] = ReaderBackFocus;
+	OutButtons[9] = ReaderPrev;          OutImages[9] = ReaderPrevFocus;
+	OutButtons[10] = ReaderNext;         OutImages[10] = ReaderNextFocus;
+	OutButtons[11] = EntrySearchButton;  OutImages[11] = EntrySearchFocus;
+	OutButtons[12] = DeductionSearchButton; OutImages[12] = DeductionSearchFocus;
 }
 
 void ULCONotebookWidget::ApplyFocusFrames()
@@ -3459,6 +3526,11 @@ void ULCONotebookWidget::FocusInitial()
 		return;
 	}
 
+	if (bEntryReaderOpen && ReaderBack)
+	{
+		ReaderBack->SetUserFocus(GetOwningPlayer());
+		return;
+	}
 	ULCONotebookListItemWidget* Target = nullptr;
 	switch (CurrentTab)
 	{
@@ -3480,7 +3552,13 @@ void ULCONotebookWidget::FocusInitial()
 		return;
 	}
 
-	// 목록이 비었으면 수첩 자체 (검색창에 주면 J로 닫기가 막히므로 주지 않음)
+	UButton* Search = CurrentTab == ELCONotebookTab::Combine ? DeductionSearchButton.Get()
+		: (IsSearchAppliedToCurrentTab() ? EntrySearchButton.Get() : nullptr);
+	if (Search && Search->IsVisible())
+	{
+		Search->SetUserFocus(GetOwningPlayer());
+		return;
+	}
 	SetKeyboardFocus();
 }
 
@@ -3586,22 +3664,111 @@ void ULCONotebookWidget::StepMapFloor(int32 Direction)
 	}
 }
 
-bool ULCONotebookWidget::IsSearchInputFocused() const
+void ULCONotebookWidget::BuildSearchControl(UEditableTextBox* Box, TObjectPtr<UButton>& Button,
+	TObjectPtr<UTextBlock>& Label, TObjectPtr<UImage>& Focus)
 {
-	const UEditableTextBox* SearchBoxes[] = { Input_EntrySearch, Input_DeductionSearch };
-	for (const UEditableTextBox* Box : SearchBoxes)
+	UPanelWidget* Parent = Box ? Box->GetParent() : nullptr;
+	if (!WidgetTree || !Parent) return;
+
+	const int32 Index = Parent->GetChildIndex(Box);
+	UPanelSlot* OriginalSlot = Box->Slot;
+	Parent->RemoveChildAt(Index);
+	UWidgetSwitcher* Control = WidgetTree->ConstructWidget<UWidgetSwitcher>();
+	Parent->InsertChildAt(Index, Control, OriginalSlot);
+
+	Button = WidgetTree->ConstructWidget<UButton>();
+	const FEditableTextBoxStyle& TextStyle = Box->GetWidgetStyle();
+	FButtonStyle ButtonStyle;
+	ButtonStyle.SetNormal(FSlateNoResource());
+	ButtonStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f,
+		FLinearColor(0.38f, 0.18f, 0.10f, 0.65f), 1.f));
+	ButtonStyle.SetPressed(ButtonStyle.Hovered);
+	ButtonStyle.SetNormalPadding(FMargin(0.f));
+	ButtonStyle.SetPressedPadding(FMargin(0.f));
+	Button->SetStyle(ButtonStyle);
+	Button->SetPressMethod(EButtonPressMethod::DownAndUp);
+	Button->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleFocusFrameButtonHoverChanged);
+	Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleFocusFrameButtonHoverChanged);
+
+	UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>();
+	Label = WidgetTree->ConstructWidget<UTextBlock>();
+	Label->SetFont(TextStyle.TextStyle.Font);
+	Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Label->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* LabelSlot = Content->AddChildToOverlay(Label);
+	LabelSlot->SetHorizontalAlignment(HAlign_Left);
+	LabelSlot->SetVerticalAlignment(VAlign_Center);
+	LabelSlot->SetPadding(TextStyle.Padding);
+	Focus = WidgetTree->ConstructWidget<UImage>();
+	Focus->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f,
+		FLinearColor(0.38f, 0.18f, 0.10f, 0.9f), 1.f));
+	Focus->SetVisibility(ESlateVisibility::Hidden);
+	UOverlaySlot* FocusSlot = Content->AddChildToOverlay(Focus);
+	FocusSlot->SetHorizontalAlignment(HAlign_Fill);
+	FocusSlot->SetVerticalAlignment(VAlign_Fill);
+	UButtonSlot* ContentSlot = CastChecked<UButtonSlot>(Button->AddChild(Content));
+	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+	ContentSlot->SetVerticalAlignment(VAlign_Fill);
+
+	Control->AddChild(Button);
+	Control->AddChild(Box);
+	Control->SetActiveWidgetIndex(0);
+}
+
+void ULCONotebookWidget::RefreshSearchLabels()
+{
+	const bool bIsHint = SearchQuery.IsEmpty();
+	const FText Text = bIsHint ? GetUIText(SearchHintTextKey) : FText::FromString(SearchQuery);
+	const FLinearColor Color = bIsHint ? FLinearColor(0.35f, 0.29f, 0.23f, 0.65f) : FLinearColor(0.03f, 0.025f, 0.02f);
+	for (UTextBlock* Label : { EntrySearchLabel.Get(), DeductionSearchLabel.Get() })
 	{
-		if (Box && (Box->HasKeyboardFocus() || Box->HasFocusedDescendants()))
+		if (!Label) continue;
+		Label->SetText(Text);
+		Label->SetColorAndOpacity(Color);
+	}
+}
+
+void ULCONotebookWidget::ActivateEntrySearch()
+{
+	SetEditingSearch(Input_EntrySearch);
+}
+
+void ULCONotebookWidget::ActivateDeductionSearch()
+{
+	SetEditingSearch(Input_DeductionSearch);
+}
+
+void ULCONotebookWidget::SetEditingSearch(UEditableTextBox* Box)
+{
+	if (EditingSearchInput.Get() == Box) return;
+	UEditableTextBox* Previous = EditingSearchInput.Get();
+	EditingSearchInput.Reset();
+	if (Previous)
+	{
+		if (UWidgetSwitcher* Control = Cast<UWidgetSwitcher>(Previous->GetParent()))
 		{
-			return true;
+			Control->SetActiveWidgetIndex(0);
 		}
 	}
-	return false;
+	if (Box)
+	{
+		if (UWidgetSwitcher* Control = Cast<UWidgetSwitcher>(Box->GetParent()))
+		{
+			EditingSearchInput = Box;
+			Control->SetActiveWidget(Box);
+			Box->SetUserFocus(GetOwningPlayer());
+		}
+	}
 }
 
 void ULCONotebookWidget::HandleEntryFocused(int32 ItemIndex)
 {
-	// 수납장처럼 포커스만 옮겨도 상세가 따라옴. 읽음은 Enter / 클릭, 또는 1초 머물렀을 때
+	if (UsesEntryReader())
+	{
+		SelectedEntryIndex = ItemIndex;
+		return;
+	}
+	// Focus previews the objective. Read it after dwelling or confirming.
 	if (ItemIndex != SelectedEntryIndex)
 	{
 		SelectEntry(ItemIndex, /*bMarkRead=*/false);

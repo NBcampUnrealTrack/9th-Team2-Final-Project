@@ -104,14 +104,84 @@ NOTEBOOK_DEDUCTION_FAIL_03,억지로 끼워 맞추는 건 의미 없다.,Forcing
 NOTEBOOK_DEDUCTION_SUCCESS_01,이 두 가지는 연결된다.,These two are connected.,この二つは繋がっている。,这两者是有关联的。,這兩者是有關聯的。,Estas dos cosas están relacionadas.,Ces deux éléments sont liés.,Diese beiden hängen zusammen.,Essas duas coisas estão ligadas.,Nämä kaksi liittyvät toisiinsa.
 NOTEBOOK_DEDUCTION_SUCCESS_02,맞는 방향이다.,I'm on the right track.,方向は合っている。,方向是对的。,方向是對的。,Voy por buen camino.,Je suis sur la bonne piste.,Ich bin auf der richtigen Spur.,Estou no caminho certo.,Olen oikeilla jäljillä.
 NOTEBOOK_DEDUCTION_SUCCESS_03,하나는 정리됐다.,That's one thing sorted out.,一つは整理できた。,又理清了一件事。,又理清了一件事。,Una cosa menos.,Un point de réglé.,Ein Punkt ist geklärt.,Uma coisa a menos.,Yksi asia on selvitetty.
-LOADING_TIP_001,수집한 증거는 수첩에서 다시 확인할 수 있습니다.,You can review collected evidence in your notebook.,集めた証拠は手帳で再確認できます。,收集到的证据可以在笔记本中再次查看。,收集到的證據可以在筆記本中再次查看。,Puedes revisar las pruebas recopiladas en tu libreta.,Vous pouvez consulter les indices recueillis dans votre carnet.,Gesammelte Beweise kannst du in deinem Notizbuch erneut ansehen.,Você pode consultar as evidências coletadas no seu caderno.,Voit tarkastella keräämiäsi todisteita uudelleen muistikirjassasi.
-LOADING_TIP_002,증거와 증언은 조합해 추리로 이어질 수 있습니다.,Combining evidence and testimony can lead you to new deductions.,証拠と証言を組み合わせることで、推理につながることがあります。,将证据与证词结合起来，可能会引出新的推理。,將證據與證詞結合起來，可能會引出新的推理。,Combinar pruebas y testimonios puede llevarte a nuevas deducciones.,Combiner indices et témoignages peut vous mener à de nouvelles déductions.,"Wenn du Beweise und Aussagen kombinierst, kannst du neue Schlüsse ziehen.",Combinar evidências e depoimentos pode levar a novas deduções.,Todisteita ja todistajanlausuntoja yhdistämällä voit päätyä uusiin päätelmiin.
-LOADING_TIP_003,같은 인물이라도 새로운 증거를 확보한 뒤에는 다른 이야기를 들려줄 수 있습니다.,People may have something different to say once you find new evidence.,新たな証拠を手に入れると、同じ人物から違う話を聞けることがあります。,获得新证据后同一个人也可能告诉你不同的事情。,獲得新證據後同一個人也可能告訴你不同的事情。,"Al encontrar nuevas pruebas, puede que una misma persona tenga algo diferente que contar.","Après avoir trouvé de nouveaux indices, une même personne pourrait avoir autre chose à raconter.",Mit neuen Beweisen erzählen dir dieselben Personen möglicherweise etwas anderes.,"Ao encontrar novas evidências, a mesma pessoa pode ter algo diferente a contar.",Uusien todisteiden löydyttyä sama henkilö saattaa kertoa jotain uutta.
-LOADING_TIP_004,중요한 선택을 내리기 전에 놓친 단서가 없는지 확인해 보세요.,"Before making an important decision, check whether you have missed any clues.",重要な選択をする前に、見落とした手がかりがないか確認しましょう。,做出重要选择前请确认是否遗漏了线索。,做出重要選擇前請確認是否遺漏了線索。,"Antes de tomar una decisión importante, comprueba si has pasado por alto alguna pista.","Avant de prendre une décision importante, vérifiez que vous n'avez manqué aucun indice.","Prüfe vor einer wichtigen Entscheidung, ob du Hinweise übersehen hast.","Antes de tomar uma decisão importante, verifique se deixou passar alguma pista.","Ennen tärkeää päätöstä tarkista, ettet ole jättänyt vihjeitä huomaamatta."
-LOADING_TIP_005,달리면 스태미나가 줄어듭니다. 도망칠 힘은 아껴 두세요.,Running drains your stamina. Save your strength for when you need to escape.,走るとスタミナが減ります。逃げるための体力は温存しておきましょう。,奔跑会消耗体力。请为逃跑保留体力。,奔跑會消耗體力。請為逃跑保留體力。,Correr consume tu resistencia. Guarda fuerzas para cuando tengas que huir.,Courir consomme votre endurance. Gardez des forces pour fuir.,Rennen verbraucht Ausdauer. Spar dir Kraft für die Flucht auf.,Correr consome sua energia. Poupe forças para quando precisar fugir.,Juokseminen kuluttaa kestävyyttä. Säästä voimia pakoa varten.
-LOADING_TIP_006,눈에 띄는 물건은 가까이서 살펴보세요. 사소한 것이 단서가 되기도 합니다.,Take a closer look at anything that catches your eye. Even small details can become clues.,気になる物は近くで調べてみましょう。些細なことが手がかりになることもあります。,留意显眼的物品，靠近仔细查看。细小的东西也可能成为线索。,留意顯眼的物品，靠近仔細查看。細小的東西也可能成為線索。,Examina de cerca todo lo que te llame la atención. Hasta los detalles más pequeños pueden ser pistas.,Examinez de près tout ce qui attire votre regard. Même un détail peut devenir un indice.,"Sieh dir alles genauer an, was dir auffällt. Auch Kleinigkeiten können Hinweise sein.",Examine de perto tudo o que chamar sua atenção. Até pequenos detalhes podem virar pistas.,"Tutki tarkemmin kaikkea, mikä kiinnittää huomiosi. Pienetkin yksityiskohdat voivat olla vihjeitä."
-LOADING_TIP_007,지나간 대화는 대화 기록에서 다시 볼 수 있습니다.,You can review past conversations in the dialogue log.,過去の会話は会話ログで見返すことができます。,可以在对话记录中回顾之前的对话。,可以在對話記錄中回顧之前的對話。,Puedes revisar las conversaciones anteriores en el registro de diálogos.,Vous pouvez relire les conversations passées dans le journal des dialogues.,Vergangene Gespräche kannst du im Gesprächsprotokoll erneut ansehen.,Você pode rever conversas anteriores no registro de diálogos.,Voit katsoa aiempia keskusteluja uudelleen keskusteluhistoriasta.
-LOADING_TIP_008,증거와 증언을 다시 읽어 보세요. 처음엔 놓친 힌트가 숨어 있을지도 모릅니다.,Reread your evidence and testimony. There may be hints you missed the first time.,証拠と証言を読み返してみましょう。最初は見落としたヒントが隠れているかもしれません。,重新阅读证据和证词吧。其中可能藏着你第一次错过的提示。,重新閱讀證據和證詞吧。其中可能藏著你第一次錯過的提示。,Vuelve a leer las pruebas y los testimonios. Puede que haya pistas que se te escaparon la primera vez.,Relisez les indices et les témoignages. Ils cachent peut-être des pistes que vous avez manquées.,"Lies Beweise und Aussagen noch einmal. Vielleicht verbergen sich darin Hinweise, die du übersehen hast.",Releia as evidências e os depoimentos. Pode haver dicas que você deixou passar da primeira vez.,"Lue todisteet ja lausunnot uudelleen. Niissä voi olla vihjeitä, jotka jäivät ensin huomaamatta."
+LOADING_TIP_001,수집한 증거는 수첩에서 다시 확인할 수 있습니다.,You can review collected evidence in your notebook.,集めた証拠は手帳で再確認できます。,收集到的证据可以在笔记本中再次查看。,收集到的證據可以在筆記本中再次查看。,"Puedes revisar las pruebas recopiladas
+en tu libreta.","Vous pouvez consulter les indices recueillis
+dans votre carnet.","Gesammelte Beweise kannst du
+in deinem Notizbuch erneut ansehen.","Você pode consultar as evidências coletadas
+no seu caderno.","Voit tarkastella keräämiäsi todisteita
+uudelleen muistikirjassasi."
+LOADING_TIP_002,"증거와 증언은 조합해
+추리로 이어질 수 있습니다.","Combining evidence and testimony
+can lead you to new deductions.","証拠と証言を組み合わせることで、
+推理につながることがあります。","将证据与证词结合起来，
+可能会引出新的推理。","將證據與證詞結合起來，
+可能會引出新的推理。","Combinar pruebas y testimonios
+puede llevarte a nuevas deducciones.","Combiner indices et témoignages
+peut vous mener à de nouvelles déductions.","Wenn du Beweise und Aussagen kombinierst,
+kannst du neue Schlüsse ziehen.","Combinar evidências e depoimentos
+pode levar a novas deduções.","Todisteita ja todistajanlausuntoja yhdistämällä
+voit päätyä uusiin päätelmiin."
+LOADING_TIP_003,"같은 인물이라도 새로운 증거를 확보한 뒤에는
+다른 이야기를 들려줄 수 있습니다.","People may have something different to say
+once you find new evidence.","新たな証拠を手に入れると、
+同じ人物から違う話を聞けることがあります。","获得新证据后
+同一个人也可能告诉你不同的事情。","獲得新證據後
+同一個人也可能告訴你不同的事情。","Al encontrar nuevas pruebas,
+puede que una misma persona tenga algo diferente que contar.","Après avoir trouvé de nouveaux indices,
+une même personne pourrait avoir autre chose à raconter.","Mit neuen Beweisen erzählen dir dieselben Personen
+möglicherweise etwas anderes.","Ao encontrar novas evidências,
+a mesma pessoa pode ter algo diferente a contar.","Uusien todisteiden löydyttyä
+sama henkilö saattaa kertoa jotain uutta."
+LOADING_TIP_004,"중요한 선택을 내리기 전에
+놓친 단서가 없는지 확인해 보세요.","Before making an important decision,
+check whether you have missed any clues.","重要な選択をする前に、
+見落とした手がかりがないか確認しましょう。","做出重要选择前
+请确认是否遗漏了线索。","做出重要選擇前
+請確認是否遺漏了線索。","Antes de tomar una decisión importante,
+comprueba si has pasado por alto alguna pista.","Avant de prendre une décision importante,
+vérifiez que vous n'avez manqué aucun indice.","Prüfe vor einer wichtigen Entscheidung,
+ob du Hinweise übersehen hast.","Antes de tomar uma decisão importante,
+verifique se deixou passar alguma pista.","Ennen tärkeää päätöstä
+tarkista, ettet ole jättänyt vihjeitä huomaamatta."
+LOADING_TIP_005,"달리면 스태미나가 줄어듭니다.
+도망칠 힘은 아껴 두세요.","Running drains your stamina.
+Save your strength for when you need to escape.","走るとスタミナが減ります。
+逃げるための体力は温存しておきましょう。","奔跑会消耗体力。
+请为逃跑保留体力。","奔跑會消耗體力。
+請為逃跑保留體力。","Correr consume tu resistencia.
+Guarda fuerzas para cuando tengas que huir.","Courir consomme votre endurance.
+Gardez des forces pour fuir.","Rennen verbraucht Ausdauer.
+Spar dir Kraft für die Flucht auf.","Correr consome sua energia.
+Poupe forças para quando precisar fugir.","Juokseminen kuluttaa kestävyyttä.
+Säästä voimia pakoa varten."
+LOADING_TIP_006,"눈에 띄는 물건은 가까이서 살펴보세요.
+사소한 것이 단서가 되기도 합니다.","Take a closer look at anything that catches your eye.
+Even small details can become clues.","気になる物は近くで調べてみましょう。
+些細なことが手がかりになることもあります。","留意显眼的物品，靠近仔细查看。
+细小的东西也可能成为线索。","留意顯眼的物品，靠近仔細查看。
+細小的東西也可能成為線索。","Examina de cerca todo lo que te llame la atención.
+Hasta los detalles más pequeños pueden ser pistas.","Examinez de près tout ce qui attire votre regard.
+Même un détail peut devenir un indice.","Sieh dir alles genauer an, was dir auffällt.
+Auch Kleinigkeiten können Hinweise sein.","Examine de perto tudo o que chamar sua atenção.
+Até pequenos detalhes podem virar pistas.","Tutki tarkemmin kaikkea, mikä kiinnittää huomiosi.
+Pienetkin yksityiskohdat voivat olla vihjeitä."
+LOADING_TIP_007,지나간 대화는 대화 기록에서 다시 볼 수 있습니다.,You can review past conversations in the dialogue log.,過去の会話は会話ログで見返すことができます。,可以在对话记录中回顾之前的对话。,可以在對話記錄中回顧之前的對話。,"Puedes revisar las conversaciones anteriores
+en el registro de diálogos.","Vous pouvez relire les conversations passées
+dans le journal des dialogues.","Vergangene Gespräche kannst du
+im Gesprächsprotokoll erneut ansehen.","Você pode rever conversas anteriores
+no registro de diálogos.","Voit katsoa aiempia keskusteluja
+uudelleen keskusteluhistoriasta."
+LOADING_TIP_008,"증거와 증언을 다시 읽어 보세요.
+처음엔 놓친 힌트가 숨어 있을지도 모릅니다.","Reread your evidence and testimony.
+There may be hints you missed the first time.","証拠と証言を読み返してみましょう。
+最初は見落としたヒントが隠れているかもしれません。","重新阅读证据和证词吧。
+其中可能藏着你第一次错过的提示。","重新閱讀證據和證詞吧。
+其中可能藏著你第一次錯過的提示。","Vuelve a leer las pruebas y los testimonios.
+Puede que haya pistas que se te escaparon la primera vez.","Relisez les indices et les témoignages.
+Ils cachent peut-être des pistes que vous avez manquées.","Lies Beweise und Aussagen noch einmal.
+Vielleicht verbergen sich darin Hinweise, die du übersehen hast.","Releia as evidências e os depoimentos.
+Pode haver dicas que você deixou passar da primeira vez.","Lue todisteet ja lausunnot uudelleen.
+Niissä voi olla vihjeitä, jotka jäivät ensin huomaamatta."
 CAMERA_FAIL_NO_TARGET,찍을 만한 게 없다,Nothing worth photographing.,撮るものがない,没有值得拍的东西,沒有值得拍的東西,No hay nada que fotografiar.,Rien à photographier.,Nichts zu fotografieren.,Nada para fotografar.,Ei mitään kuvattavaa.
 CAMERA_FAIL_COOLDOWN,필름을 감는 중이다...,Winding the film...,フィルムを巻いている...,正在卷片...,正在捲片...,Rebobinando la película...,J'avance la pellicule...,Film wird transportiert...,Avançando o filme...,Kelataan filmiä...
 CAMERA_FAIL_ALREADY_CAPTURED,이미 찍어둔 곳이다,I've already photographed this.,もう撮ってある,已经拍过了,已經拍過了,Ya lo he fotografiado.,Je l'ai déjà photographié.,Das habe ich schon fotografiert.,Já fotografei isso.,Olen jo kuvannut tämän.
@@ -367,3 +437,16 @@ KEYBIND_PAD_BUTTON_ONLY,지정할 수 있는 패드 버튼을 누르세요.,Choo
 KEYBIND_PAD_SWAP_PROMPT,‘{0}’과(와) ‘{1}’의 버튼을 맞바꾸시겠습니까?,Swap the buttons for {0} and {1}?,「{0}」と「{1}」のボタンを入れ替えますか？,交换“{0}”和“{1}”的按键？,交換「{0}」與「{1}」的按鈕？,¿Intercambiar los botones de «{0}» y «{1}»?,Échanger les touches de « {0} » et « {1} » ?,Die Tasten für „{0}“ und „{1}“ tauschen?,Trocar os botões de “{0}” e “{1}”?,Vaihdetaanko toimintojen {0} ja {1} painikkeet keskenään?
 KEYBIND_SWAP_CONFIRM,바꾸기,Swap,入れ替える,交换,交換,Intercambiar,Échanger,Tauschen,Trocar,Vaihda
 KEYBIND_SWAP_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
+NOTEBOOK_READER_LIST,목록으로,Back to list,一覧へ戻る,返回列表,返回清單,Volver a la lista,Retour à la liste,Zurück zur Liste,Voltar à lista,Takaisin luetteloon
+LOADING_TIP_009,"우유는 달리기를 멈추고 숨을 고를 때 마시면
+스태미너 회복에 더 도움이 됩니다.","Milk helps you recover stamina most
+when you stop running to catch your breath.","牛乳は走るのをやめて息を整えるときに飲むと、
+スタミナの回復により役立ちます。","停下奔跑喘口气时喝牛奶，
+更有助于恢复体力。","停下奔跑喘口氣時喝牛奶，
+更有助於恢復體力。","La leche ayuda más a recuperar el aguante
+si la bebes al dejar de correr y tomar aliento.","Le lait aide davantage à récupérer de l’endurance
+si vous le buvez après avoir arrêté de courir, le temps de reprendre votre souffle.","Milch hilft am besten bei der Ausdauerregeneration,
+wenn du nach dem Laufen kurz verschnaufst.","O leite ajuda mais a recuperar o fôlego
+quando você para de correr para descansar.","Maito auttaa palauttamaan kestävyyttä parhaiten,
+kun pysähdyt juoksun jälkeen vetämään henkeä."
+SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä

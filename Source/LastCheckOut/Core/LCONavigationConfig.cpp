@@ -7,8 +7,8 @@ FKey FLCONavigationConfig::InteractAcceptKey = EKeys::F;
 
 void FLCONavigationConfig::SetInteractAcceptKey(const FKey& Key)
 {
-	// Mouse buttons continue through pointer events; retain F as the navigation fallback.
-	InteractAcceptKey = Key.IsValid() && !Key.IsMouseButton() ? Key : EKeys::F;
+	// Mouse bindings use pointer events. Enter and the gamepad accept button come from Slate.
+	InteractAcceptKey = Key.IsMouseButton() ? FKey() : Key;
 }
 
 EUINavigationAction FLCONavigationConfig::GetNavigationActionFromKey(const FKeyEvent& InKeyEvent) const

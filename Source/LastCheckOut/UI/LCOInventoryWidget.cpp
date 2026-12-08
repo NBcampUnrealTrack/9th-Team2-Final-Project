@@ -1,5 +1,6 @@
 #include "UI/LCOInventoryWidget.h"
 #include "Core/LCOGameSettingsSubsystem.h"
+#include "UI/LCOControlHints.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
@@ -561,6 +562,10 @@ void ULCOInventoryWidget::UnbindLocalizationEvents()
 
 void ULCOInventoryWidget::RefreshLocalizedTexts()
 {
+	if (UTextBlock* SelectKeycap = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Keycap_Enter"))))
+	{
+		SelectKeycap->SetText(LCOControlHints::GetConfirmKeyDisplayText(this));
+	}
 	if (Txt_Keycap_Cancel) Txt_Keycap_Cancel->SetText(ULCOGameSettingsSubsystem::GetCancelKeyDisplayTextForWorld(this));
 
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();

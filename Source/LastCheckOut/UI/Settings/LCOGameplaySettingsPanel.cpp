@@ -2,7 +2,12 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Layout/WidgetPath.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
 #include "Components/ButtonSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -23,8 +28,53 @@ namespace
 	}
 }
 
+void ULCOGameplaySettingsPanel::BuildHideGameplayUIRow()
+{
+	if (HideGameplayUICheckBox || !WidgetTree || !CameraShakeText || !CameraShakeCheckBox) return;
+
+	const USizeBox* ExistingSize = Cast<USizeBox>(GetWidgetFromName(TEXT("RowSize_CameraShakeRow")));
+	const UBorder* ExistingBorder = Cast<UBorder>(GetWidgetFromName(TEXT("CameraShakeRow")));
+	const UHorizontalBox* ExistingContents = Cast<UHorizontalBox>(CameraShakeText->GetParent());
+	const USizeBox* ExistingControl = Cast<USizeBox>(CameraShakeCheckBox->GetParent());
+	const UImage* ExistingDivider = Cast<UImage>(GetWidgetFromName(TEXT("Img_Div_CameraShakeRow")));
+	UVerticalBox* Layout = ExistingSize ? Cast<UVerticalBox>(ExistingSize->GetParent()) : nullptr;
+	if (!Layout || !ExistingBorder || !ExistingContents || !ExistingControl || !ExistingDivider) return;
+
+	USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>();
+	RowSize->SetHeightOverride(ExistingSize->GetHeightOverride());
+	UBorder* Row = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("HideGameplayUIRow"));
+	Row->SetBrush(ExistingBorder->Background);
+	Row->SetBrushColor(ExistingBorder->GetBrushColor());
+	Row->SetPadding(ExistingBorder->GetPadding());
+	RowSize->AddChild(Row, ExistingBorder->Slot);
+
+	UHorizontalBox* Contents = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Row->AddChild(Contents, ExistingContents->Slot);
+
+	HideGameplayUIText = WidgetTree->ConstructWidget<UTextBlock>();
+	HideGameplayUIText->SetFont(CameraShakeText->GetFont());
+	HideGameplayUIText->SetColorAndOpacity(CameraShakeText->GetColorAndOpacity());
+	Contents->AddChild(HideGameplayUIText, CameraShakeText->Slot);
+
+	USizeBox* Control = WidgetTree->ConstructWidget<USizeBox>();
+	Control->SetWidthOverride(ExistingControl->GetWidthOverride());
+	Contents->AddChild(Control, ExistingControl->Slot);
+	HideGameplayUICheckBox = WidgetTree->ConstructWidget<UCheckBox>();
+	HideGameplayUICheckBox->SetWidgetStyle(CameraShakeCheckBox->GetWidgetStyle());
+	HideGameplayUICheckBox->SetToolTipText(FText::AsCultureInvariant(TEXT("F10")));
+	Control->AddChild(HideGameplayUICheckBox, CameraShakeCheckBox->Slot);
+
+	UImage* Divider = WidgetTree->ConstructWidget<UImage>();
+	Divider->SetBrush(ExistingDivider->GetBrush());
+	Divider->SetVisibility(ExistingDivider->GetVisibility());
+	const int32 InsertionIndex = Layout->GetChildIndex(ExistingDivider) + 1;
+	Layout->InsertChildAt(InsertionIndex, RowSize, ExistingSize->Slot);
+	Layout->InsertChildAt(InsertionIndex + 1, Divider, ExistingDivider->Slot);
+}
+
 TSharedRef<SWidget> ULCOGameplaySettingsPanel::RebuildWidget()
 {
+	BuildHideGameplayUIRow();
 	if (WidgetTree && WidgetTree->RootWidget && !DeleteSaveButton)
 	{
 		UWidget* ExistingRoot = WidgetTree->RootWidget;
@@ -53,6 +103,15 @@ void ULCOGameplaySettingsPanel::NativeConstruct()
 
 	InitializeControls();
 	BindControls();
+	if (ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem())
+	{
+		Settings->OnSettingsChanged.AddUniqueDynamic(this, &ThisClass::RefreshHideGameplayUI);
+	}
+	if (CameraShakeCheckBox && HideGameplayUICheckBox)
+	{
+		CameraShakeCheckBox->SetNavigationRuleExplicit(EUINavigation::Down, HideGameplayUICheckBox);
+		HideGameplayUICheckBox->SetNavigationRuleExplicit(EUINavigation::Up, CameraShakeCheckBox);
+	}
 	if (DeleteSaveButton)
 	{
 		DeleteSaveButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSaveDeletion);
@@ -61,7 +120,12 @@ void ULCOGameplaySettingsPanel::NativeConstruct()
 			ResetDefaultsButton->SetNavigationRuleExplicit(EUINavigation::Right, DeleteSaveButton);
 			DeleteSaveButton->SetNavigationRuleExplicit(EUINavigation::Left, ResetDefaultsButton);
 		}
-		if (CameraShakeCheckBox)
+		if (HideGameplayUICheckBox)
+		{
+			HideGameplayUICheckBox->SetNavigationRuleExplicit(EUINavigation::Down, DeleteSaveButton);
+			DeleteSaveButton->SetNavigationRuleExplicit(EUINavigation::Up, HideGameplayUICheckBox);
+		}
+		else if (CameraShakeCheckBox)
 		{
 			CameraShakeCheckBox->SetNavigationRuleExplicit(EUINavigation::Down, DeleteSaveButton);
 			DeleteSaveButton->SetNavigationRuleExplicit(EUINavigation::Up, CameraShakeCheckBox);
@@ -80,6 +144,10 @@ void ULCOGameplaySettingsPanel::NativeDestruct()
 	if (SaveDeletionWidget) SaveDeletionWidget->RemoveFromParent();
 	SaveDeletionWidget = nullptr;
 	UnbindControls();
+	if (ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem())
+	{
+		Settings->OnSettingsChanged.RemoveDynamic(this, &ThisClass::RefreshHideGameplayUI);
+	}
 	Super::NativeDestruct();
 }
 
@@ -100,6 +168,7 @@ void ULCOGameplaySettingsPanel::RefreshLocalizedTexts()
 	SetUIText(LookSensitivityText, TEXT("SETTINGS_LOOK_SENSITIVITY"));
 	SetUIText(InvertLookYText, TEXT("SETTINGS_INVERT_LOOK_Y"));
 	SetUIText(CameraShakeText, TEXT("SETTINGS_CAMERA_SHAKE"));
+	SetUIText(HideGameplayUIText, TEXT("SETTINGS_HIDE_GAMEPLAY_UI"));
 	SetUIText(ResetDefaultsButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 	SetUIText(DeleteSaveText, TEXT("SAVE_SLOTS_DELETE"));
 }
@@ -161,6 +230,25 @@ void ULCOGameplaySettingsPanel::HandleCameraShakeChanged(bool bIsChecked)
 	}
 }
 
+void ULCOGameplaySettingsPanel::HandleHideGameplayUIChanged(bool bIsChecked)
+{
+	if (bUpdatingControls) return;
+	if (ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem())
+	{
+		Settings->SetGameplayUIHidden(bIsChecked);
+	}
+}
+
+void ULCOGameplaySettingsPanel::RefreshHideGameplayUI()
+{
+	const ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem();
+	if (HideGameplayUICheckBox && Settings)
+	{
+		TGuardValue<bool> Updating(bUpdatingControls, true);
+		HideGameplayUICheckBox->SetIsChecked(Settings->IsGameplayUIHidden());
+	}
+}
+
 void ULCOGameplaySettingsPanel::HandleResetDefaultsClicked()
 {
 	UE_LOG(LogTemp, Warning, TEXT("[LCOGameplaySettingsPanel] Reset defaults clicked"));
@@ -175,6 +263,11 @@ void ULCOGameplaySettingsPanel::HandleResetDefaultsClicked()
 
 void ULCOGameplaySettingsPanel::BindControls()
 {
+	if (HideGameplayUICheckBox)
+	{
+		HideGameplayUICheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleHideGameplayUIChanged);
+	}
+
 	if (LookSensitivitySlider)
 	{
 		LookSensitivitySlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleLookSensitivityChanged);
@@ -202,6 +295,11 @@ void ULCOGameplaySettingsPanel::BindControls()
 
 void ULCOGameplaySettingsPanel::UnbindControls()
 {
+	if (HideGameplayUICheckBox)
+	{
+		HideGameplayUICheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleHideGameplayUIChanged);
+	}
+
 	if (LookSensitivitySlider)
 	{
 		LookSensitivitySlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleLookSensitivityChanged);
@@ -250,6 +348,7 @@ void ULCOGameplaySettingsPanel::InitializeControls()
 	}
 	bUpdatingControls = false;
 
+	RefreshHideGameplayUI();
 	RefreshSensitivityValueText();
 }
 

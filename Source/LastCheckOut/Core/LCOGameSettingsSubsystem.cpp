@@ -1017,6 +1017,21 @@ void ULCOGameSettingsSubsystem::SetInvertLookY(bool bInvert)
 	OnSettingsChanged.Broadcast();
 }
 
+bool ULCOGameSettingsSubsystem::IsGameplayUIHidden() const
+{
+	return Settings && Settings->bHideGameplayUI;
+}
+
+void ULCOGameSettingsSubsystem::SetGameplayUIHidden(bool bHide)
+{
+	if (Settings && Settings->bHideGameplayUI != bHide)
+	{
+		Settings->bHideGameplayUI = bHide;
+		SaveSettings();
+		OnSettingsChanged.Broadcast();
+	}
+}
+
 bool ULCOGameSettingsSubsystem::IsCameraShakeEnabled() const
 {
 	return Settings ? Settings->bCameraShakeEnabled : true;
@@ -1139,6 +1154,7 @@ void ULCOGameSettingsSubsystem::ResetGameplayToDefaults()
 	Settings->LookSensitivity = Defaults->LookSensitivity;
 	Settings->bInvertLookY = Defaults->bInvertLookY;
 	Settings->bCameraShakeEnabled = Defaults->bCameraShakeEnabled;
+	Settings->bHideGameplayUI = Defaults->bHideGameplayUI;
 	SaveSettings();
 
 	if (ALCOPlayerCharacter* Player = GetCurrentPlayer())
@@ -1660,5 +1676,6 @@ bool ULCOGameSettingsSubsystem::IsKeyBlocked(const FKey& Key)
 	}
 
 	// ESC / O: 옵션(일시정지) 고정 키, L: 대화 로그 고정 키, Windows 키: 시스템 키
-	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::LeftCommand || Key == EKeys::RightCommand;
+	return Key == EKeys::Escape || Key == EKeys::O || Key == EKeys::L || Key == EKeys::F10
+		|| Key == EKeys::LeftCommand || Key == EKeys::RightCommand;
 }

@@ -184,7 +184,9 @@ void ULCOStaminaBarWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	};
 	LowColorAlpha = BlendState(LowColorAlpha, bLow, ColorBlendSeconds);
 	ExhaustedColorAlpha = BlendState(ExhaustedColorAlpha, bExhausted, ColorBlendSeconds);
-	RegenBuffAlpha = BlendState(RegenBuffAlpha, PlayerCharacter && PlayerCharacter->IsStaminaRegenBuffActive(), RegenBuffBlendSeconds);
+	const bool bRegenBuff = PlayerCharacter && PlayerCharacter->IsStaminaRegenBuffActive();
+	const bool bSprintRecovery = Stamina && Stamina->HasSprintRecoveryBonus();
+	RegenBuffAlpha = BlendState(RegenBuffAlpha, bRegenBuff || bSprintRecovery, RegenBuffBlendSeconds);
 	PulsePhase = FMath::Fmod(PulsePhase + DeltaTime * FMath::Max(0.f, PulseFrequencyHz), 1.f);
 
 	const bool bFull = TargetPercent >= 1.f;

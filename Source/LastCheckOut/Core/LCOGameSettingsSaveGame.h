@@ -27,6 +27,9 @@ public:
 	UPROPERTY()
 	bool bCameraShakeEnabled = true;
 
+	UPROPERTY()
+	bool bHideGameplayUI = false;
+
 	// 밝기 = 엔진 감마 값 (2.2 = 엔진 기본)
 	UPROPERTY()
 	float Brightness = 2.2f;

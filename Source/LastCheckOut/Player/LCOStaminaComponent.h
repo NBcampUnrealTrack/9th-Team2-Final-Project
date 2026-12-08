@@ -83,6 +83,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Stamina")
 	void SetTimedRegenMultiplier(float Multiplier);
 	float GetTotalRegenMultiplier() const { return PermanentRegenMultiplier * TimedRegenMultiplier; }
+	bool HasSprintRecoveryBonus() const { return SprintRecoveryRemaining > 0.f; }
 	
 	// 영구 스태미나 회복 배율 (기본 1.0). 맵 이동 / 이어하기 저장용
 	UFUNCTION(BlueprintPure, Category = "LCO|Stamina")
@@ -133,6 +134,8 @@ private:
 	bool bConsuming = false;
 	bool bExhausted = false;
 	float RegenDelayRemaining = 0.f;
+	float SprintRecoveryRemaining = 0.f;
+	int32 SprintStaminaSpent = 0;
 	
 	// ------------------------------------------------------------------------------------------------------------
 	

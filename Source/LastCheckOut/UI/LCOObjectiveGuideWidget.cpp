@@ -822,7 +822,7 @@ bool ULCOObjectiveGuideWidget::HasFinishedControlTutorial() const
 {
 	const UGameInstance* GI = GetGameInstance();
 	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
-	return Notebook && Notebook->HasEntry(TEXT("E02"));
+	return Notebook && Notebook->HasEntry(TEXT("E01"));
 }
 
 void ULCOObjectiveGuideWidget::UpdateControls(float InDeltaTime)

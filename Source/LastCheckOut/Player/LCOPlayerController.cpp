@@ -1,4 +1,5 @@
 #include "Player/LCOPlayerController.h"
+#include "UI/LCOInterfaceVisibilitySubsystem.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Core/LCONavigationConfig.h"
 #include "Player/LCOPlayerCharacter.h"
@@ -106,6 +107,13 @@ void ALCOPlayerController::AddGamepadLookInput(float Yaw, float Pitch)
 		RotationInput.Yaw += Yaw;
 		RotationInput.Pitch += Pitch;
 	}
+}
+
+EMouseCursor::Type ALCOPlayerController::GetMouseCursor() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	const ULCOInterfaceVisibilitySubsystem* Interface = GI ? GI->GetSubsystem<ULCOInterfaceVisibilitySubsystem>() : nullptr;
+	return Interface && Interface->ShouldHideGameplayCursor() ? EMouseCursor::None : Super::GetMouseCursor();
 }
 
 bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)

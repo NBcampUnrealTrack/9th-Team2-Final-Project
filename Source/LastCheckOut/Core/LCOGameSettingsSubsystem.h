@@ -329,6 +329,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")
 	void SetCameraShakeEnabled(bool bEnable);
 
+	bool IsGameplayUIHidden() const;
+	void SetGameplayUIHidden(bool bHide);
+
 	// 카메라 흔들림 설정을 플레이어 카메라·캐릭터 헤드밥에 적용 (nullptr이면 모든 로컬 플레이어)
 	// 맵 이동·플레이어 생성·리스폰 때 자동 호출 (GameModePostLogin, 빙의 변경, ApplyGameplaySettingsToPlayer)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Gameplay")

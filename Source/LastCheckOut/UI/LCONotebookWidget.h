@@ -14,6 +14,7 @@ class UPanelWidget;
 class UScrollBox;
 class UTextBlock;
 class UWidgetSwitcher;
+class UHorizontalBox;
 class UCanvasPanel;
 class USizeBox;
 class ULCONotebookListItemWidget;
@@ -813,6 +814,64 @@ private:
 	void SelectEntry(int32 ItemIndex, bool bMarkRead = true);
 	void MarkEntryReadAt(int32 ItemIndex);
 	void ClearDetail();
+	void BuildEntryReader();
+	bool UsesEntryReader() const;
+	void OpenEntryReader(int32 ItemIndex);
+	void UpdateReaderPages(bool bForce = false);
+
+	UFUNCTION()
+	void ReturnToEntryList();
+
+	UFUNCTION()
+	void ShowPreviousReaderPage();
+
+	UFUNCTION()
+	void ShowNextReaderPage();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> EntryReader;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> OriginalEntryDetail;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> RightEntryList;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ReaderTitle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ReaderMeta;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ReaderPhoto;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> ReaderPhotoFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ReaderLeftBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ReaderRightBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> ReaderBack;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> ReaderPrev;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> ReaderNext;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ReaderPageNumber;
+
+	FString ReaderDescription;
+	FVector2D ReaderLeftSize = FVector2D::ZeroVector;
+	FVector2D ReaderRightSize = FVector2D::ZeroVector;
+	int32 ReaderPage = 0;
+	bool bEntryReaderOpen = false;
 
 	void RebuildMapAreaList();
 	void SelectMapArea(int32 ItemIndex, int32 PreferredFloorIndex = INDEX_NONE);
@@ -882,7 +941,35 @@ private:
 	void StepMapFloor(int32 Direction);
 
 	// 검색창(목록 / 조합)에 키보드 포커스가 있는지
-	bool IsSearchInputFocused() const;
+	void BuildSearchControl(UEditableTextBox* Box, TObjectPtr<UButton>& Button, TObjectPtr<UTextBlock>& Label, TObjectPtr<UImage>& Focus);
+	void SetEditingSearch(UEditableTextBox* Box);
+	void RefreshSearchLabels();
+
+	UFUNCTION()
+	void ActivateEntrySearch();
+
+	UFUNCTION()
+	void ActivateDeductionSearch();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> EntrySearchButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> DeductionSearchButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> EntrySearchLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DeductionSearchLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> EntrySearchFocus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> DeductionSearchFocus;
+
+	TWeakObjectPtr<UEditableTextBox> EditingSearchInput;
 
 	// 조합 후보 설명 보여주기 (클릭·포커스 공용, 칸 넣기/빼기는 클릭에서만). bMarkRead = false면 읽음 처리 안 함
 	void ShowDeductionCandidateDetail(int32 ItemIndex, bool bMarkRead);
@@ -899,7 +986,16 @@ private:
 	static ULCONotebookListItemWidget* PickFocusItem(const TArray<TObjectPtr<ULCONotebookListItemWidget>>& Items, int32 PreferredIndex);
 
 	// 버튼 포커스 테두리: 순서 = 상세◀ / 상세▶ / 결과◀ / 결과▶ / 조합 칸1 / 조합 칸2 / 연결 / 비우기
-	static constexpr int32 NumFocusFrames = 8;
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ReaderBackFocus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ReaderPrevFocus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ReaderNextFocus;
+
+	static constexpr int32 NumFocusFrames = 13;
 	void GetFocusFrameWidgets(UButton* (&OutButtons)[NumFocusFrames], UImage* (&OutImages)[NumFocusFrames]) const;
 	void ApplyFocusFrames();
 	bool FocusFrameFocused[NumFocusFrames] = {};

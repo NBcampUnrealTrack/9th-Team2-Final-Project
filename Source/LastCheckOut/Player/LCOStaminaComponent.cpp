@@ -30,6 +30,7 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		if (DrainAmount > 0)
 		{
 			DrainAccumulator -= DrainAmount;
+			SprintStaminaSpent += FMath::Min(CurrentStamina, DrainAmount);
 			ApplyStamina(CurrentStamina - DrainAmount);
 		}
 		RegenDelayRemaining = RegenDelay;
@@ -47,8 +48,10 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	// 자연 회복
 	if (CurrentStamina < MaxStamina)
 	{
-		RegenAccumulator +=
-			RegenPerSecond * GetTotalRegenMultiplier() * Dt;
+		const float BoostedTime = FMath::Min(Dt, SprintRecoveryRemaining);
+		SprintRecoveryRemaining -= BoostedTime;
+		constexpr float ExtraSprintRecoveryRate = 0.65f;
+		RegenAccumulator += RegenPerSecond * GetTotalRegenMultiplier() * (Dt + BoostedTime * ExtraSprintRecoveryRate);
 
 		const int32 RegenAmount =
 			FMath::FloorToInt(RegenAccumulator);
@@ -62,12 +65,29 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	else
 	{
 		RegenAccumulator = 0.0f;
+		SprintRecoveryRemaining = 0.f;
 	}
 }
 
 void ULCOStaminaComponent::SetConsuming(bool bConsume)
 {
+	if (bConsuming == bConsume) return;
 	bConsuming = bConsume;
+	if (bConsume)
+	{
+		SprintRecoveryRemaining = 0.f;
+		SprintStaminaSpent = 0;
+		return;
+	}
+
+	constexpr float LowSprintStamina = 0.12f;
+	constexpr float MinimumSprintSpend = 0.30f;
+	if (!bExhausted && CurrentStamina > 0 && GetStaminaPercent() <= LowSprintStamina
+		&& SprintStaminaSpent >= FMath::CeilToInt(MaxStamina * MinimumSprintSpend))
+	{
+		SprintRecoveryRemaining = 2.f;
+		RegenDelayRemaining = 0.f;
+	}
 }
 
 void ULCOStaminaComponent::SetCurrentStamina(int32 NewStamina)
@@ -134,6 +154,7 @@ void ULCOStaminaComponent::ApplyStamina(int32 NewStamina)
 	if (CurrentStamina <= 0 && !bExhausted)
 	{
 		bExhausted = true;
+		SprintRecoveryRemaining = 0.f;
 		UE_LOG(LogTemp, Log, TEXT("[LCOStamina] Exhausted"));
 		OnStaminaExhausted.Broadcast();
 	}

@@ -64,8 +64,15 @@ private:
 	void HandleCameraShakeChanged(bool bIsChecked);
 
 	UFUNCTION()
+	void HandleHideGameplayUIChanged(bool bIsChecked);
+
+	UFUNCTION()
+	void RefreshHideGameplayUI();
+
+	UFUNCTION()
 	void HandleResetDefaultsClicked();
 
+	void BuildHideGameplayUIRow();
 	void BindControls();
 	void UnbindControls();
 	void InitializeControls();
@@ -80,5 +87,11 @@ private:
 	TObjectPtr<UTextBlock> DeleteSaveText;
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOSaveSlotsWidget> SaveDeletionWidget;
+	UPROPERTY(Transient)
+	TObjectPtr<UCheckBox> HideGameplayUICheckBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> HideGameplayUIText;
+
 	bool bUpdatingControls = false;
 };

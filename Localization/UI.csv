@@ -87,7 +87,6 @@ NOTEBOOK_OBJECTIVES,목표,Objectives,目標,目标,目標,Objetivos,Objectifs,Z
 NOTEBOOK_CLUES,단서,Clues,証拠,线索,線索,Pistas,Indices,Hinweise,Pistas,Vihjeet
 NOTEBOOK_TESTIMONIES,증언,Testimonies,証言,证词,證詞,Testimonios,Témoignages,Aussagen,Depoimentos,Todistukset
 NOTEBOOK_PHOTOS,사진,Photos,写真,照片,照片,Fotos,Photos,Fotos,Fotos,Valokuvat
-NOTEBOOK_MAPS,지도,Maps,地図,地图,地圖,Mapas,Cartes,Karten,Mapas,Kartat
 NOTEBOOK_EMPTY,아직 기록이 없습니다,No entries yet.,まだ記録がありません。,暂无记录,尚無記錄,Aún no hay registros.,Aucune entrée pour le moment.,Noch keine Einträge vorhanden.,Ainda não há registros.,Ei vielä merkintöjä.
 NOTEBOOK_SEARCH_HINT,태그로 검색,Search by tag,タグで検索,按标签搜索,依標籤搜尋,Buscar por etiqueta,Rechercher par étiquette,Nach Schlagwort suchen,Buscar por tag,Hae tunnisteella
 NOTEBOOK_SEARCH_NO_RESULT,일치하는 기록이 없습니다,No matching entries,一致する記録はありません,没有匹配的记录,沒有符合的記錄,No hay registros coincidentes,Aucune entrée correspondante,Keine passenden Einträge,Nenhum registro correspondente,Ei vastaavia merkintöjä
@@ -215,7 +214,7 @@ NOTEBOOK_GROUP_Lobby,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,
 NOTEBOOK_GROUP_Trail,산책로,Walking Trail,遊歩道,步道,步道,Sendero,Sentier,Wanderweg,Trilha,Polku
 NOTEBOOK_GROUP_Office,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
 NOTEBOOK_GROUP_RecordRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
-NOTEBOOK_GROUP_MaintenanceRoom,관리실,Maintenance Room,管理室,管理室,管理室,Sala de mantenimiento,Local technique,Hausmeisterraum,Sala de manutenção,Huoltohuone
+NOTEBOOK_GROUP_MaintenanceRoom,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
 NOTEBOOK_GROUP_Room205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
 "NOTEBOOK_GROUP_Annex, Room 407",별관 405호,"Annex, Room 405",別館405号室,别馆405号房,別館405號房,"Anexo, habitación 405","Annexe, chambre 405","Nebengebäude, Zimmer 405","Anexo, quarto 405","Sivurakennus, huone 405"
 NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
@@ -352,6 +351,31 @@ NOTEBOOK_MAP_AREA_본관,본관,Main Building,本館,主楼,主樓,Edificio prin
 NOTEBOOK_MAP_AREA_별관,별관,Annex,別館,别馆,別館,Anexo,Annexe,Nebengebäude,Anexo,Sivurakennus
 NOTEBOOK_MAP_PLAN_TITLE_본관,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN
 NOTEBOOK_MAP_PLAN_TITLE_별관,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN
+NOTEBOOK_MAP_ROOM_BAR,바,Bar,バー,酒吧,酒吧,Bar,Bar,Bar,Bar,Baari
+NOTEBOOK_MAP_ROOM_ARCHIVE1,문서보관1실,Document Storage Room 1,文書保管1号室,文件保管1室,文件保管1室,Sala de documentos 1,Salle des documents 1,Dokumentenlager 1,Sala de documentos 1,Asiakirjavarasto 1
+NOTEBOOK_MAP_ROOM_ARCHIVE2,문서보관2실,Document Storage Room 2,文書保管2号室,文件保管2室,文件保管2室,Sala de documentos 2,Salle des documents 2,Dokumentenlager 2,Sala de documentos 2,Asiakirjavarasto 2
+NOTEBOOK_MAP_ROOM_OFFICE,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
+NOTEBOOK_MAP_ROOM_MANAGER,지배인실,Manager's Office,支配人室,经理室,經理室,Despacho del gerente,Bureau du directeur,Büro des Direktors,Sala do gerente,Johtajan toimisto
+NOTEBOOK_MAP_ROOM_MGMT,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
+NOTEBOOK_MAP_ROOM_RESTROOM,화장실,Restrooms,トイレ,洗手间,洗手間,Aseos,Toilettes,Toiletten,Banheiros,WC
+NOTEBOOK_MAP_ROOM_LOBBY,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,Saguão,Aula
+NOTEBOOK_MAP_ROOM_GARDEN,정원,Garden,庭園,花园,花園,Jardín,Jardin,Garten,Jardim,Puutarha
+NOTEBOOK_MAP_ROOM_GUEST,객실,Guest Rooms,客室,客房,客房,Habitaciones,Chambres,Zimmer,Quartos,Huoneet
+NOTEBOOK_MAP_ROOM_RESTAURANT,레스토랑,Restaurant,レストラン,餐厅,餐廳,Restaurante,Restaurant,Restaurant,Restaurante,Ravintola
+NOTEBOOK_MAP_ROOM_KITCHEN,주방,Kitchen,厨房,厨房,廚房,Cocina,Cuisine,Küche,Cozinha,Keittiö
+NOTEBOOK_MAP_ROOM_FOODSTORAGE,식품창고,Food Storage,食品倉庫,食品仓库,食品倉庫,Almacén de alimentos,Réserve alimentaire,Lebensmittellager,Depósito de alimentos,Ruokavarasto
+NOTEBOOK_MAP_ROOM_SIDEHALL,서브 홀,Side Hall,サブホール,副厅,副廳,Sala secundaria,Salle annexe,Nebenhalle,Salão secundário,Sivuhalli
+NOTEBOOK_MAP_ROOM_LOUNGE,라운지,Lounge,ラウンジ,休息厅,休息廳,Salón,Salon,Lounge,Sala de estar,Oleskelutila
+NOTEBOOK_MAP_ROOM_STORAGE,창고,Storeroom,倉庫,仓库,倉庫,Almacén,Réserve,Lager,Depósito,Varasto
+NOTEBOOK_MAP_ROOM_SUPPLY,비품 창고,Supply Room,備品倉庫,备品仓库,備品倉庫,Almacén de suministros,Réserve de fournitures,Materiallager,Depósito de suprimentos,Tarvikevarasto
+MAP_SCREEN_TITLE,지도,Map,地図,地图,地圖,Mapa,Plan,Karte,Mapa,Kartta
+MAP_SCREEN_AREA,구역,Area,エリア,区域,區域,Zona,Zone,Bereich,Área,Alue
+MAP_SCREEN_FLOOR,층,Floor,フロア,楼层,樓層,Planta,Étage,Etage,Andar,Kerros
+MAP_SCREEN_LEGEND,범례,Legend,凡例,图例,圖例,Leyenda,Légende,Legende,Legenda,Selitteet
+MAP_SCREEN_LEGEND_HERE,현재 위치,You are here,現在地,当前位置,目前位置,Estás aquí,Vous êtes ici,Sie sind hier,Você está aqui,Olet tässä
+MAP_SCREEN_LEGEND_STAIRS,계단,Stairs,階段,楼梯,樓梯,Escaleras,Escalier,Treppe,Escada,Portaat
+MAP_SCREEN_LEGEND_ELEVATOR,엘리베이터,Elevator,エレベーター,电梯,電梯,Ascensor,Ascenseur,Aufzug,Elevador,Hissi
+MAP_SCREEN_LEGEND_GARDEN,정원 (바깥),Garden (outdoors),庭園（屋外）,花园（室外）,花園（室外）,Jardín (exterior),Jardin (extérieur),Garten (draußen),Jardim (área externa),Puutarha (ulkona)
 KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä
 PHONE_TUT_CALLING,선배와 통화 중,On the phone with my senior,先輩と通話中,正在与前辈通话,正在與前輩通話,Al teléfono con mi veterano,En ligne avec mon collègue,Im Gespräch mit meinem Kollegen,Ao telefone com meu veterano,Puhelu kollegan kanssa
 PHONE_TUT_HOLD_CLOSE,길게 눌러 닫기,Hold to close,長押しで閉じる,长按关闭,長按關閉,Mantén pulsado para cerrar,Maintenir pour fermer,Gedrückt halten zum Schließen,Segure para fechar,Pidä pohjassa sulkeaksesi
@@ -449,4 +473,10 @@ si vous le buvez après avoir arrêté de courir, le temps de reprendre votre so
 wenn du nach dem Laufen kurz verschnaufst.","O leite ajuda mais a recuperar o fôlego
 quando você para de correr para descansar.","Maito auttaa palauttamaan kestävyyttä parhaiten,
 kun pysähdyt juoksun jälkeen vetämään henkeä."
+LOADING_TIP_010,M 키를 누르면 지도를 열어 현재 위치를 확인할 수 있습니다.,Press M to open the map and check where you are.,Mキーで地図を開き、現在地を確認できます。,按M键可以打开地图，查看当前位置。,按M鍵可以開啟地圖，查看目前位置。,"Pulsa M para abrir el mapa
+y ver dónde te encuentras.","Appuyez sur M pour ouvrir le plan
+et voir où vous vous trouvez.","Drücke M, um die Karte zu öffnen
+und deinen Standort zu sehen.","Pressione M para abrir o mapa
+e ver onde você está.","Paina M avataksesi kartan
+ja nähdäksesi sijaintisi."
 SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä

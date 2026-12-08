@@ -6088,9 +6088,10 @@ TAG_GUESTROOM,객실,Guest Room,客室,客房,客房,Habitación,Chambre,Gästez
 TAG_CLEANING,청소,Cleaning,清掃,清洁,清潔,Limpieza,Ménage,Reinigung,Limpeza,Siivous
 TAG_PHOTO,사진,Photo,写真,照片,照片,Foto,Photo,Foto,Foto,Valokuva
 TAG_MANAGER_OFFICE,지배인실,Manager's Office,支配人室,经理室,經理室,Despacho del gerente,Bureau du directeur,Büro des Direktors,Sala do gerente,Johtajan toimisto
-TAG_ARCHIVE,문서보관실,Archive Room,文書保管室,文件保管室,文件保管室,Archivo,Salle des archives,Archiv,Arquivo,Arkisto
+TAG_ARCHIVE,문서보관1실,Document Storage Room 1,文書保管1号室,文件保管1室,文件保管1室,Sala de documentos 1,Salle des documents 1,Dokumentenlager 1,Sala de documentos 1,Asiakirjavarasto 1
 TAG_STOREROOM,청소 창고,Cleaning Storeroom,清掃倉庫,清洁仓库,清潔倉庫,Almacén de limpieza,Réserve de ménage,Putzkammer,Depósito de limpeza,Siivousvarasto
-TAG_CARETAKER_OFFICE,관리실,Caretaker's Office,管理室,管理室,管理室,Oficina del encargado,Loge du gardien,Hausmeisterbüro,Sala do zelador,Talonmiehen toimisto
+TAG_CARETAKER_OFFICE,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
+TAG_MANAGEMENT_OFFICE,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
 TAG_TRAIL,산책로,Walking Trail,遊歩道,步道,步道,Sendero,Sentier,Wanderweg,Trilha,Polku
 TAG_ROOM205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
 TAG_4F_HALLWAY,4층 복도,4th Floor Hallway,4階廊下,四楼走廊,四樓走廊,Pasillo del 4.º piso,Couloir du 4e étage,Flur im 4. Stock,Corredor do 4º andar,4. kerroksen käytävä

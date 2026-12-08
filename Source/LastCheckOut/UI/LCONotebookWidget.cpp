@@ -98,7 +98,6 @@ namespace LCONotebookWidgetPrivate
 namespace LCONotebookPage
 {
 	constexpr int32 EntryPage = 0;
-	constexpr int32 MapPage = 1;
 }
 
 // ======================================================================
@@ -127,10 +126,6 @@ void ULCONotebookWidget::NativeOnInitialized()
 	if (Btn_Tab_Photo)
 	{
 		Btn_Tab_Photo->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTabPhotoClicked);
-	}
-	if (Btn_Tab_Map)
-	{
-		Btn_Tab_Map->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTabMapClicked);
 	}
 	if (Btn_Close)
 	{
@@ -626,13 +621,13 @@ void ULCONotebookWidget::ApplyBookAnimPose(float OpenAlpha)
 
 void ULCONotebookWidget::UpdatePaperLineAlignment()
 {
-	// 지금 탭에서 오른쪽 페이지 본문 (조합 탭 = 결과 글, 지도 탭 = 없음, 나머지 = 상세 설명)
+	// 지금 탭에서 오른쪽 페이지 본문 (조합 탭 = 결과 글, 나머지 = 상세 설명)
 	UTextBlock* BodyText = nullptr;
 	if (CurrentTab == ELCONotebookTab::Combine)
 	{
 		BodyText = Txt_DeductionResult;
 	}
-	else if (CurrentTab != ELCONotebookTab::Map)
+	else
 	{
 		BodyText = Txt_DetailDescription;
 	}
@@ -782,7 +777,6 @@ void ULCONotebookWidget::HandleTabObjectiveClicked() { SelectTabByPlayer(ELCONot
 void ULCONotebookWidget::HandleTabClueClicked()      { SelectTabByPlayer(ELCONotebookTab::Clue); }
 void ULCONotebookWidget::HandleTabTestimonyClicked() { SelectTabByPlayer(ELCONotebookTab::Testimony); }
 void ULCONotebookWidget::HandleTabPhotoClicked()     { SelectTabByPlayer(ELCONotebookTab::Photo); }
-void ULCONotebookWidget::HandleTabMapClicked()       { SelectTabByPlayer(ELCONotebookTab::Map); }
 void ULCONotebookWidget::HandleTabDeductionClicked() { SelectTabByPlayer(ELCONotebookTab::Deduction); }
 void ULCONotebookWidget::HandleTabCombineClicked()   { SelectTabByPlayer(ELCONotebookTab::Combine); }
 
@@ -820,15 +814,7 @@ void ULCONotebookWidget::SelectTab(ELCONotebookTab NewTab)
 	}
 	UpdateSearchInputVisibility();
 
-	if (CurrentTab == ELCONotebookTab::Map)
-	{
-		if (Switcher_Pages)
-		{
-			Switcher_Pages->SetActiveWidgetIndex(LCONotebookPage::MapPage);
-		}
-		RebuildMapAreaList();
-	}
-	else if (CurrentTab == ELCONotebookTab::Combine)
+	if (CurrentTab == ELCONotebookTab::Combine)
 	{
 		if (Switcher_Pages)
 		{
@@ -864,7 +850,6 @@ void ULCONotebookWidget::RefreshTabVisuals()
 		{ Btn_Tab_Clue,      ELCONotebookTab::Clue },
 		{ Btn_Tab_Testimony, ELCONotebookTab::Testimony },
 		{ Btn_Tab_Photo,     ELCONotebookTab::Photo },
-		{ Btn_Tab_Map,       ELCONotebookTab::Map },
 		{ Btn_Tab_Deduction, ELCONotebookTab::Deduction },
 		{ Btn_Tab_Combine,   ELCONotebookTab::Combine },
 	};
@@ -895,7 +880,21 @@ void ULCONotebookWidget::RefreshTabVisuals()
 
 	if (VerticalBox_TabsFront)
 	{
-		const int32 SelectedIndex = static_cast<int32>(CurrentTab);
+		// 앞면 복사본 순서 (VerticalBox_TabsFront 자식 순서와 같음. 지도 탭을 없애서 enum 값과 순서가 다름)
+		static const ELCONotebookTab FrontTabOrder[] =
+		{
+			ELCONotebookTab::Objective, ELCONotebookTab::Clue, ELCONotebookTab::Testimony, ELCONotebookTab::Photo,
+			ELCONotebookTab::Deduction, ELCONotebookTab::Combine,
+		};
+		int32 SelectedIndex = INDEX_NONE;
+		for (int32 i = 0; i < static_cast<int32>(UE_ARRAY_COUNT(FrontTabOrder)); ++i)
+		{
+			if (FrontTabOrder[i] == CurrentTab)
+			{
+				SelectedIndex = i;
+				break;
+			}
+		}
 		for (int32 i = 0; i < VerticalBox_TabsFront->GetChildrenCount(); ++i)
 		{
 			if (UWidget* Front = VerticalBox_TabsFront->GetChildAt(i))
@@ -1685,7 +1684,7 @@ void ULCONotebookWidget::ClearDetail()
 
 void ULCONotebookWidget::HandleNotebookChanged()
 {
-	if (bIsRefreshing || !IsInViewport() || CurrentTab == ELCONotebookTab::Map)
+	if (bIsRefreshing || !IsInViewport())
 	{
 		return;
 	}
@@ -1768,497 +1767,6 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 	TickBookAnim(InDeltaTime);
 	UpdatePaperLineAlignment();
-
-	// 지도 탭을 보고 있을 때만 마커 갱신
-	if (CurrentTab == ELCONotebookTab::Map && IsInViewport())
-	{
-		UpdatePlayerMapMarker();
-	}
-}
-
-void ULCONotebookWidget::RebuildMapAreaList()
-{
-	if (!Panel_MapAreaList)
-	{
-		return;
-	}
-
-	const bool bRefocusAfterRebuild = HasFocusedItem(MapAreaItemWidgets);
-	ON_SCOPE_EXIT
-	{
-		if (bRefocusAfterRebuild)
-		{
-			FocusInitialNextTick();
-		}
-	};
-
-	Panel_MapAreaList->ClearChildren();
-	MapAreaItemWidgets.Reset();
-
-	// 마커는 중심 기준으로 배치
-	if (Img_PlayerMarker)
-	{
-		if (UCanvasPanelSlot* MarkerSlot = Cast<UCanvasPanelSlot>(Img_PlayerMarker->Slot))
-		{
-			MarkerSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-			MarkerSlot->SetAutoSize(true);
-		}
-	}
-
-	// 아직 열리지 않은 구역(예: 2막 전 별관)은 목록에서 뺌
-	int32 FirstUnlockedAreaIndex = INDEX_NONE;
-	if (MapData)
-	{
-		for (int32 i = 0; i < MapData->Areas.Num(); ++i)
-		{
-			if (IsMapAreaUnlocked(i))
-			{
-				FirstUnlockedAreaIndex = i;
-				break;
-			}
-		}
-	}
-
-	if (!MapData || FirstUnlockedAreaIndex == INDEX_NONE)
-	{
-		if (!MapData || MapData->Areas.Num() == 0)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("[LCONotebook] MapData가 비어 있음 - WBP 클래스 디폴트에서 DA_NotebookMap 지정 필요"));
-		}
-		if (Img_Map)
-		{
-			Img_Map->SetVisibility(ESlateVisibility::Hidden);
-		}
-		if (Img_PlayerMarker)
-		{
-			Img_PlayerMarker->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		UpdateMapLocationText();
-		return;
-	}
-
-	if (ListItemWidgetClass)
-	{
-		for (int32 i = 0; i < MapData->Areas.Num(); ++i)
-		{
-			// 숨긴 구역도 빈 칸으로 넣어 MapAreaItemWidgets 인덱스 = 구역 인덱스 유지
-			if (!IsMapAreaUnlocked(i))
-			{
-				MapAreaItemWidgets.Add(nullptr);
-				continue;
-			}
-
-			ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ListItemWidgetClass);
-			if (!Item)
-			{
-				continue;
-			}
-
-			Item->SetItemData(i, GetMapAreaDisplayName(MapData->Areas[i].AreaName), false);
-			Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleMapAreaClicked);
-			Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleMapAreaFocused);
-			Panel_MapAreaList->AddChild(Item);
-			MapAreaItemWidgets.Add(Item);
-		}
-	}
-
-	// 플레이어가 있는 구역/층을 먼저 보여주고, 위치를 모르면 마지막으로 보던 구역 유지
-	RefreshPlayerMapLocation();
-	if (IsMapAreaUnlocked(PlayerMapAreaIndex))
-	{
-		SelectMapArea(PlayerMapAreaIndex, PlayerMapFloorIndex);
-	}
-	else
-	{
-		SelectMapArea(IsMapAreaUnlocked(SelectedMapAreaIndex) ? SelectedMapAreaIndex : FirstUnlockedAreaIndex);
-	}
-
-	UpdateMapLocationText();
-}
-
-void ULCONotebookWidget::HandleMapAreaClicked(int32 ItemIndex)
-{
-	SelectMapArea(ItemIndex);
-}
-
-void ULCONotebookWidget::HandleMapFloorClicked(int32 ItemIndex)
-{
-	SelectMapFloor(ItemIndex);
-}
-
-void ULCONotebookWidget::SelectMapArea(int32 ItemIndex, int32 PreferredFloorIndex)
-{
-	if (!IsMapAreaUnlocked(ItemIndex))
-	{
-		return;
-	}
-
-	const bool bAreaChanged = (ItemIndex != SelectedMapAreaIndex);
-	SelectedMapAreaIndex = ItemIndex;
-
-	for (int32 i = 0; i < MapAreaItemWidgets.Num(); ++i)
-	{
-		if (MapAreaItemWidgets[i])
-		{
-			MapAreaItemWidgets[i]->SetSelected(i == SelectedMapAreaIndex);
-		}
-	}
-
-	const FLCONotebookMapArea& Area = MapData->Areas[ItemIndex];
-	RebuildMapFloorList();
-
-	// 층이 없는 구역 (외부 등) → 구역 이미지 한 장
-	if (Area.Floors.Num() == 0)
-	{
-		SelectedMapFloorIndex = INDEX_NONE;
-		ShowMapImage(Area.MapImage);
-
-		if (Txt_MapAreaName)
-		{
-			Txt_MapAreaName->SetText(GetMapAreaDisplayName(Area.AreaName));
-		}
-		UpdateMapPlanTitle(Area, nullptr);
-
-		UpdatePlayerMapMarker();
-		return;
-	}
-
-	// 보여줄 층: 지정 층 → 플레이어 층 → 같은 구역에서 보던 층 → 1F → 첫 번째 층
-	int32 FloorIndex = PreferredFloorIndex;
-	if (!Area.Floors.IsValidIndex(FloorIndex))
-	{
-		if (PlayerMapAreaIndex == ItemIndex && Area.Floors.IsValidIndex(PlayerMapFloorIndex))
-		{
-			FloorIndex = PlayerMapFloorIndex;
-		}
-		else if (!bAreaChanged && Area.Floors.IsValidIndex(SelectedMapFloorIndex))
-		{
-			FloorIndex = SelectedMapFloorIndex;
-		}
-		else
-		{
-			FloorIndex = FindDefaultMapFloor(Area);
-		}
-	}
-
-	SelectMapFloor(FloorIndex);
-}
-
-void ULCONotebookWidget::RebuildMapFloorList()
-{
-	if (!Panel_MapFloorList)
-	{
-		return;
-	}
-
-	Panel_MapFloorList->ClearChildren();
-	MapFloorItemWidgets.Reset();
-
-	const FLCONotebookMapArea* Area = GetSelectedMapArea();
-	const bool bHasFloors = Area && Area->Floors.Num() > 0;
-
-	Panel_MapFloorList->SetVisibility(bHasFloors ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-
-	TSubclassOf<ULCONotebookListItemWidget> FloorClass = FloorItemWidgetClass.LoadSynchronous();
-	if (!FloorClass)
-	{
-		FloorClass = ListItemWidgetClass;
-	}
-
-	if (!bHasFloors || !FloorClass)
-	{
-		return;
-	}
-
-	// DA에 입력한 순서 그대로 (위층부터)
-	for (int32 i = 0; i < Area->Floors.Num(); ++i)
-	{
-		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), FloorClass);
-		if (!Item)
-		{
-			MapFloorItemWidgets.Add(nullptr);
-			continue;
-		}
-
-		Item->SetItemData(i, Area->Floors[i].FloorName, false);
-		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleMapFloorClicked);
-		Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleMapFloorFocused);
-		Panel_MapFloorList->AddChild(Item);
-		MapFloorItemWidgets.Add(Item);
-	}
-}
-
-void ULCONotebookWidget::SelectMapFloor(int32 FloorIndex)
-{
-	const FLCONotebookMapArea* Area = GetSelectedMapArea();
-	if (!Area || !Area->Floors.IsValidIndex(FloorIndex))
-	{
-		return;
-	}
-
-	SelectedMapFloorIndex = FloorIndex;
-
-	for (int32 i = 0; i < MapFloorItemWidgets.Num(); ++i)
-	{
-		if (MapFloorItemWidgets[i])
-		{
-			MapFloorItemWidgets[i]->SetSelected(i == SelectedMapFloorIndex);
-		}
-	}
-
-	const FLCONotebookMapFloor& Floor = Area->Floors[FloorIndex];
-
-	// 층 이미지가 비어 있으면 구역 이미지로 대체
-	ShowMapImage(Floor.MapImage ? Floor.MapImage.Get() : Area->MapImage.Get());
-
-	if (Txt_MapAreaName)
-	{
-		Txt_MapAreaName->SetText(FText::Format(FText::FromString(TEXT("{0} {1}")), GetMapAreaDisplayName(Area->AreaName), Floor.FloorName));
-	}
-	UpdateMapPlanTitle(*Area, &Floor);
-
-	UpdatePlayerMapMarker();
-}
-
-void ULCONotebookWidget::UpdateMapPlanTitle(const FLCONotebookMapArea& Area, const FLCONotebookMapFloor* Floor)
-{
-	if (!Txt_MapPlanTitle)
-	{
-		return;
-	}
-
-	// 층이 없는 구역은 도면 제목 없음
-	if (!Floor)
-	{
-		Txt_MapPlanTitle->SetVisibility(ESlateVisibility::Collapsed);
-		return;
-	}
-
-	// 구역별 형식 (UI.csv "NOTEBOOK_MAP_PLAN_TITLE_<구역 이름>"), 없으면 기본 형식
-	FText Format = MapPlanTitleDefaultFormat;
-	if (!MapPlanTitleKeyPrefix.IsEmpty() && !Area.AreaName.IsEmpty())
-	{
-		Format = GetUITextOrDefault(FName(*(MapPlanTitleKeyPrefix + Area.AreaName.ToString())), MapPlanTitleDefaultFormat);
-	}
-
-	Txt_MapPlanTitle->SetText(FText::Format(Format, Floor->FloorName));
-	Txt_MapPlanTitle->SetVisibility(ESlateVisibility::HitTestInvisible);
-}
-
-void ULCONotebookWidget::ShowMapImage(UTexture2D* Texture)
-{
-	if (Img_Map)
-	{
-		if (Texture)
-		{
-			Img_Map->SetBrushFromTexture(Texture);
-			Img_Map->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		else
-		{
-			Img_Map->SetVisibility(ESlateVisibility::Hidden);
-		}
-	}
-
-	// 이미지 비율을 유지하며 MaxMapSize 안에 맞춤 (마커 위치가 어긋나지 않도록)
-	if (SizeBox_Map && Texture && Texture->GetSizeX() > 0 && Texture->GetSizeY() > 0)
-	{
-		const FVector2D TextureSize(Texture->GetSizeX(), Texture->GetSizeY());
-		const float Scale = FMath::Min(MaxMapSize.X / TextureSize.X, MaxMapSize.Y / TextureSize.Y);
-
-		SizeBox_Map->SetWidthOverride(TextureSize.X * Scale);
-		SizeBox_Map->SetHeightOverride(TextureSize.Y * Scale);
-	}
-}
-
-void ULCONotebookWidget::UpdatePlayerMapMarker()
-{
-	// 지도를 연 채로 층을 옮기면 현재 위치 문구 갱신
-	if (RefreshPlayerMapLocation())
-	{
-		UpdateMapLocationText();
-	}
-
-	if (!Img_PlayerMarker)
-	{
-		return;
-	}
-
-	// 플레이어가 있는 층을 보고 있을 때만 마커 표시
-	const FLCONotebookMapFloor* Floor = GetSelectedMapFloor();
-	const bool bShowMarker = Floor
-		&& SelectedMapAreaIndex == PlayerMapAreaIndex
-		&& SelectedMapFloorIndex == PlayerMapFloorIndex;
-
-	Img_PlayerMarker->SetVisibility(bShowMarker ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (!bShowMarker)
-	{
-		return;
-	}
-
-	FVector Location;
-	float Yaw = 0.f;
-	if (!GetPlayerMapView(Location, Yaw))
-	{
-		return;
-	}
-
-	// 실제 화면에 그려진 지도 크기 기준으로 배치
-	FVector2D MapSize = Canvas_MapMarker ? Canvas_MapMarker->GetCachedGeometry().GetLocalSize() : FVector2D::ZeroVector;
-	if (MapSize.IsNearlyZero() && Img_Map)
-	{
-		MapSize = Img_Map->GetCachedGeometry().GetLocalSize();
-	}
-
-	if (UCanvasPanelSlot* MarkerSlot = Cast<UCanvasPanelSlot>(Img_PlayerMarker->Slot))
-	{
-		MarkerSlot->SetPosition(Floor->WorldToUV(Location) * MapSize);
-	}
-
-	// 마커 이미지는 위쪽을 가리키는 화살표 기준
-	Img_PlayerMarker->SetRenderTransformAngle(Yaw + Floor->MarkerYawOffset);
-}
-
-void ULCONotebookWidget::UpdateMapLocationText()
-{
-	if (!Txt_MapCurrentLocation)
-	{
-		return;
-	}
-
-	if (MapData
-		&& MapData->Areas.IsValidIndex(PlayerMapAreaIndex)
-		&& MapData->Areas[PlayerMapAreaIndex].Floors.IsValidIndex(PlayerMapFloorIndex))
-	{
-		const FLCONotebookMapArea& Area = MapData->Areas[PlayerMapAreaIndex];
-		const FText Format = GetUITextOrDefault(MapCurrentLocationTextKey, FText::FromString(TEXT("현재 위치: {0} {1}")));
-		Txt_MapCurrentLocation->SetText(FText::Format(Format, GetMapAreaDisplayName(Area.AreaName), Area.Floors[PlayerMapFloorIndex].FloorName));
-	}
-	else
-	{
-		Txt_MapCurrentLocation->SetText(GetUITextOrDefault(MapUnknownLocationTextKey, FText::FromString(TEXT("현재 위치: 확인 불가"))));
-	}
-}
-
-bool ULCONotebookWidget::RefreshPlayerMapLocation()
-{
-	int32 NewAreaIndex = INDEX_NONE;
-	int32 NewFloorIndex = INDEX_NONE;
-
-	FVector Location;
-	float Yaw = 0.f;
-	if (MapData && GetPlayerMapView(Location, Yaw))
-	{
-		// 맵마다 좌표가 따로라(본관·별관·야외 모두 원점 기준) 구역에 지정된 맵에서만 판정
-		const UWorld* World = GetWorld();
-		const FString LevelPackageName = World ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : FString();
-
-		for (int32 AreaIndex = 0; AreaIndex < MapData->Areas.Num() && NewAreaIndex == INDEX_NONE; ++AreaIndex)
-		{
-			if (!MapData->Areas[AreaIndex].IsUsedInLevel(LevelPackageName) || !IsMapAreaUnlocked(AreaIndex))
-			{
-				continue;
-			}
-
-			const TArray<FLCONotebookMapFloor>& Floors = MapData->Areas[AreaIndex].Floors;
-			for (int32 FloorIndex = 0; FloorIndex < Floors.Num(); ++FloorIndex)
-			{
-				if (Floors[FloorIndex].ContainsLocation(Location))
-				{
-					NewAreaIndex = AreaIndex;
-					NewFloorIndex = FloorIndex;
-					break;
-				}
-			}
-		}
-	}
-
-	const bool bChanged = (NewAreaIndex != PlayerMapAreaIndex) || (NewFloorIndex != PlayerMapFloorIndex);
-	PlayerMapAreaIndex = NewAreaIndex;
-	PlayerMapFloorIndex = NewFloorIndex;
-	return bChanged;
-}
-
-bool ULCONotebookWidget::GetPlayerMapView(FVector& OutLocation, float& OutYaw) const
-{
-	const APlayerController* PC = GetOwningPlayer();
-	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	if (!Pawn)
-	{
-		return false;
-	}
-
-	OutLocation = Pawn->GetActorLocation();
-	OutYaw = PC->GetControlRotation().Yaw;
-	return true;
-}
-
-namespace
-{
-	// 챕터 진행 순서 (모르는 ID / 없음 = 0)
-	int32 GetMapChapterOrder(FName ChapterID)
-	{
-		if (ChapterID == LCOStoryIDs::Chapter1) { return 1; }
-		if (ChapterID == LCOStoryIDs::Chapter2) { return 2; }
-		if (ChapterID == LCOStoryIDs::Chapter3) { return 3; }
-		return 0;
-	}
-}
-
-bool ULCONotebookWidget::IsMapAreaUnlocked(int32 AreaIndex) const
-{
-	if (!MapData || !MapData->Areas.IsValidIndex(AreaIndex))
-	{
-		return false;
-	}
-
-	const FLCONotebookMapArea& Area = MapData->Areas[AreaIndex];
-	if (Area.UnlockChapterID.IsNone())
-	{
-		return true;
-	}
-
-	// 이미 그 구역 맵에 와 있으면 표시 (에디터에서 별관 맵을 바로 플레이할 때 등)
-	if (Area.Levels.Num() > 0)
-	{
-		const UWorld* World = GetWorld();
-		if (World && Area.IsUsedInLevel(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())))
-		{
-			return true;
-		}
-	}
-
-	const UGameInstance* GameInstance = GetGameInstance();
-	const ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
-	return Story && GetMapChapterOrder(Story->GetCurrentChapterID()) >= GetMapChapterOrder(Area.UnlockChapterID);
-}
-
-const FLCONotebookMapArea* ULCONotebookWidget::GetSelectedMapArea() const
-{
-	return (MapData && MapData->Areas.IsValidIndex(SelectedMapAreaIndex))
-		? &MapData->Areas[SelectedMapAreaIndex]
-		: nullptr;
-}
-
-const FLCONotebookMapFloor* ULCONotebookWidget::GetSelectedMapFloor() const
-{
-	const FLCONotebookMapArea* Area = GetSelectedMapArea();
-	return (Area && Area->Floors.IsValidIndex(SelectedMapFloorIndex))
-		? &Area->Floors[SelectedMapFloorIndex]
-		: nullptr;
-}
-
-int32 ULCONotebookWidget::FindDefaultMapFloor(const FLCONotebookMapArea& Area)
-{
-	// 처음 여는 구역은 1F부터 (없으면 맨 위 층)
-	for (int32 i = 0; i < Area.Floors.Num(); ++i)
-	{
-		if (Area.Floors[i].FloorName.ToString().Equals(TEXT("1F"), ESearchCase::IgnoreCase))
-		{
-			return i;
-		}
-	}
-	return 0;
 }
 
 // ======================================================================
@@ -2281,15 +1789,6 @@ FText ULCONotebookWidget::GetUIText(FName Key) const
 	return FText::FromName(Key);
 }
 
-FText ULCONotebookWidget::GetMapAreaDisplayName(const FText& AreaName) const
-{
-	if (AreaName.IsEmpty() || MapAreaNameKeyPrefix.IsEmpty())
-	{
-		return AreaName;
-	}
-	return GetUITextOrDefault(FName(*(MapAreaNameKeyPrefix + AreaName.ToString())), AreaName);
-}
-
 FText ULCONotebookWidget::GetTabLabelText(ELCONotebookTab Tab) const
 {
 	FName Key;
@@ -2299,7 +1798,6 @@ FText ULCONotebookWidget::GetTabLabelText(ELCONotebookTab Tab) const
 	case ELCONotebookTab::Clue:      Key = TEXT("NOTEBOOK_CLUES"); break;
 	case ELCONotebookTab::Testimony: Key = TEXT("NOTEBOOK_TESTIMONIES"); break;
 	case ELCONotebookTab::Photo:     Key = TEXT("NOTEBOOK_PHOTOS"); break;
-	case ELCONotebookTab::Map:       Key = TEXT("NOTEBOOK_MAPS"); break;
 	case ELCONotebookTab::Deduction: Key = TEXT("NOTEBOOK_DEDUCTIONS"); break;
 	case ELCONotebookTab::Combine:   Key = TEXT("NOTEBOOK_COMBINE"); break;
 	default: return FText::GetEmpty();
@@ -2340,7 +1838,6 @@ void ULCONotebookWidget::RefreshStaticLabels()
 		{ ELCONotebookTab::Clue,      TEXT("TextBlock"),        TEXT("Txt_TF_Clue") },
 		{ ELCONotebookTab::Testimony, TEXT("TextBlock_1"),      TEXT("Txt_TF_Testimony") },
 		{ ELCONotebookTab::Photo,     TEXT("TextBlock_2"),      TEXT("Txt_TF_Photo") },
-		{ ELCONotebookTab::Map,       TEXT("TextBlock_3"),      TEXT("Txt_TF_Map") },
 		{ ELCONotebookTab::Deduction, TEXT("TextBlock_5"),      TEXT("Txt_TF_Deduction") },
 		{ ELCONotebookTab::Combine,   TEXT("TextBlock_Combine"), TEXT("Txt_TF_Combine") },
 	};
@@ -2628,7 +2125,7 @@ bool ULCONotebookWidget::PassesSearch(const FLCONotebookEntry& Entry) const
 
 bool ULCONotebookWidget::IsSearchAppliedToCurrentTab() const
 {
-	return CurrentTab != ELCONotebookTab::Objective && CurrentTab != ELCONotebookTab::Map;
+	return CurrentTab != ELCONotebookTab::Objective;
 }
 
 void ULCONotebookWidget::UpdateSearchInputVisibility()
@@ -3368,9 +2865,9 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		return FReply::Handled();
 	}
 
-	// 지도 탭: ←→ / A D 로 층 탭 이동 (층 탭이 2개 이상 보일 때만)
-	const int32 FloorStep = (Key == EKeys::Left || Key == EKeys::A) ? -1 : ((Key == EKeys::Right || Key == EKeys::D) ? 1 : 0);
-	const int32 CategoryStep = FloorStep != 0 ? FloorStep
+	// 목표 탭: ←→ / A D / 패드 십자키·왼쪽 스틱 좌우로 분류(메인 / 서브) 이동
+	const int32 ArrowStep = (Key == EKeys::Left || Key == EKeys::A) ? -1 : ((Key == EKeys::Right || Key == EKeys::D) ? 1 : 0);
+	const int32 CategoryStep = ArrowStep != 0 ? ArrowStep
 		: ((Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left) ? -1
 			: ((Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right) ? 1 : 0));
 	if (CategoryStep != 0 && CanStepObjectiveCategory())
@@ -3380,14 +2877,6 @@ FReply ULCONotebookWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 			const bool bCategoryHadFocus = HasFocusedItem(ObjectiveCategoryItemWidgets);
 			SelectObjectiveCategory(FMath::Clamp((bObjectiveSubquestCategory ? 1 : 0) + CategoryStep, 0, 1));
 			if (!bCategoryHadFocus) FocusInitialNextTick();
-		}
-		return FReply::Handled();
-	}
-	if (FloorStep != 0 && CanStepMapFloor())
-	{
-		if (!InKeyEvent.IsRepeat())
-		{
-			StepMapFloor(FloorStep);
 		}
 		return FReply::Handled();
 	}
@@ -3534,9 +3023,6 @@ void ULCONotebookWidget::FocusInitial()
 	ULCONotebookListItemWidget* Target = nullptr;
 	switch (CurrentTab)
 	{
-	case ELCONotebookTab::Map:
-		Target = PickFocusItem(MapAreaItemWidgets, SelectedMapAreaIndex);
-		break;
 	case ELCONotebookTab::Combine:
 		// 조합 후보는 선택 = 칸 넣기라서 첫 후보부터
 		Target = PickFocusItem(DeductionItemWidgets, INDEX_NONE);
@@ -3599,7 +3085,6 @@ void ULCONotebookWidget::CycleTab(int32 Direction)
 		{ Btn_Tab_Clue,      ELCONotebookTab::Clue },
 		{ Btn_Tab_Testimony, ELCONotebookTab::Testimony },
 		{ Btn_Tab_Photo,     ELCONotebookTab::Photo },
-		{ Btn_Tab_Map,       ELCONotebookTab::Map },
 		{ Btn_Tab_Deduction, ELCONotebookTab::Deduction },
 		{ Btn_Tab_Combine,   ELCONotebookTab::Combine },
 	};
@@ -3627,41 +3112,6 @@ void ULCONotebookWidget::CycleTab(int32 Direction)
 
 	// 탭 소리 + SelectTab (SelectTab 끝에서 첫 포커스)
 	SelectTabByPlayer(Available[NextIndex]);
-}
-
-bool ULCONotebookWidget::CanStepMapFloor() const
-{
-	if (CurrentTab != ELCONotebookTab::Map || !Panel_MapFloorList || Panel_MapFloorList->GetVisibility() == ESlateVisibility::Collapsed)
-	{
-		return false;
-	}
-
-	const FLCONotebookMapArea* Area = GetSelectedMapArea();
-	return Area && Area->Floors.Num() >= 2;
-}
-
-void ULCONotebookWidget::StepMapFloor(int32 Direction)
-{
-	const FLCONotebookMapArea* Area = GetSelectedMapArea();
-	if (!Area || Area->Floors.Num() == 0)
-	{
-		return;
-	}
-
-	// 층 탭 순서 = DA 순서(위층부터) → 오른쪽(+1)이 아래층. 끝에서 멈춤
-	const int32 NextIndex = FMath::Clamp(SelectedMapFloorIndex + Direction, 0, Area->Floors.Num() - 1);
-	if (NextIndex == SelectedMapFloorIndex)
-	{
-		return;
-	}
-
-	const bool bFloorHadFocus = HasFocusedItem(MapFloorItemWidgets);
-	SelectMapFloor(NextIndex);
-
-	if (bFloorHadFocus && MapFloorItemWidgets.IsValidIndex(NextIndex) && MapFloorItemWidgets[NextIndex])
-	{
-		MapFloorItemWidgets[NextIndex]->FocusItem();
-	}
 }
 
 void ULCONotebookWidget::BuildSearchControl(UEditableTextBox* Box, TObjectPtr<UButton>& Button,
@@ -3774,22 +3224,6 @@ void ULCONotebookWidget::HandleEntryFocused(int32 ItemIndex)
 		SelectEntry(ItemIndex, /*bMarkRead=*/false);
 	}
 	StartReadDwell(ItemIndex, /*bDeduction=*/false);
-}
-
-void ULCONotebookWidget::HandleMapAreaFocused(int32 ItemIndex)
-{
-	if (ItemIndex != SelectedMapAreaIndex)
-	{
-		SelectMapArea(ItemIndex);
-	}
-}
-
-void ULCONotebookWidget::HandleMapFloorFocused(int32 ItemIndex)
-{
-	if (ItemIndex != SelectedMapFloorIndex)
-	{
-		SelectMapFloor(ItemIndex);
-	}
 }
 
 void ULCONotebookWidget::HandleDeductionCandidateFocused(int32 ItemIndex)

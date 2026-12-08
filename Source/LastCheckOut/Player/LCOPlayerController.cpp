@@ -9,6 +9,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "UI/LCODialogueLogWidget.h"
+#include "UI/LCOMapScreenWidget.h"
 #include "UI/LCOPhoneMenuWidget.h"
 #include "UI/LCOContainerWidget.h"
 #include "UI/LCOPauseMenuWidget.h"
@@ -53,6 +54,11 @@ void ALCOPlayerController::BeginPlay()
 			FModifyContextOptions Options;
 			Options.bNotifyUserSettings = true;
 			Subsystem->AddMappingContext(DefaultMappingContext, 0, Options);
+			// 저장된 키 설정에 M(지도) / L(대화 로그)처럼 고정 키가 다른 동작에 지정돼 있으면 기본 키로 되돌림
+			if (ULCOGameSettingsSubsystem* GameSettings = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOGameSettingsSubsystem>() : nullptr)
+			{
+				GameSettings->ResetBlockedKeyMappings();
+			}
 			FLCONavigationConfig::SetInteractAcceptKey(
 				ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F));
 		}
@@ -171,6 +177,28 @@ bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		ToggleDialogueLog();
 		return true;
 	}
+	// 지도 (M): L과 같은 방식. 지도가 포커스를 잃었을 때도 M으로 닫힘. 키 설정에서 다른 동작에 지정할 수 없게 막음
+	if (Params.Key == EKeys::M)
+	{
+		if (Params.Event == IE_Pressed) ToggleMapScreen();
+		return true;
+	}
+	// 지도 (패드 십자키 위): 지도가 열려 있으면 닫고, 열 수 있는 상태일 때만 엶
+	// 열 수 없는 상태(일시정지·메뉴·퍼즐·휴대폰·대화·퀵슬롯 휠 등)에서는 키를 먹지 않고 그대로 넘겨
+	// 메뉴나 퍼즐의 위 이동이 그대로 동작함. 키 설정에서 다른 동작에 지정할 수 없게 막음 (CanBindGamepadKey)
+	if (Params.Key == EKeys::Gamepad_DPad_Up)
+	{
+		if (IsMapScreenOpen())
+		{
+			if (Params.Event == IE_Pressed) CloseMapScreenIfOpen();
+			return true;
+		}
+		if (Params.Event == IE_Pressed && ULCOMapScreenWidget::CanOpenFor(this, GetMapScreenWidgetClass()))
+		{
+			ToggleMapScreen();
+			return true;
+		}
+	}
 
 	if (UGameplayStatics::IsGamePaused(this) && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Params.Key))
 	{
@@ -253,6 +281,50 @@ bool ALCOPlayerController::CloseDialogueLogIfOpen()
 bool ALCOPlayerController::IsDialogueLogOpen() const
 {
 	return DialogueLogWidget && DialogueLogWidget->IsLogOpen();
+}
+
+void ALCOPlayerController::ToggleMapScreen()
+{
+	if (CloseMapScreenIfOpen())
+	{
+		return;
+	}
+
+	const TSubclassOf<ULCOMapScreenWidget> WidgetClass = GetMapScreenWidgetClass();
+	if (!ULCOMapScreenWidget::CanOpenFor(this, WidgetClass))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCOPlayerController] Map screen blocked in current state"));
+		return;
+	}
+
+	if (!MapScreenWidget)
+	{
+		MapScreenWidget = CreateWidget<ULCOMapScreenWidget>(this, WidgetClass);
+	}
+	if (MapScreenWidget)
+	{
+		MapScreenWidget->OpenMap();
+	}
+}
+
+bool ALCOPlayerController::CloseMapScreenIfOpen()
+{
+	if (MapScreenWidget && MapScreenWidget->IsMapOpen())
+	{
+		MapScreenWidget->CloseMap();
+		return true;
+	}
+	return false;
+}
+
+bool ALCOPlayerController::IsMapScreenOpen() const
+{
+	return MapScreenWidget && MapScreenWidget->IsMapOpen();
+}
+
+TSubclassOf<ULCOMapScreenWidget> ALCOPlayerController::GetMapScreenWidgetClass() const
+{
+	return MapScreenWidgetClass ? MapScreenWidgetClass : TSubclassOf<ULCOMapScreenWidget>(ULCOMapScreenWidget::StaticClass());
 }
 
 void ALCOPlayerController::SetUIMode(bool bEnable)

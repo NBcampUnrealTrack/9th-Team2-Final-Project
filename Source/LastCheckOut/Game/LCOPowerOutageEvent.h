@@ -63,6 +63,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|PowerOutage")
 	bool IsPowerOut() const { return Phase == EPhase::Flickering || Phase == EPhase::Dark; }
 
+	bool HasOutageStarted() const { return Phase != EPhase::Idle; }
+	FSimpleMulticastDelegate OnOutageStateChanged;
+
 	// ILCOSaveableActor: bIsEnabled = 아직 정전 전, bIsOpen = 전기 복구됨, Items = 이 이벤트가 잠근 문 번호
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
 	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;

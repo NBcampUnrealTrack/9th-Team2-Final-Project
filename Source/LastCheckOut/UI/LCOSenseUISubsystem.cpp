@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "InputAction.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -17,6 +18,14 @@
 #include "UI/LCOMonologueSubsystem.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarSenseVisualStyle(
+		TEXT("lco.Sense.VisualStyle"), 1,
+		TEXT("Sense visual style for the next use: 0 = original, 1 = quiet horizontal wave."),
+		ECVF_Default);
+}
 
 ULCOSenseUISubsystem::ULCOSenseUISubsystem()
 {
@@ -357,7 +366,7 @@ void ULCOSenseUISubsystem::HandleSenseUsed(bool bSuccess)
 	UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] OnSenseUsed received. Success=%s"), bSuccess ? TEXT("true") : TEXT("false"));
 	StartSensePostProcessEffect();
 
-	// 실패 독백 (성공 독백은 감각 볼륨이 볼륨별 문구로 표시)
+	// 파동이 감지할 대상이 없을 때만 독백을 표시한다.
 	if (!bSuccess && !SenseFailMonologueKey.IsNone())
 	{
 		ULCOMonologueSubsystem::ShowMonologueByKey(BoundPlayerController.Get(), SenseFailMonologueKey);
@@ -371,6 +380,13 @@ void ULCOSenseUISubsystem::StartSensePostProcessEffect()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOSenseUISubsystem] Cannot start sense post process: no bound player controller"));
 		return;
+	}
+
+	const bool bUseQuietWave = CVarSenseVisualStyle.GetValueOnGameThread() == 1 && !QuietWavePostProcessMaterial.IsNull();
+	if (bUsingQuietWave != bUseQuietWave)
+	{
+		CleanupSensePostProcess();
+		bUsingQuietWave = bUseQuietWave;
 	}
 
 	EnsureSensePostProcess(PlayerController);
@@ -389,15 +405,14 @@ void ULCOSenseUISubsystem::StartSensePostProcessEffect()
 	EffectStartStrength = CurrentEffectStrength;
 	ZoomStartStrength = CurrentZoomStrength;
 	bSenseEffectActive = true;
-	const AActor* ScanOriginActor = PlayerController->GetPawn();
-	if (!ScanOriginActor)
+	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
+	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
+	ActiveScanDuration = Sense ? Sense->GetScanDuration() : ScanDuration;
+	if (Sense)
 	{
-		ScanOriginActor = BoundCharacter.Get();
-	}
-	if (ScanOriginActor)
-	{
-		const FVector ScanOrigin = ScanOriginActor->GetActorLocation();
-		SensePostProcessMID->SetVectorParameterValue(ScanOriginParameterName, FLinearColor(ScanOrigin.X, ScanOrigin.Y, ScanOrigin.Z, 1.f));
+		const FVector Origin = Sense->GetScanOrigin();
+		SensePostProcessMID->SetVectorParameterValue(ScanOriginParameterName, FLinearColor(Origin.X, Origin.Y, Origin.Z, 1.f));
+		SensePostProcessMID->SetScalarParameterValue(TEXT("ScanMaxRadius"), Sense->GetScanRadius());
 	}
 	SensePostProcessMID->SetScalarParameterValue(ScanProgressParameterName, 0.f);
 	SetSensePostProcessStrength(CurrentEffectStrength);
@@ -423,10 +438,26 @@ void ULCOSenseUISubsystem::UpdateSensePostProcessEffect(float DeltaTime)
 	}
 
 	EffectElapsedTime += DeltaTime;
-	const float ScanProgress = FMath::Clamp(EffectElapsedTime / FMath::Max(ScanDuration, KINDA_SMALL_NUMBER), 0.f, 1.f);
+	const float ScanProgress = FMath::Clamp(EffectElapsedTime / FMath::Max(ActiveScanDuration, KINDA_SMALL_NUMBER), 0.f, 1.f);
 	SensePostProcessMID->SetScalarParameterValue(ScanProgressParameterName, ScanProgress);
 
-	const float ClampedDuration = FMath::Max(EffectDuration, KINDA_SMALL_NUMBER);
+	if (bUsingQuietWave)
+	{
+		constexpr float EnterSeconds = 0.16f;
+		constexpr float FadeSeconds = 0.32f;
+		const float Enter = FMath::SmoothStep(0.f, EnterSeconds, EffectElapsedTime);
+		const float Fade = 1.f - FMath::SmoothStep(ActiveScanDuration, ActiveScanDuration + FadeSeconds, EffectElapsedTime);
+		SetSensePostProcessStrength(EffectMaxStrength * Enter * Fade);
+		SetSensePostProcessZoomStrength(0.f);
+		if (EffectElapsedTime >= ActiveScanDuration + FadeSeconds)
+		{
+			bSenseEffectActive = false;
+			RemoveSensePostProcessBlendable();
+		}
+		return;
+	}
+
+	const float ClampedDuration = FMath::Max(EffectDuration, ActiveScanDuration);
 	const float ClampedEnterTime = FMath::Min(FMath::Max(EffectEnterTime, KINDA_SMALL_NUMBER), ClampedDuration);
 	const float WaveEndTime = FMath::Min(ClampedEnterTime + FMath::Max(EffectWaveTime, 0.f), ClampedDuration);
 	const float DecayDuration = FMath::Max(ClampedDuration - WaveEndTime, KINDA_SMALL_NUMBER);
@@ -481,7 +512,20 @@ void ULCOSenseUISubsystem::EnsureSensePostProcess(APlayerController* PlayerContr
 			return;
 		}
 
-		UMaterialInterface* LoadedMaterial = SensePostProcessMaterial.LoadSynchronous();
+		UMaterialInterface* LoadedMaterial = nullptr;
+		if (bUsingQuietWave)
+		{
+			LoadedMaterial = QuietWavePostProcessMaterial.LoadSynchronous();
+			if (!LoadedMaterial)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[LCOSenseUISubsystem] Failed to load quiet wave, using the original material"));
+				bUsingQuietWave = false;
+			}
+		}
+		if (!LoadedMaterial)
+		{
+			LoadedMaterial = SensePostProcessMaterial.LoadSynchronous();
+		}
 		if (!LoadedMaterial)
 		{
 			UE_LOG(LogTemp, Warning, TEXT("[LCOSenseUISubsystem] Failed to load SensePostProcessMaterial: %s"), *SensePostProcessMaterial.ToString());

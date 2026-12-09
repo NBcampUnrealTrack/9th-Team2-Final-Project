@@ -238,7 +238,8 @@ void ALCOApparitionWalkEvent::TickWaterWatcher(float DeltaSeconds)
 	const FVector ToPlayer = Player ? Player->GetActorLocation() - Surface : FVector::ZeroVector;
 	const double DistanceSquared = ToPlayer.SizeSquared2D();
 	const bool bInRange = DistanceSquared > FMath::Square(WaterWatcherInnerDistance)
-		&& DistanceSquared <= FMath::Square(WaterWatcherOuterDistance);
+		&& DistanceSquared <= FMath::Square(WaterWatcherOuterDistance)
+		&& Condition.IsMet(this);
 	if (!bInRange && WaterWatcherRise <= 0.f)
 	{
 		return;

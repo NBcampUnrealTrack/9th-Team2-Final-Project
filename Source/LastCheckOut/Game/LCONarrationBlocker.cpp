@@ -3,9 +3,12 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Interaction/LCOOpenableBase.h"
 #include "Interaction/LCOInteractComponent.h"
@@ -257,6 +260,22 @@ FText ALCONarrationBlocker::ResolveLineText(FName Key) const
 	if (Key.IsNone())
 	{
 		return FText::GetEmpty();
+	}
+
+	// The entrance blockers span the manager, office report, and trail stages.
+	if (Key == FName(TEXT("HOTEL_BLOCK_TRAIL_01")) || Key == FName(TEXT("HOTEL_BLOCK_MANAGER_01")))
+	{
+		const ALCOPlayerCharacter* Player = OverlappingPlayer.Get();
+		const APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+		const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+		const ULCOObjectiveGuideSubsystem* Guide = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+		if (Guide && Guide->GetActiveObjectives().ContainsByPredicate([](const FLCOActiveObjective& Objective)
+		{
+			return Objective.Track == ELCOObjectiveTrack::Main && Objective.ObjectiveKey == FName(TEXT("OBJECTIVE_C1_REPORT_COMPANY"));
+		}))
+		{
+			Key = TEXT("HOTEL_BLOCK_REPORT_01");
+		}
 	}
 
 	const UGameInstance* GameInstance = GetGameInstance();

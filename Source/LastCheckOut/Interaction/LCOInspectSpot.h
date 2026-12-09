@@ -19,6 +19,7 @@ class LASTCHECKOUT_API ALCOInspectSpot : public AActor, public ILCOInteractionRe
 
 public:
 	ALCOInspectSpot();
+	void SetInspectionAvailable(bool bAvailable);
 
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) override;
 	virtual bool IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const override;
@@ -83,6 +84,7 @@ private:
 
 	TWeakObjectPtr<ULCODialogueSubsystem> BoundDialogueSubsystem;
 	FName ActiveDialogueID;
+	bool bInspectionAvailable = true;
 	bool bInspectionActive = false;
 	bool bHasInspected = false;
 };

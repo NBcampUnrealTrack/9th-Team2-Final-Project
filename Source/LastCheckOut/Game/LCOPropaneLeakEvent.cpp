@@ -12,6 +12,8 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Game/LCOGameMode.h"
+#include "Game/LCOPassingFigureScare.h"
+#include "Game/LCOPowerOutageEvent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -24,6 +26,8 @@
 #include "Save/LCOSaveManager.h"
 #include "Sound/AmbientSound.h"
 #include "Sound/SoundBase.h"
+#include "Story/LCOStoryIDs.h"
+#include "Story/LCOStorySubsystem.h"
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -116,6 +120,10 @@ void ALCOPropaneLeakEvent::BeginPlay()
 			continue;
 		}
 
+		if (ALCOPowerOutageEvent* Outage = Cast<ALCOPowerOutageEvent>(Actor))
+		{
+			PowerOutage = Outage;
+		}
 		if (Actor->ActorHasTag(TEXT("B1.Propane.Valve")))
 		{
 			ValveHitbox = CreateHitbox(Actor, TEXT("ValveHitbox"));
@@ -159,6 +167,63 @@ void ALCOPropaneLeakEvent::BeginPlay()
 		}
 	}
 	ConfigureEntranceCheckpoint();
+	if (ALCOPowerOutageEvent* Outage = PowerOutage.Get())
+	{
+		Outage->OnOutageStateChanged.AddUObject(this, &ThisClass::RefreshOutageGate);
+	}
+	RefreshOutageGate();
+}
+
+bool ALCOPropaneLeakEvent::HasOutageStarted() const
+{
+	const ALCOPowerOutageEvent* Outage = PowerOutage.Get();
+	return Outage && Outage->HasOutageStarted();
+}
+
+void ALCOPropaneLeakEvent::RefreshOutageGate()
+{
+	const bool bOutageStarted = HasOutageStarted();
+	SetLeakEffectsEnabled(bOutageStarted && Phase != EPhase::Solved);
+
+	if (ALCOPassingFigureScare* Scare = Cast<ALCOPassingFigureScare>(GetOwner()))
+	{
+		Scare->SetPropaneInspectionAvailable(bOutageStarted && Phase == EPhase::Idle);
+	}
+	if (Phase == EPhase::Idle)
+	{
+		SetHitboxEnabled(ValveHitbox.Get(), bOutageStarted && bLegacyTriggerRequested);
+	}
+}
+
+void ALCOPropaneLeakEvent::SetLeakEffectsEnabled(bool bEnabled)
+{
+	if (AActor* Effects = ValveEffects.Get())
+	{
+		Effects->SetActorHiddenInGame(!bEnabled);
+		if (UNiagaraComponent* Jet = Effects->FindComponentByClass<UNiagaraComponent>())
+		{
+			if (bEnabled && !Jet->IsActive())
+			{
+				Jet->Activate();
+			}
+			else if (!bEnabled)
+			{
+				Jet->DeactivateImmediate();
+			}
+		}
+	}
+	if (AAmbientSound* Hiss = Cast<AAmbientSound>(LeakAudio.Get()))
+	{
+		UAudioComponent* Audio = Hiss->GetAudioComponent();
+		if (bEnabled && !Audio->IsPlaying())
+		{
+			Audio->Play();
+		}
+		else if (!bEnabled)
+		{
+			Audio->Stop();
+		}
+	}
 }
 
 void ALCOPropaneLeakEvent::ConfigureEntranceCheckpoint()
@@ -192,7 +257,7 @@ void ALCOPropaneLeakEvent::HandleEntranceOverlap(UPrimitiveComponent* Overlapped
 	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
 	ACharacter* Player = UGameplayStatics::GetPlayerCharacter(this, 0);
-	if (bCheckpointCaptured || Phase != EPhase::Idle || !Player || OtherActor != Player
+	if (!HasOutageStarted() || bCheckpointCaptured || Phase != EPhase::Idle || !Player || OtherActor != Player
 		|| FVector::DotProduct(Player->GetVelocity(), EntranceDirection) <= 0.f
 		|| !EntranceDoors.ContainsByPredicate([](const TWeakObjectPtr<ALCOOpenableBase>& Door)
 			{ return Door.IsValid() && Door->IsOpen(); }))
@@ -253,7 +318,7 @@ void ALCOPropaneLeakEvent::SetHitboxEnabled(ULCOInteractComponent* Hitbox, bool 
 
 void ALCOPropaneLeakEvent::BeginTrap(float ApproachSoundSeconds)
 {
-	if (Phase != EPhase::Idle)
+	if (Phase != EPhase::Idle || !HasOutageStarted())
 	{
 		return;
 	}
@@ -264,6 +329,13 @@ void ALCOPropaneLeakEvent::BeginTrap(float ApproachSoundSeconds)
 		return;
 	}
 
+	if (UGameInstance* Instance = GetGameInstance())
+	{
+		if (ULCOSaveManager* Saves = Instance->GetSubsystem<ULCOSaveManager>())
+		{
+			Saves->CaptureEndingCheckpoint();
+		}
+	}
 	Phase = EPhase::Arrival;
 	EntranceCheckpoint->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetHitboxEnabled(ValveHitbox.Get(), false);
@@ -280,10 +352,8 @@ void ALCOPropaneLeakEvent::BeginTrap(float ApproachSoundSeconds)
 
 void ALCOPropaneLeakEvent::EnableLegacyTrigger()
 {
-	if (Phase == EPhase::Idle)
-	{
-		SetHitboxEnabled(ValveHitbox.Get(), true);
-	}
+	bLegacyTriggerRequested = true;
+	RefreshOutageGate();
 }
 
 void ALCOPropaneLeakEvent::CloseEntrance()
@@ -325,6 +395,11 @@ void ALCOPropaneLeakEvent::StartCountdown()
 
 	CloseEntrance();
 	Phase = EPhase::Countdown;
+	UGameInstance* GI = GetGameInstance();
+	if (ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+	{
+		Story->SetStateFlag(LCOStoryIDs::BasementGasSeen);
+	}
 	if (TimeRemaining <= 0.f)
 	{
 		TimeRemaining = CountdownSeconds;
@@ -341,19 +416,26 @@ void ALCOPropaneLeakEvent::StartCountdown()
 void ALCOPropaneLeakEvent::StartFloorMist()
 {
 	if (!FloorMistEffect || !ValveHitbox.IsValid() || !FloorMistPatches.IsEmpty()
-		|| EntranceDoors.Num() != 2 || !EntranceDoors[0].IsValid() || !EntranceDoors[1].IsValid())
+		|| EntranceDoors.Num() != 2 || !EntranceDoors[0].IsValid() || !EntranceDoors[1].IsValid()
+		|| EntranceDirection.IsNearlyZero())
 	{
 		return;
 	}
 
+	// Room footprint in centimeters from the doorway midpoint, with a little overlap at the walls.
+	constexpr int32 DepthCells = 5;
+	constexpr int32 WidthCells = 4;
+	constexpr float RoomDepth = 1530.f;
+	constexpr float RoomLeft = -450.f;
+	constexpr float RoomRight = 850.f;
+	constexpr float SpreadSpeed = 48.f;
+	constexpr float RiseDelay = 5.f;
 	const FVector Entrance = (EntranceDoors[0]->GetActorLocation() + EntranceDoors[1]->GetActorLocation()) * 0.5f;
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, EntranceDirection);
 	const FVector Valve = ValveHitbox->GetComponentLocation();
-	const FVector Passage = GetActorLocation();
-	const FTool* Spanner = Tools.FindByPredicate([](const FTool& Tool)
-		{ return Tool.ID == SpannerTag && Tool.Prop.IsValid(); });
-	const FVector Workbench = Spanner ? Spanner->Prop->GetActorLocation() : Entrance;
+	FloorMistPatches.Reserve(1 + 2 * DepthCells * WidthCells);
 
-	auto AddPatch = [this, &Entrance](FVector Position, const FVector& Flow, float SpreadStart)
+	auto AddPatch = [this, &Entrance](FVector Position, const FVector& Flow, float ArrivalSeconds, bool bUpperLayer)
 	{
 		Position.Z = Entrance.Z;
 		UNiagaraComponent* Mist = NewObject<UNiagaraComponent>(this);
@@ -361,35 +443,49 @@ void ALCOPropaneLeakEvent::StartFloorMist()
 		Mist->SetupAttachment(GetRootComponent());
 		Mist->SetAutoActivate(false);
 		Mist->SetAsset(FloorMistEffect);
-		Mist->SetVariableFloat(MistSpawnRate, 0.f);
 		Mist->RegisterComponent();
-		Mist->SetWorldLocationAndRotation(Position + FVector(0.f, 0.f, 12.f), Flow.GetSafeNormal2D().Rotation());
-		FloorMistPatches.Add({Mist, Position, SpreadStart});
+		Mist->SetWorldLocationAndRotation(Position, Flow.GetSafeNormal2D().Rotation());
+		FloorMistPatches.Add({Mist, Position, ArrivalSeconds, bUpperLayer});
 	};
 
-	// Keep each source on the room side of the entrance and clear of the walls.
-	AddPatch(FMath::Lerp(Valve, Passage, 0.30f), Passage - Valve, 0.f);
-	AddPatch(Passage, Entrance - Passage, 0.14f);
-	AddPatch(FMath::Lerp(Passage, Entrance, 0.62f), Entrance - Passage, 0.30f);
-	AddPatch(FMath::Lerp(Workbench, Passage, 0.22f), Workbench - Passage, 0.42f);
+	AddPatch(Valve, GetActorLocation() - Valve, 0.f, false);
+	for (int32 DepthIndex = 0; DepthIndex < DepthCells; ++DepthIndex)
+	{
+		const float Depth = RoomDepth * (DepthIndex + 0.5f) / DepthCells;
+		for (int32 WidthIndex = 0; WidthIndex < WidthCells; ++WidthIndex)
+		{
+			const float Side = FMath::Lerp(RoomLeft, RoomRight, (WidthIndex + 0.5f) / WidthCells);
+			const FVector Center = Entrance + EntranceDirection * Depth + Across * Side;
+			const FVector Flow = Center - Valve;
+			const float ArrivalSeconds = Flow.Size2D() / SpreadSpeed;
+			AddPatch(Center, Flow, ArrivalSeconds, false);
+			AddPatch(Center, Flow, ArrivalSeconds + RiseDelay, true);
+		}
+	}
 	UpdateFloorMist();
 }
 
 void ALCOPropaneLeakEvent::UpdateFloorMist()
 {
-	const float Progress = 1.f - FMath::Clamp(TimeRemaining / CountdownSeconds, 0.f, 1.f);
+	constexpr float WaistHeightTime = 50.f;
+	const float Elapsed = FMath::Max(0.f, CountdownSeconds - TimeRemaining);
+	const float Rise = FMath::SmoothStep(0.f, WaistHeightTime, Elapsed);
 	for (const FFloorMistPatch& Patch : FloorMistPatches)
 	{
 		UNiagaraComponent* Mist = Patch.Component.Get();
-		if (!Mist || Progress < Patch.SpreadStart)
+		if (!Mist || Elapsed < Patch.ArrivalSeconds)
 		{
 			continue;
 		}
 
-		const float Spread = FMath::Clamp((Progress - Patch.SpreadStart) / (1.f - Patch.SpreadStart), 0.f, 1.f);
-		const float Height = FMath::Lerp(12.f, 57.f, Spread);
+		const float Density = FMath::SmoothStep(0.f, 9.f, Elapsed - Patch.ArrivalSeconds);
+		// The sprites extend above their centers. Keep the upper centers below the visible waist-height edge.
+		const float Height = Patch.bUpperLayer ? FMath::Lerp(18.f, 64.f, Rise) : 12.f;
+		const float SpawnRate = Patch.bUpperLayer
+			? FMath::Lerp(2.f, 7.f, Density)
+			: FMath::Lerp(3.f, 10.f, Density);
 		Mist->SetWorldLocation(Patch.FloorLocation + FVector(0.f, 0.f, Height));
-		Mist->SetVariableFloat(MistSpawnRate, FMath::Lerp(3.f, 23.f, Spread));
+		Mist->SetVariableFloat(MistSpawnRate, SpawnRate);
 		if (!Mist->IsActive())
 		{
 			Mist->Activate();
@@ -508,18 +604,25 @@ void ALCOPropaneLeakEvent::HandleInteraction_Implementation(ULCOInteractComponen
 		return;
 	}
 
+	const APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0);
+	const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+	ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+
 	const FName AttemptedToolID = HeldToolID;
 	HeldToolID = NAME_None;
 	if (AttemptedToolID == SpannerTag)
 	{
 		SetValveClosed(true);
+		if (Dialogue)
+		{
+			Dialogue->StopPassiveDialogue();
+			Dialogue->StartPassiveDialogue(TEXT("Basement"), TEXT("BOILER_PROPANE_SOLVED_01"), 4.f);
+		}
 		return;
 	}
 	RefreshTools();
 
-	const APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0);
-	const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
-	if (ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr)
+	if (Dialogue)
 	{
 		const FName Node = AttemptedToolID.IsNone()
 			? FName(TEXT("BOILER_PROPANE_NEED_TOOL_01"))
@@ -539,6 +642,11 @@ void ALCOPropaneLeakEvent::SetValveClosed(bool bPlaySound)
 {
 	const bool bWasCountingDown = Phase == EPhase::Countdown;
 	Phase = EPhase::Solved;
+	UGameInstance* GI = GetGameInstance();
+	if (ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+	{
+		Story->SetStateFlag(LCOStoryIDs::BasementGasStopped);
+	}
 	StopCountdownMusic(bPlaySound ? 0.45f : 0.f);
 	StopFloorMist();
 	SetActorTickEnabled(false);
@@ -550,19 +658,7 @@ void ALCOPropaneLeakEvent::SetValveClosed(bool bPlaySound)
 	{
 		SetShelfAvailable(true);
 	}
-	if (AActor* Effects = ValveEffects.Get())
-	{
-		Effects->SetActorHiddenInGame(true);
-		TInlineComponentArray<UActorComponent*> Components(Effects);
-		for (UActorComponent* Component : Components)
-		{
-			Component->Deactivate();
-		}
-	}
-	if (AAmbientSound* Hiss = Cast<AAmbientSound>(LeakAudio.Get()))
-	{
-		Hiss->GetAudioComponent()->Stop();
-	}
+	RefreshOutageGate();
 	if (bPlaySound && ValveTurnSound && ValveHitbox.IsValid())
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ValveTurnSound, ValveHitbox->GetComponentLocation());
@@ -713,6 +809,7 @@ void ALCOPropaneLeakEvent::Fail()
 	Phase = EPhase::Failed;
 	StopCountdownMusic();
 	StopFloorMist();
+	SetLeakEffectsEnabled(false);
 	SetActorTickEnabled(false);
 	SetHitboxEnabled(ValveHitbox.Get(), false);
 	RefreshTools();
@@ -758,7 +855,14 @@ void ALCOPropaneLeakEvent::ReturnAfterBlackout()
 	}
 	if (ALCOGameMode* GameMode = GetWorld()->GetAuthGameMode<ALCOGameMode>())
 	{
-		GameMode->ReturnToMainMenu();
+		if (GameMode->ShowEndingRoute(LCOStoryIDs::BasementGas))
+		{
+			ClearOverlay();
+		}
+		else
+		{
+			GameMode->ReturnToMainMenu();
+		}
 	}
 }
 
@@ -833,6 +937,7 @@ void ALCOPropaneLeakEvent::LoadActorState_Implementation(const FLCOActorSaveStat
 			TimeRemaining = static_cast<float>(SavedTime->Quantity) / 1000.f;
 		}
 		Phase = EPhase::Arrival;
+		RefreshOutageGate();
 		SetHitboxEnabled(ValveHitbox.Get(), false);
 		GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::StartCountdown);
 	}
@@ -840,6 +945,10 @@ void ALCOPropaneLeakEvent::LoadActorState_Implementation(const FLCOActorSaveStat
 
 void ALCOPropaneLeakEvent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (ALCOPowerOutageEvent* Outage = PowerOutage.Get())
+	{
+		Outage->OnOutageStateChanged.RemoveAll(this);
+	}
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 	StopCountdownMusic();
 	ClearCameraSway();

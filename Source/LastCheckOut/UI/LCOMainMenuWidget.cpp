@@ -1,5 +1,6 @@
 #include "LCOMainMenuWidget.h"
 #include "UI/LCOControlHints.h"
+#include "UI/LCOEndingRouteWidget.h"
 #include "UI/LCOSaveSlotsWidget.h"
 #include "UI/LCOTeamIntroWidget.h"
 #include "Engine/World.h"
@@ -117,6 +118,11 @@ void ULCOMainMenuWidget::NativeConstruct()
 	BindLocalizationEvents();
 	RefreshLocalizedText();
 
+	if (ShowPendingEndingPresentation())
+	{
+		return;
+	}
+
 	// 세이브가 없으면 이어하기 비활성화
 	if (Btn_Continue)
 	{
@@ -181,6 +187,66 @@ void ULCOMainMenuWidget::NativeConstruct()
 	StartMenuBGM();
 }
 
+bool ULCOMainMenuWidget::ShowPendingEndingPresentation()
+{
+	UGameInstance* Instance = GetGameInstance();
+	ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
+	if (!Saves)
+	{
+		return false;
+	}
+
+	const FName EndingID = Saves->TakeEndingPresentation();
+	if (EndingID.IsNone())
+	{
+		return false;
+	}
+
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC)
+	{
+		PC = UGameplayStatics::GetPlayerController(this, 0);
+	}
+	EndingRouteWidget = PC ? CreateWidget<ULCOEndingRouteWidget>(PC) : nullptr;
+	if (!EndingRouteWidget)
+	{
+		Saves->DiscardEndingCheckpoint();
+		return false;
+	}
+
+	EndingRouteWidget->OnMainMenu = FSimpleDelegate::CreateUObject(this, &ThisClass::CloseEndingPresentation);
+	if (Saves->HasEndingCheckpoint())
+	{
+		EndingRouteWidget->OnRetry = TDelegate<bool()>::CreateUObject(Saves, &ULCOSaveManager::RestoreEndingCheckpoint);
+	}
+	SetVisibility(ESlateVisibility::Collapsed);
+	EndingRouteWidget->Open(EndingID);
+	return true;
+}
+
+void ULCOMainMenuWidget::CloseEndingPresentation()
+{
+	if (EndingRouteWidget)
+	{
+		EndingRouteWidget->RemoveFromParent();
+		EndingRouteWidget = nullptr;
+	}
+	if (ULCOSaveManager* Saves = GetGameInstance()->GetSubsystem<ULCOSaveManager>())
+	{
+		Saves->DiscardEndingCheckpoint();
+	}
+
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	EnterMenuState();
+	if (Btn_Continue)
+	{
+		Btn_Continue->SetIsEnabled(CanContinue());
+	}
+	ApplyStateFocus();
+	ApplyStateFocusNextTick();
+	StartMenuBGM();
+}
+
 void ULCOMainMenuWidget::OnTeamIntroFinished()
 {
 	if (!bTeamIntroActive) return;
@@ -219,6 +285,8 @@ void ULCOMainMenuWidget::UnregisterTitleInput()
 
 void ULCOMainMenuWidget::NativeDestruct()
 {
+	if (EndingRouteWidget) EndingRouteWidget->RemoveFromParent();
+	EndingRouteWidget = nullptr;
 	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
 	SaveSlotsWidget = nullptr;
 	UnregisterTitleInput();
@@ -285,7 +353,6 @@ FReply ULCOMainMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 	LCO_UI_DEBUG_LOG(TEXT("[MainMenu.KeyDown] Key=%s SettingsOpen=%d"), *InKeyEvent.GetKey().ToString(), IsSettingsWidgetOpen() ? 1 : 0);
 	if (bTeamIntroActive)
 	{
-		if (TeamIntroWidget && !InKeyEvent.IsRepeat()) TeamIntroWidget->RequestSkip(InKeyEvent.GetKey().GetFName());
 		LogTitleInputRejected(TEXT("IntroIncomplete: forwarded input to skip"));
 		return FReply::Handled();
 	}
@@ -311,7 +378,6 @@ FReply ULCOMainMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, 
 {
 	if (bTeamIntroActive)
 	{
-		if (TeamIntroWidget) TeamIntroWidget->RequestSkip(InMouseEvent.GetEffectingButton().GetFName());
 		LogTitleInputRejected(TEXT("IntroIncomplete: forwarded input to skip"));
 		return FReply::Handled();
 	}

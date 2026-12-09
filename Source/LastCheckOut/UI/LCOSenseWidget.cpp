@@ -1,6 +1,9 @@
 #include "UI/LCOSenseWidget.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "CameraCapture/LCOCameraCapturePointComponent.h"
+#include "Widgets/SWidget.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
@@ -129,7 +132,7 @@ void ULCOSenseWidget::HandleSenseUsed(bool bSuccess)
 	SyncChargesFromCharacter();
 
 	// 직감을 쓰면(횟수 소모) 단서가 있든 없든 눈을 완전히 뜨고 OpenHoldTime 동안 유지
-	// bSuccess = 주변에 단서(LCOSenseVolume)가 있었는지 → 있으면 파문 여러 번, 없으면 약한 파문 1번
+	// 파동이 감지할 대상이 있으면 파문 여러 번, 없으면 약한 파문 1번
 	EffectRemaining = OpenHoldTime;
 	const int32 RippleCount = bSuccess ? UseRippleCount : 1;
 	const float RippleStrength = bSuccess ? 1.f : ChargeRippleStrength;
@@ -155,6 +158,18 @@ void ULCOSenseWidget::HandleSenseDenied(bool bNoCharges)
 void ULCOSenseWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	const ALCOPlayerCharacter* BoundPlayer = BoundCharacter.Get();
+	const ULCOSenseComponent* Sense = BoundPlayer ? BoundPlayer->GetSenseComponent() : nullptr;
+	const bool bHasPhotoMarkers = Sense && !Sense->GetRevealedPhotoPoints().IsEmpty();
+	if (bHasPhotoMarkers || bHadPhotoMarkers)
+	{
+		if (const TSharedPtr<SWidget> Widget = GetCachedWidget())
+		{
+			Widget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+	bHadPhotoMarkers = bHasPhotoMarkers;
 
 	// 누르는 중이면 진행도 확인 (중간에 쓸 수 없게 되면 해제)
 	float HoldProgress = 0.f;
@@ -246,6 +261,40 @@ void ULCOSenseWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 // ======================================================================
 // 직감 아이콘 그리기
 // ======================================================================
+
+int32 ULCOSenseWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+	const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId,
+	const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const int32 BaseLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
+	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
+	const APlayerController* PC = GetOwningPlayer();
+	if (!PC || !Sense || Sense->GetRevealedPhotoPoints().IsEmpty()) return BaseLayer;
+
+	const FGeometry Viewport = UWidgetLayoutLibrary::GetViewportWidgetGeometry(this);
+	const FLinearColor Glow(0.97f, 0.88f, 0.64f);
+	const int32 MarkerLayer = BaseLayer + 1;
+	for (const TPair<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double>& Entry : Sense->GetRevealedPhotoPoints())
+	{
+		const ULCOCameraCapturePointComponent* Point = Entry.Key.Get();
+		const AActor* Target = Point ? Point->GetOwner() : nullptr;
+		if (!Target || !Point->CanCapture()) continue;
+
+		FVector2D ViewportPosition;
+		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Target->GetActorLocation(), ViewportPosition, false)) continue;
+		const FVector2f Center(AllottedGeometry.AbsoluteToLocal(Viewport.LocalToAbsolute(ViewportPosition)));
+		for (const FVector2f CornerSign : { FVector2f(-1.f, -1.f), FVector2f(1.f, -1.f),
+			FVector2f(-1.f, 1.f), FVector2f(1.f, 1.f) })
+		{
+			const FVector2f Corner = Center + CornerSign * FVector2f(18.f, 12.f);
+			FSlateDrawElement::MakeLines(OutDrawElements, MarkerLayer, AllottedGeometry.ToPaintGeometry(),
+				TArray<FVector2f>{ Corner - FVector2f(8.f * CornerSign.X, 0.f), Corner,
+					Corner - FVector2f(0.f, 7.f * CornerSign.Y) }, ESlateDrawEffect::None, Glow, true, 2.f);
+		}
+	}
+	return MarkerLayer;
+}
 
 void ULCOSenseIcon::SetEyeState(float InOpen, float InAlpha)
 {

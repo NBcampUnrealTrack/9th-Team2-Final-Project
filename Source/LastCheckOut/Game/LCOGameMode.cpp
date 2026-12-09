@@ -27,7 +27,6 @@
 #include "Game/LCOTimeOfDayPresetAsset.h"
 #include "Story/LCOStoryIDs.h"
 #include "UI/LCODialogueLogSubsystem.h"
-#include "UI/LCOEndingRouteWidget.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -347,6 +346,10 @@ bool ALCOGameMode::CapturePlayerCarryData(FLCOPlayerCarryData& OutData) const
 
 	// 직감 남은 사용 횟수 (세이브 시에는 SaveManager가 먼저 전체 회복 → 가득 찬 값이 저장됨)
 	OutData.SenseCharges = Player->GetCurrentSenseCharges();
+	if (const ULCOSenseComponent* Sense = Player->GetSenseComponent())
+	{
+		OutData.SenseRechargeTimeRemaining = Sense->GetRechargeTimeRemaining();
+	}
 
 	// 패시브 아이템 영구 효과 배율
 	OutData.PermanentMoveSpeedMultiplier = Player->GetPermanentMoveSpeedMultiplier();
@@ -423,6 +426,10 @@ void ALCOGameMode::RestorePlayerCarryData()
 	if (Data.SenseCharges >= 0)
 	{
 		Player->SetSenseCharges(Data.SenseCharges);
+		if (ULCOSenseComponent* Sense = Player->GetSenseComponent())
+		{
+			Sense->RestoreRechargeTime(Data.SenseRechargeTimeRemaining);
+		}
 	}
 
 	// 6) 패시브 아이템 영구 효과 (인벤토리는 그대로 복사해서 획득 효과가 다시 적용되지 않으므로 직접 복원)
@@ -709,35 +716,56 @@ void ALCOGameMode::FinishEnding()
 		return;
 	}
 
-	if (EndingRouteWidget)
+	if (!bEndingMenuTravelRequested && (PendingEndingID != LCOStoryIDs::End3 || !ShowEndingRoute(PendingEndingID)))
 	{
-		return;
+		ReturnToMainMenu();
 	}
-	if (PendingEndingID == LCOStoryIDs::End3)
+}
+
+bool ALCOGameMode::ShowEndingRoute(FName EndingID)
+{
+	if (bEndingMenuTravelRequested)
 	{
-		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); PC && PC->IsLocalController())
+		return true;
+	}
+
+	ULCOGameInstance* Instance = GetGameInstance<ULCOGameInstance>();
+	ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
+	ULCOLoadingSubsystem* Loading = Instance ? Instance->GetSubsystem<ULCOLoadingSubsystem>() : nullptr;
+	if (!Saves || !Loading || Loading->IsLoading() || MainMenuLevel.IsNull() || EndingID.IsNone())
+	{
+		return false;
+	}
+
+	bEndingInProgress = true;
+	bEndingMenuTravelRequested = true;
+	PendingEndingID = EndingID;
+	GetWorldTimerManager().ClearTimer(ReturnToMainMenuTimer);
+	Saves->QueueEndingPresentation(EndingID);
+	Instance->ResetStartMode();
+	Loading->OnLoadingFinished.AddUniqueDynamic(this, &ThisClass::HandleEndingMenuTravelFinished);
+	UGameplayStatics::SetGamePaused(this, false);
+	Loading->BeginTravel(MainMenuLevel, FString());
+	return bEndingMenuTravelRequested;
+}
+
+void ALCOGameMode::HandleEndingMenuTravelFinished(bool bSuccess)
+{
+	if (UGameInstance* Instance = GetGameInstance())
+	{
+		if (ULCOLoadingSubsystem* Loading = Instance->GetSubsystem<ULCOLoadingSubsystem>())
 		{
-			EndingRouteWidget = CreateWidget<ULCOEndingRouteWidget>(PC);
-			if (EndingRouteWidget)
+			Loading->OnLoadingFinished.RemoveDynamic(this, &ThisClass::HandleEndingMenuTravelFinished);
+		}
+		if (!bSuccess)
+		{
+			bEndingMenuTravelRequested = false;
+			if (ULCOSaveManager* Saves = Instance->GetSubsystem<ULCOSaveManager>())
 			{
-				GetWorldTimerManager().ClearTimer(ReturnToMainMenuTimer);
-				if (EndingWidget)
-				{
-					EndingWidget->RemoveFromParent();
-					EndingWidget = nullptr;
-				}
-				ULCOSaveManager* Saves = GetGameInstance()->GetSubsystem<ULCOSaveManager>();
-				EndingRouteWidget->OnMainMenu = FSimpleDelegate::CreateUObject(this, &ThisClass::ReturnToMainMenu);
-				if (Saves && Saves->HasEndingCheckpoint())
-				{
-					EndingRouteWidget->OnRetry = TDelegate<bool()>::CreateUObject(Saves, &ULCOSaveManager::RestoreEndingCheckpoint);
-				}
-				EndingRouteWidget->Open();
-				return;
+				Saves->CancelEndingPresentationTravel();
 			}
 		}
 	}
-	ReturnToMainMenu();
 }
 
 void ALCOGameMode::ApplyPendingBuffsWhenLoaded()

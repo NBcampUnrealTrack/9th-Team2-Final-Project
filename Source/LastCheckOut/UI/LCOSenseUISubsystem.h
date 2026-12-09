@@ -81,7 +81,7 @@ private:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI")
 	TArray<FName> ExcludedMapNames;
 
-	// 감각 실패 시 독백 (UI.csv 키, None이면 표시 안 함). 성공 독백은 LCOSenseVolume에서 표시
+	// 감지할 대상이 없을 때의 독백 키 (UI.csv).
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI|Monologue")
 	FName SenseFailMonologueKey = TEXT("MONOLOGUE_SENSE_FAIL");
 
@@ -90,6 +90,9 @@ private:
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI|PostProcess")
 	TSoftObjectPtr<UMaterialInterface> SensePostProcessMaterial;
+
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI|PostProcess")
+	TSoftObjectPtr<UMaterialInterface> QuietWavePostProcessMaterial;
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI|PostProcess")
 	FName EffectStrengthParameterName = TEXT("EffectStrength");
@@ -119,7 +122,9 @@ private:
 	float EffectWaveAmplitudeRatio = 0.5f;
 
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|SenseUI|PostProcess", meta = (ClampMin = "0.01"))
-	float ScanDuration = 1.5f;
+	float ScanDuration = 2.f;
+
+	float ActiveScanDuration = 2.f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOSenseWidget> SenseWidget;
@@ -147,4 +152,5 @@ private:
 	float CurrentEffectStrength = 0.f;
 	float CurrentZoomStrength = 0.f;
 	bool bSenseEffectActive = false;
+	bool bUsingQuietWave = false;
 };

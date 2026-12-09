@@ -35,6 +35,7 @@
 #include "NPC/LCONPCBase.h"
 #include "Player/LCOPlayerController.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "TimerManager.h"
 #include "UI/LCODialogueChoiceWidget.h"
@@ -54,6 +55,8 @@ namespace
 	const FName ProtagonistSpeakerID = TEXT("Protagonist");
 	const FName FirstNodeID = TEXT("FIRST_01");
 	const FName DefaultNodeID = TEXT("DEFAULT_01");
+	const FName ArrivalRepeatNodeID = TEXT("ARRIVAL_REPEAT_01");
+	const FName ArrivalRepeatByeNodeID = TEXT("ARRIVAL_REPEAT_BYE");
 	const FName NoQuestionsNodeID = TEXT("__LCO_NO_QUESTIONS__");
 	const FName NotebookConfiscatedNodeID = TEXT("__LCO_NOTEBOOK_CONFISCATED__");
 	const FName EndNodeID = TEXT("END");
@@ -874,6 +877,13 @@ bool ULCODialogueWidget::OpenDialogueInternal(ALCONPCBase* InNPC, AActor* InInte
 		ActiveDialogueID = NAME_None;
 		bActiveDialogueStartedAsFirstConversation = false;
 		return false;
+	}
+
+	if (!bPlayFirstConversation && ActiveDialogueID == FName(TEXT("Bellboy")) && IsValid(InNPC)
+		&& InNPC->ActorHasTag(LCOStoryIDs::BellboyArrivalTag) && !HasEvidenceToken(TEXT("E01"))
+		&& ActiveFlow.Nodes.Contains(ArrivalRepeatNodeID))
+	{
+		InitialNodeID = ArrivalRepeatNodeID;
 	}
 
 	if (ActiveDialogueID == FName(TEXT("SeniorCleaner")) && IsValid(InNPC))
@@ -2084,7 +2094,15 @@ int32 ULCODialogueWidget::GetNextTypewriterIndex() const
 
 void ULCODialogueWidget::TryCancelChoice()
 {
-	if (bWaitingForExternalInput || IsPhoneProgressBlocked() || UGameplayStatics::IsGamePaused(this) || !AreChoicesVisible()) return;
+	if (bWaitingForExternalInput || IsPhoneProgressBlocked() || UGameplayStatics::IsGamePaused(this)) return;
+	if (ActiveDialogueID == FName(TEXT("Bellboy")) &&
+		(ActiveNodeID == ArrivalRepeatNodeID || ActiveNodeID == ArrivalRepeatByeNodeID))
+	{
+		if (ActiveNodeID == ArrivalRepeatNodeID && bIsTypewriting) FinishTypewriter();
+		AdvanceDialogue(true);
+		return;
+	}
+	if (!AreChoicesVisible()) return;
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
 	if (!Node) return;
 	for (const FLCODialogueChoiceRow& Choice : Node->Choices)
@@ -2430,7 +2448,7 @@ void ULCODialogueWidget::RefreshSeniorCleanerChoices()
 
 bool ULCODialogueWidget::IsConditionMet(FName Condition) const
 {
-	static const TSet<FName> ExtendedConditionDialogueIDs = { TEXT("SeniorCleaner"), TEXT("Bartender"), TEXT("WorkSenior") };
+	static const TSet<FName> ExtendedConditionDialogueIDs = { TEXT("SeniorCleaner"), TEXT("Bartender"), TEXT("WorkSenior"), TEXT("Bellboy") };
 	if (!ExtendedConditionDialogueIDs.Contains(ActiveDialogueID)) return IsSingleConditionMet(Condition);
 	if (Condition.IsNone()) return true;
 	TArray<FString> Terms;
@@ -2465,13 +2483,34 @@ bool ULCODialogueWidget::IsSingleConditionMet(FName Condition) const
 	}
 
 	// 현재 목표 ID (예: C2_FollowCaretaker)
+	if (ActiveDialogueID == FName(TEXT("Bellboy")))
+	{
+		if (Condition == FName(TEXT("CARETAKER_MET")))
+		{
+			const ULocalPlayer* LP = GetOwningLocalPlayer();
+			const ULCODialogueSubsystem* Dialogue = LP ? LP->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+			return Dialogue && Dialogue->GetCompletedFirstConversations().Contains(FName(TEXT("Caretaker")));
+		}
+		if (Condition == FName(TEXT("BELLBOY_OFFICE_KEY")))
+		{
+			const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+			return HasEvidenceToken(TEXT("Key_Office")) || (Story && Story->HasStateFlag(TEXT("OUT_BellboyChaseDone")));
+		}
+		if (Condition == LCOStoryIDs::BasementOutageSeen && HasEvidenceToken(TEXT("Flashlight"))) return true;
+		if (Condition == FName(TEXT("C1_BellboyBasementHint")) || Condition == FName(TEXT("C1_BellboyBasementDiscussed"))
+			|| Condition == FName(TEXT("C1_BellboyKeyAskedAfterOutage")))
+		{
+			if (PendingDeferredEvents.Contains(FName(*(FString(TEXT("FLAG_")) + Condition.ToString())))) return true;
+		}
+	}
+
 	if (const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
 	{
 		if (Story->IsCurrentObjective(Condition)) return true;
 
 		// 선배 통화 / 바텐더: 상태 플래그도 조건으로 사용.
-		if ((ActiveDialogueID == FName(TEXT("WorkSenior")) || ActiveDialogueID == FName(TEXT("Bartender")))
-			&& Story->HasStateFlag(Condition)) return true;
+		if ((ActiveDialogueID == FName(TEXT("WorkSenior")) || ActiveDialogueID == FName(TEXT("Bartender"))
+			|| ActiveDialogueID == FName(TEXT("Bellboy"))) && Story->HasStateFlag(Condition)) return true;
 	}
 
 	if (UsesActOneNotebookConditions())

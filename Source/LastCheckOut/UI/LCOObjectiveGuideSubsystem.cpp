@@ -16,6 +16,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCOCameraUISubsystem.h"
 #include "UI/LCOCameraUIWidget.h"
@@ -49,8 +50,34 @@ ULCOObjectiveGuideSubsystem::ULCOObjectiveGuideSubsystem()
 	AddDefinition(ELCOObjectiveTrack::Bartender, TEXT("OBJECTIVE_SUB_BARTENDER_COFFEE"), TEXT("BT_Q1_Done"), TEXT("OBJECTIVE_SUB_BARTENDER_LIQUEUR"), TEXT("BT_Q2_Done"));
 }
 
+void ULCOObjectiveGuideSubsystem::TryStartBasementPowerObjective()
+{
+	if (!IsGuideObjectiveCompleted(LCOStoryIDs::TrailSpotObjective)
+		|| IsGuideObjectiveCompleted(LCOStoryIDs::AskWitnessesObjective)) return;
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	if (Story && Notebook && !Notebook->HasEntry(TEXT("T06"))
+		&& !Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone))
+	{
+		Story->SetStateFlag(LCOStoryIDs::BasementPowerObjectiveActive);
+	}
+}
+
+bool ULCOObjectiveGuideSubsystem::IsObjectiveTrackingLocked() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	return Story && Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive)
+		&& !Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone);
+}
+
 void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 {
+	if (Track != ELCOObjectiveTrack::Main && IsObjectiveTrackingLocked()) return;
 	if (!GetObjectiveTracks().Contains(Track)) return;
 	if (TrackedTrack == Track) return;
 	TrackedTrack = Track;
@@ -63,9 +90,11 @@ void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 TArray<FLCOActiveObjective> ULCOObjectiveGuideSubsystem::GetActiveObjectives() const
 {
 	TArray<FLCOActiveObjective> Result;
+	const bool bTrackingLocked = IsObjectiveTrackingLocked();
 	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
-		const FName Key = CurrentObjectiveKeys.FindRef(Track);
+		const FName Key = bTrackingLocked && Track == ELCOObjectiveTrack::Main
+			? LCOStoryIDs::RestoreBasementPowerObjective : CurrentObjectiveKeys.FindRef(Track);
 		if (Key.IsNone() || IsGuideObjectiveCompleted(Key)) continue;
 		FLCOActiveObjective Entry;
 		Entry.Track = Track;
@@ -80,7 +109,7 @@ void ULCOObjectiveGuideSubsystem::RestoreObjectiveTracks(ELCOObjectiveTrack Trac
 	CurrentObjectiveKeys = Keys;
 	KnownObjectiveTracks.Reset();
 	for (const auto& Pair : Keys) KnownObjectiveTracks.Add(Pair.Value, Pair.Key);
-	TrackedTrack = Track;
+	TrackedTrack = IsObjectiveTrackingLocked() ? ELCOObjectiveTrack::Main : Track;
 	bReturnToMainAfterCompletion = false;
 	SyncNotebookObjectives();
 	RestartCurrentWorld();
@@ -424,7 +453,15 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 	case ELCOWaypointCompleteCondition::StateFlag:
 	{
 		const ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
-		return Story && !Value.IsNone() && Story->HasStateFlag(Value);
+		if (Story && !Value.IsNone() && Story->HasStateFlag(Value)) return true;
+
+		// Saves that already obtained E01 have passed the new arrival conversation.
+		if (Value == FName(TEXT("C1_BellboyArrivalTalked")))
+		{
+			const ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+			return Notebook && Notebook->HasEntry(TEXT("E01"));
+		}
+		return false;
 	}
 
 	case ELCOWaypointCompleteCondition::DialogueEvent:
@@ -466,6 +503,21 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	const int32 PreviousCompletedCount = CompletedGuideObjectives.Num();
 	const FName PreviousTrackedKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
 	const bool bDefinitionStateChanged = ReconcileDefinitionObjectives();
+	const bool bBasementObjectiveActive = IsObjectiveTrackingLocked();
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	if (Story && Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone))
+	{
+		RecordObjectiveKey(LCOStoryIDs::RestoreBasementPowerObjective);
+	}
+
+	const bool bForceMainTrack = bBasementObjectiveActive && TrackedTrack != ELCOObjectiveTrack::Main;
+	if (bForceMainTrack)
+	{
+		TrackedTrack = ELCOObjectiveTrack::Main;
+		bReturnToMainAfterCompletion = false;
+		RemoveGuideWidget();
+	}
+
 	TMap<ELCOObjectiveTrack, TWeakObjectPtr<ALCOWaypointMarker>> SelectedMarkers;
 	TSet<ELCOObjectiveTrack> DefinitionTracks;
 	bWaitingForPawn = false;
@@ -473,6 +525,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	// Resolve each track independently. Completing an untracked objective has no HUD animation.
 	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
+		if (Track == ELCOObjectiveTrack::Main && bBasementObjectiveActive) continue;
 		// A definition always owns its track; map markers only select a location.
 		const bool bHasDefinitions = HasObjectiveDefinitions(Track);
 		FName SelectedKey = bHasDefinitions ? CurrentObjectiveKeys.FindRef(Track) : NAME_None;
@@ -515,6 +568,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	}
 
 	SyncNotebookObjectives();
+	if (bForceMainTrack) OnTrackedTrackChanged.Broadcast(TrackedTrack);
 	if (bDefinitionStateChanged || PreviousCompletedCount != CompletedGuideObjectives.Num())
 	{
 		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr) Notebook->OnNotebookChanged.Broadcast();
@@ -541,7 +595,8 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 		}
 	}
 	if (bActiveCompleted) return;
-	const FName KeyToShow = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	const FName KeyToShow = bBasementObjectiveActive ? LCOStoryIDs::RestoreBasementPowerObjective
+		: CurrentObjectiveKeys.FindRef(TrackedTrack);
 	ALCOWaypointMarker* MarkerToShow = SelectedMarkers.FindRef(TrackedTrack).Get();
 	if (GuideWidget && DisplayedObjectiveKey == KeyToShow && ActiveMarker.Get() != MarkerToShow
 		&& DefinitionTracks.Contains(TrackedTrack))

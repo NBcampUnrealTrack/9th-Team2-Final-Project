@@ -14,30 +14,26 @@
 
 namespace
 {
-	// Loading covers and level-BP focus changes must not swallow an explicit intro skip.
+	// Block input to the menu while the intro owns the viewport, even if focus changes.
 	class FLCOTeamIntroInputProcessor final : public IInputProcessor
 	{
 	public:
 		explicit FLCOTeamIntroInputProcessor(ULCOTeamIntroWidget* InIntro) : Intro(InIntro) {}
 		virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
-		virtual bool HandleKeyDownEvent(FSlateApplication& App, const FKeyEvent& Event) override
+		virtual bool HandleKeyDownEvent(FSlateApplication& App, const FKeyEvent&) override
 		{
-			if (!CanSkip(App)) return false;
-			if (!Event.IsRepeat()) Intro->RequestSkip(Event.GetKey().GetFName());
-			return true;
+			return ShouldBlockInput(App);
 		}
-		virtual bool HandleMouseButtonDownEvent(FSlateApplication& App, const FPointerEvent& Event) override
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& App, const FPointerEvent&) override
 		{
-			if (!CanSkip(App)) return false;
-			Intro->RequestSkip(Event.GetEffectingButton().GetFName());
-			return true;
+			return ShouldBlockInput(App);
 		}
-		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& App, const FPointerEvent& Event) override
+		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& App, const FPointerEvent&) override
 		{
-			return HandleMouseButtonDownEvent(App, Event);
+			return ShouldBlockInput(App);
 		}
 	private:
-		bool CanSkip(FSlateApplication& App) const
+		bool ShouldBlockInput(FSlateApplication& App) const
 		{
 			const ULCOTeamIntroWidget* Widget = Intro.Get();
 			if (!IsInGameThread() || !Widget || !Widget->IsInViewport() || Widget->HasFinishedIntro()) return false;
@@ -53,8 +49,6 @@ void ULCOTeamIntroWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	bSkipRequested = false;
-	FadeStartRealTime = 0.0;
 	bTimelineStarted = false;
 	LoadingClearTime = -1.0;
 	StableFramesAfterLoading = 0;
@@ -89,10 +83,10 @@ void ULCOTeamIntroWidget::NativeConstruct()
 	}
 
 	SetKeyboardFocus();
-	if (FSlateApplication::IsInitialized() && !SkipInputProcessor.IsValid())
+	if (FSlateApplication::IsInitialized() && !IntroInputProcessor.IsValid())
 	{
-		SkipInputProcessor = MakeShared<FLCOTeamIntroInputProcessor>(this);
-		FSlateApplication::Get().RegisterInputPreProcessor(SkipInputProcessor, 0);
+		IntroInputProcessor = MakeShared<FLCOTeamIntroInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(IntroInputProcessor, 0);
 	}
 	UE_LOG(LogTemp, Log, TEXT("[LCOTeamIntro] Waiting for loading screens to clear: t=%.3f"), FPlatformTime::Seconds());
 }
@@ -189,34 +183,22 @@ void ULCOTeamIntroWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 
 void ULCOTeamIntroWidget::NativeDestruct()
 {
-	UnregisterSkipInput();
+	UnregisterIntroInput();
 	Super::NativeDestruct();
 }
 
-void ULCOTeamIntroWidget::UnregisterSkipInput()
+void ULCOTeamIntroWidget::UnregisterIntroInput()
 {
-	if (SkipInputProcessor.IsValid() && FSlateApplication::IsInitialized())
+	if (IntroInputProcessor.IsValid() && FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(SkipInputProcessor);
+		FSlateApplication::Get().UnregisterInputPreProcessor(IntroInputProcessor);
 	}
-	SkipInputProcessor.Reset();
-}
-
-void ULCOTeamIntroWidget::RequestSkip(FName InputSource)
-{
-	if (bFinished || bFadingOut) return;
-	bSkipRequested = true;
-	UE_LOG(LogTemp, Log, TEXT("[LCOTeamIntro] Skip input: t=%.3f, source=%s, waiting=%d"),
-		FPlatformTime::Seconds(), *InputSource.ToString(), bTimelineStarted ? 0 : 1);
-	BeginFadeOut(SkipFadeOutDuration);
-	UpdateFadeOut(0.f);
+	IntroInputProcessor.Reset();
 }
 
 void ULCOTeamIntroWidget::UpdateFadeOut(float DeltaTime)
 {
-	// A skip is a real-time deadline, independent of clamped animation delta or loading stalls.
-	if (bSkipRequested) FadeElapsedTime = static_cast<float>(FMath::Max(0.0, FPlatformTime::Seconds() - FadeStartRealTime));
-	else FadeElapsedTime += DeltaTime;
+	FadeElapsedTime += DeltaTime;
 	const float Alpha = ActiveFadeDuration > 0.f ? FMath::Clamp(FadeElapsedTime / ActiveFadeDuration, 0.f, 1.f) : 1.f;
 	if (Img_FadeBlack) Img_FadeBlack->SetRenderOpacity(Alpha);
 	if (Alpha >= 1.f) FinishIntro();
@@ -228,16 +210,15 @@ void ULCOTeamIntroWidget::BeginFadeOut(float Duration)
 	bFadingOut = true;
 	FadeElapsedTime = 0.f;
 	ActiveFadeDuration = FMath::Max(0.f, Duration);
-	FadeStartRealTime = FPlatformTime::Seconds();
-	UE_LOG(LogTemp, Log, TEXT("[LCOTeamIntro] Fade started: t=%.3f, duration=%.3f, skip=%d"),
-		FadeStartRealTime, ActiveFadeDuration, bSkipRequested ? 1 : 0);
+	UE_LOG(LogTemp, Log, TEXT("[LCOTeamIntro] Fade started: t=%.3f, duration=%.3f"),
+		FPlatformTime::Seconds(), ActiveFadeDuration);
 }
 
 void ULCOTeamIntroWidget::FinishIntro()
 {
 	if (bFinished) return;
 	bFinished = true;
-	UnregisterSkipInput();
+	UnregisterIntroInput();
 	bRevealing = true;
 	RevealElapsedTime = 0.f;
 	if (Img_Background) Img_Background->SetRenderOpacity(0.f);
@@ -275,7 +256,6 @@ FReply ULCOTeamIntroWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 FReply ULCOTeamIntroWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (bFinished) return FReply::Unhandled();
-	if (!InKeyEvent.IsRepeat()) RequestSkip(InKeyEvent.GetKey().GetFName());
 	return FReply::Handled();
 }
 
@@ -287,7 +267,6 @@ FReply ULCOTeamIntroWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGe
 FReply ULCOTeamIntroWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (bFinished) return FReply::Unhandled();
-	RequestSkip(InMouseEvent.GetEffectingButton().GetFName());
 	return FReply::Handled().ReleaseMouseCapture();
 }
 

@@ -36,6 +36,8 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	// Tab을 눌렀지만 쓸 수 없을 때 (bNoCharges = true: 횟수 0, false: 스태미나 부족). BP 추가 연출용 (사운드 등)
 	UFUNCTION(BlueprintImplementableEvent, Category = "LCO|Sense")
@@ -117,6 +119,7 @@ private:
 	float EffectRemaining = 0.f;
 	float DeniedElapsed = -1.f;
 	bool bHolding = false;
+	bool bHadPhotoMarkers = false;
 
 	int32 CurrentCharges = 0;
 	int32 MaxCharges = 0;

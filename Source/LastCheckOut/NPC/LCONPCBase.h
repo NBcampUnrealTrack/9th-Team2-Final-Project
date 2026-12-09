@@ -78,6 +78,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 
@@ -432,6 +433,9 @@ protected:
 
 private:
 	bool bNPCActive = true;
+
+	UFUNCTION()
+	void RefreshArrivalBellboyVisibility();
 	int32 RoutineIndex = 0;
 
 	// 지금 쓰는 루틴 세트 이름. 시작할 때 쓰는 Routine은 이름이 없다(NAME_None). 같은 세트로 또 바꾸라는 요청은 무시한다.

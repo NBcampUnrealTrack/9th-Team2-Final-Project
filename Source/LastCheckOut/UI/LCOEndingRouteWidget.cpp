@@ -3,6 +3,7 @@
 #include "UI/LCOModalStyle.h"
 #include "UI/LCOLoadingSubsystem.h"
 
+#include "Brushes/SlateNoResource.h"
 #include "Containers/Ticker.h"
 #include "Engine/Font.h"
 #include "Engine/GameInstance.h"
@@ -13,6 +14,7 @@
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Rendering/DrawElements.h"
 #include "Story/LCOStorySubsystem.h"
+#include "Story/LCOStoryIDs.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -26,16 +28,21 @@
 
 namespace
 {
-	constexpr float NodeWidth = 166.f;
-	constexpr float NodeHeight = 68.f;
-	const FLinearColor VisitedLine(0.28f, 0.59f, 0.84f);
-	const FLinearColor UnvisitedLine(0.30f, 0.32f, 0.34f);
+	constexpr float NodeWidth = 178.f;
+	constexpr float NodeHeight = 64.f;
+	constexpr float ColumnPitch = 225.f;
+	constexpr float RouteWidth = 6.f * ColumnPitch + NodeWidth;
+	constexpr float RouteHeight = 554.f;
+	const FLinearColor VisitedLine(0.40f, 0.62f, 0.78f);
+	const FLinearColor UnvisitedLine(0.46f, 0.43f, 0.39f, 0.48f);
+	const FLinearColor RouteScrim(0.008f, 0.007f, 0.006f, 0.88f);
 
 	struct FRouteNode
 	{
 		FVector2f Position;
 		FText Label;
 		bool bVisited = false;
+		bool bOutcome = false;
 	};
 
 	struct FRouteEdge
@@ -59,7 +66,7 @@ namespace
 		}
 
 	private:
-		FVector2D ComputeDesiredSize(float) const override { return FVector2D(1218.f, 374.f); }
+		FVector2D ComputeDesiredSize(float) const override { return FVector2D(RouteWidth, RouteHeight); }
 
 		int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
 			FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle&, bool) const override
@@ -68,15 +75,30 @@ namespace
 			{
 				const FRouteNode& From = Nodes[Edge.From];
 				const FRouteNode& To = Nodes[Edge.To];
-				const FVector2f Start = From.Position + FVector2f(NodeWidth, NodeHeight * 0.5f);
-				const FVector2f End = To.Position + FVector2f(0.f, NodeHeight * 0.5f);
-				const float MidX = FMath::Lerp(Start.X, End.X, 0.5f);
+				const FVector2f Start = From.Label.IsEmpty() ? From.Position : From.Position + FVector2f(NodeWidth, NodeHeight * 0.5f);
+				const FVector2f End = To.Label.IsEmpty() ? To.Position : To.Position + FVector2f(0.f, NodeHeight * 0.5f);
+				TArray<FVector2f> Points;
+				if (FMath::IsNearlyEqual(Start.Y, End.Y))
+				{
+					Points = {Start, End};
+				}
+				else
+				{
+					constexpr int32 Segments = 24;
+					const float Reach = FMath::Clamp((End.X - Start.X) * 0.4f, 0.f, 80.f);
+					const FVector2f Tangent(3.f * Reach, 0.f);
+					Points.Reserve(Segments + 1);
+					for (int32 Step = 0; Step <= Segments; ++Step)
+					{
+						const float Alpha = static_cast<float>(Step) / Segments;
+						Points.Add(FMath::CubicInterp(Start, Tangent, End, Tangent, Alpha));
+					}
+				}
 				const bool bVisited = From.bVisited && To.bVisited;
-				FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(),
-					TArray<FVector2f>{ Start, { MidX, Start.Y }, { MidX, End.Y }, End },
-					ESlateDrawEffect::None, bVisited ? VisitedLine : UnvisitedLine, true, bVisited ? 2.f : 1.f);
+				FSlateDrawElement::MakeLines(Elements, Layer + (bVisited ? 1 : 0), Geometry.ToPaintGeometry(), MoveTemp(Points),
+					ESlateDrawEffect::None, bVisited ? VisitedLine : UnvisitedLine, true, bVisited ? 1.6f : 1.f);
 			}
-			return Layer;
+			return Layer + 1;
 		}
 
 		TArray<FRouteNode> Nodes;
@@ -84,8 +106,9 @@ namespace
 	};
 }
 
-void ULCOEndingRouteWidget::Open()
+void ULCOEndingRouteWidget::Open(FName InEndingID)
 {
+	EndingID = InEndingID;
 	SetIsFocusable(true);
 	AddToViewport(110);
 	if (ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>())
@@ -116,12 +139,14 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::RebuildWidget()
 	Heading.Size = 34;
 	FSlateFontInfo Small = Body;
 	Small.Size = 14;
+	FSlateFontInfo OptionFont = Body;
+	OptionFont.Size = 21;
 
 	const FText BackLabel = Text(TEXT("KEYHINT_BACK"), LOCTEXT("Back", "Back"));
 	const auto Keycap = [&Small](const FText& Label)
 	{
-		return SNew(SBorder).BorderImage(LCOModalStyle::Solid())
-			.BorderBackgroundColor(FLinearColor(0.19f, 0.18f, 0.16f)).Padding(FMargin(5.f, 2.f))
+		static const FSlateRoundedBoxBrush KeycapBrush = LCOModalStyle::Outline(FLinearColor::Transparent, LCOModalStyle::Line);
+		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(5.f, 2.f))
 			[SNew(STextBlock).Font(Small).ColorAndOpacity(LCOModalStyle::Text).Text(Label)];
 	};
 	TSharedRef<SHorizontalBox> Hint = SNew(SHorizontalBox);
@@ -134,9 +159,11 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::RebuildWidget()
 		[SNew(STextBlock).Font(Small).ColorAndOpacity(LCOModalStyle::MutedText).Text(BackLabel)];
 
 	TSharedRef<SVerticalBox> Options = SNew(SVerticalBox);
-	Options->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 26.f)
+	Options->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 22.f)
 		[SNew(STextBlock).Font(Heading).ColorAndOpacity(LCOModalStyle::Text)
 			.Text(Text(TEXT("ENDING_OPTIONS_TITLE"), LOCTEXT("OptionsTitle", "After the ending")))];
+	static const FButtonStyle OptionStyle = FButtonStyle(LCOModalStyle::ButtonStyle(false))
+		.SetNormal(FSlateNoResource()).SetDisabled(FSlateNoResource());
 	const FText Labels[] = {
 		Text(TEXT("MENU_MAIN_MENU"), LOCTEXT("MainMenu", "Main menu")),
 		Text(TEXT("ENDING_RETRY"), LOCTEXT("Retry", "Return to before the ending")),
@@ -145,22 +172,40 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::RebuildWidget()
 	OptionButtons.SetNum(UE_ARRAY_COUNT(Labels));
 	for (int32 Index = 0; Index < OptionButtons.Num(); ++Index)
 	{
-		Options->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)
+		Options->AddSlot().AutoHeight()
+		[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(LCOModalStyle::Line)]];
+		Options->AddSlot().AutoHeight()
 		[
-			SAssignNew(OptionButtons[Index], SLCOModalButton)
-			.HAlign(HAlign_Left).ContentPadding(FMargin(18.f, 10.f))
+			SAssignNew(OptionButtons[Index], SButton).ButtonStyle(&OptionStyle)
+			.ContentPadding(FMargin(16.f, 13.f))
 			.IsEnabled(Index != 1 || OnRetry.IsBound())
 			.OnClicked(FOnClicked::CreateUObject(this, &ThisClass::ChooseOption, Index))
-			[SNew(STextBlock).Font(Body).Text(Labels[Index])]
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[SNew(STextBlock).Font(OptionFont).Text(Labels[Index]).AutoWrapText(true)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.f, 0.f, 0.f, 0.f)
+				[
+					SNew(STextBlock).Font(OptionFont).Text(FText::AsCultureInvariant(TEXT("›")))
+					.ColorAndOpacity_Lambda([this, Index]() -> FSlateColor
+					{
+						const TSharedPtr<SButton>& Button = OptionButtons[Index];
+						return Button && (Button->IsHovered() || Button->HasAnyUserFocus().IsSet())
+							? LCOModalStyle::Text : FLinearColor::Transparent;
+					})
+				]
+			]
 		];
 	}
-	Options->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+	Options->AddSlot().AutoHeight()
+	[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(LCOModalStyle::Line)]];
+	Options->AddSlot().AutoHeight().Padding(0.f, 9.f, 0.f, 0.f)
 		[SNew(STextBlock).Font(Small).ColorAndOpacity(LCOModalStyle::MutedText)
 			.Text(Text(TEXT("ENDING_RETRY_FAILED"), LOCTEXT("RetryFailed", "Could not restore the point before the ending.")))
 			.Visibility_Lambda([this] { return bRetryFailed ? EVisibility::Visible : EVisibility::Collapsed; })];
 
 	return SNew(SBorder).BorderImage(LCOModalStyle::Solid())
-		.BorderBackgroundColor(FLinearColor(0.025f, 0.026f, 0.029f)).Padding(FMargin(40.f, 28.f))
+		.BorderBackgroundColor(RouteScrim).Padding(FMargin(48.f, 34.f))
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0.f, 0.f, 0.f, 42.f)
@@ -169,7 +214,7 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::RebuildWidget()
 				[
 					SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return bShowingOptions ? 1 : 0; })
 					+ SWidgetSwitcher::Slot()[BuildRoute(Body, Heading)]
-					+ SWidgetSwitcher::Slot()[SNew(SBox).WidthOverride(430.f)[Options]]
+					+ SWidgetSwitcher::Slot()[SNew(SBox).WidthOverride(560.f)[Options]]
 				]
 			]
 			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom)
@@ -188,53 +233,113 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	const ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
 	const ULCONotebookSubsystem* Notes = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
 	const TArray<FName> Flags = Story ? Story->GetStoryFlagNames() : TArray<FName>();
-	const auto Deduction = [this, &Flags](FName Entry, float X, float Y)
+	const FText Unvisited = Text(TEXT("ENDING_UNVISITED"), LOCTEXT("Unvisited", "Unvisited branch"));
+	const FText Report = Text(TEXT("ENDING_MANAGER_REPORT"), LOCTEXT("ManagerReport", "Report to the manager"));
+	const FText HiddenStep = FText::AsCultureInvariant(TEXT("..."));
+	const auto Place = [](int32 Column, float Y) { return FVector2f(Column * ColumnPitch, Y); };
+	const auto Deduction = [this, &Flags, &Notes, &Place, &HiddenStep](FName Entry, int32 Column, float Y)
 	{
-		const bool bVisited = Flags.Contains(Entry);
-		return FRouteNode{ { X, Y }, bVisited ? EntryTitle(Entry)
-			: Text(TEXT("ENDING_UNVISITED"), LOCTEXT("Unvisited", "Unvisited branch")), bVisited };
+		const bool bVisited = Flags.Contains(Entry) || (Notes && Notes->HasEntry(Entry));
+		return FRouteNode{Place(Column, Y), bVisited ? EntryTitle(Entry) : HiddenStep, bVisited};
+	};
+	const bool bClosed = EndingID == LCOStoryIDs::End3;
+	const bool bGasEnding = EndingID == LCOStoryIDs::BasementGas;
+	const bool bGasStopped = Story && Story->HasStateFlag(LCOStoryIDs::BasementGasStopped);
+	const bool bGasSeen = bGasEnding || bGasStopped || (Story && Story->HasStateFlag(LCOStoryIDs::BasementGasSeen));
+	const bool bOutageSeen = bGasSeen || (Story && (Story->HasStateFlag(LCOStoryIDs::BasementOutageSeen)
+		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive)
+		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone)));
+	const FName Chapter = Story ? Story->GetCurrentChapterID() : NAME_None;
+	const bool bRoomApproved = Chapter == LCOStoryIDs::Chapter2 || Chapter == LCOStoryIDs::Chapter3;
+	const bool bRoomKnown = bRoomApproved || Flags.Contains(TEXT("K05")) || (Notes && Notes->HasEntry(TEXT("K05")));
+
+	enum ERouteNodeIndex
+	{
+		InvestigationStart, InvestigationFork, EvidenceFork, BasementFork, GasOutcomeFork,
+		AccidentReport, VictimTimeline, AccidentalFall, HotelResponse, AccidentLiability, HealthReport,
+		CloseInvestigation, ClosureReport, ClosureEnding,
+		BuildingHistory, OldTestimony, RoomTestimony, FireQuestions, ProfessorTestimony,
+		RoomDeduction, RoomReport, RoomRequest,
+		BasementOutage, GasLeak, GasStopped, GasEnding
 	};
 	const TArray<FRouteNode> Nodes = {
-		Deduction(TEXT("K08"), 5.f, 38.f),
-		Deduction(TEXT("K14"), 5.f, 140.f),
-		Deduction(TEXT("K04"), 213.f, 89.f),
-		Deduction(TEXT("K06"), 213.f, 205.f),
-		Deduction(TEXT("K15"), 421.f, 141.f),
-		{ { 421.f, 255.f }, EntryTitle(TEXT("E10")), Notes && Notes->HasEntry(TEXT("E10")) },
-		Deduction(TEXT("K07"), 629.f, 173.f),
-		{ { 837.f, 173.f }, Text(TEXT("ENDING_MANAGER_REPORT"), LOCTEXT("ManagerReport", "Report to the manager")), true },
-		{ { 1045.f, 107.f }, Text(TEXT("ENDING_END3_NODE"), LOCTEXT("End3", "Ending 3 · Investigation closed")), true },
-		{ { 1045.f, 238.f }, Text(TEXT("ENDING_UNVISITED"), LOCTEXT("Unvisited", "Unvisited branch")), false }
+		{Place(0, 192.f), Text(TEXT("ENDING_INVESTIGATION_START"), LOCTEXT("InvestigationStart", "Hotel investigation begins")), true},
+		{FVector2f(202.f, 224.f), FText::GetEmpty(), true},
+		{FVector2f(216.f, 224.f), FText::GetEmpty(), true},
+		{FVector2f(643.f, 224.f), FText::GetEmpty(), bOutageSeen},
+		{FVector2f(1200.f, 482.f), FText::GetEmpty(), bGasSeen},
+		Deduction(TEXT("K08"), 1, 24.f),
+		Deduction(TEXT("K14"), 1, 104.f),
+		Deduction(TEXT("K04"), 2, 64.f),
+		Deduction(TEXT("K06"), 2, 144.f),
+		Deduction(TEXT("K15"), 3, 104.f),
+		Deduction(TEXT("E10"), 3, 24.f),
+		Deduction(TEXT("K07"), 4, 64.f),
+		{Place(5, 64.f), Report, bClosed},
+		{Place(6, 64.f), Text(TEXT("ENDING_END3_NODE"), LOCTEXT("End3", "Ending 3 · Investigation closed")), bClosed, true},
+		Deduction(TEXT("K02"), 1, 254.f),
+		Deduction(TEXT("T09"), 2, 254.f),
+		Deduction(TEXT("T11"), 3, 254.f),
+		Deduction(TEXT("K01"), 1, 334.f),
+		Deduction(TEXT("T02"), 2, 334.f),
+		Deduction(TEXT("K05"), 4, 294.f),
+		{Place(5, 294.f), Report, bRoomApproved},
+		{Place(6, 294.f), bRoomKnown
+			? Text(TEXT("ENDING_ROOM405_REQUEST"), LOCTEXT("Room405", "Request to investigate Room 405"))
+			: Unvisited, bRoomApproved, true},
+		{Place(3, 450.f), bOutageSeen
+			? Text(TEXT("ENDING_BASEMENT_OUTAGE"), LOCTEXT("BasementOutage", "Basement blackout"))
+			: HiddenStep, bOutageSeen},
+		{Place(4, 450.f), bGasSeen
+			? Text(TEXT("ENDING_GAS_LEAK"), LOCTEXT("GasLeak", "Gas leak"))
+			: HiddenStep, bGasSeen},
+		{Place(6, 410.f), bGasStopped
+			? Text(TEXT("ENDING_GAS_STOPPED"), LOCTEXT("GasStopped", "Gas leak stopped"))
+			: HiddenStep, bGasStopped},
+		{Place(6, 490.f), bGasEnding
+			? Text(TEXT("ENDING_GAS_OUTCOME"), LOCTEXT("GasEnding", "Bad ending · Gas leak"))
+			: HiddenStep, bGasEnding, true}
 	};
-	const TArray<FRouteEdge> Edges = { { 0, 2 }, { 1, 2 }, { 2, 4 }, { 3, 4 }, { 4, 6 }, { 5, 6 },
-		{ 6, 7 }, { 7, 8 }, { 7, 9 } };
+	const TArray<FRouteEdge> Edges = {
+		{InvestigationStart, InvestigationFork}, {InvestigationFork, AccidentReport}, {InvestigationFork, EvidenceFork},
+		{EvidenceFork, BuildingHistory}, {EvidenceFork, FireQuestions}, {EvidenceFork, BasementFork},
+		{AccidentReport, AccidentalFall}, {VictimTimeline, AccidentalFall},
+		{AccidentalFall, AccidentLiability}, {HotelResponse, AccidentLiability},
+		{AccidentLiability, CloseInvestigation}, {HealthReport, CloseInvestigation},
+		{CloseInvestigation, ClosureReport}, {ClosureReport, ClosureEnding},
+		{BuildingHistory, OldTestimony}, {OldTestimony, RoomTestimony}, {RoomTestimony, RoomDeduction},
+		{FireQuestions, ProfessorTestimony}, {ProfessorTestimony, RoomDeduction}, {RoomDeduction, RoomReport}, {RoomReport, RoomRequest},
+		{BasementFork, BasementOutage}, {BasementOutage, GasLeak}, {GasLeak, GasOutcomeFork},
+		{GasOutcomeFork, GasStopped}, {GasOutcomeFork, GasEnding}
+	};
+
+	static const FSlateRoundedBoxBrush NodeOutline = LCOModalStyle::Outline(FLinearColor(0.f, 0.f, 0.f, 0.32f), LCOModalStyle::Line);
+	static const FSlateRoundedBoxBrush VisitedOutline = LCOModalStyle::Outline(FLinearColor(0.04f, 0.07f, 0.10f, 0.46f), VisitedLine.CopyWithNewOpacity(0.62f));
+	static const FSlateRoundedBoxBrush VisitedOutcome = LCOModalStyle::Outline(FLinearColor(0.06f, 0.12f, 0.17f, 0.80f), VisitedLine);
 	TSharedRef<SConstraintCanvas> Cards = SNew(SConstraintCanvas);
 	for (const FRouteNode& Node : Nodes)
 	{
-		const FLinearColor Fill = Node.bVisited ? FLinearColor(0.07f, 0.18f, 0.28f) : FLinearColor(0.075f, 0.08f, 0.085f);
+		if (Node.Label.IsEmpty()) continue;
+		const FSlateBrush* Brush = !Node.bVisited ? &NodeOutline : Node.bOutcome ? &VisitedOutcome : &VisitedOutline;
 		Cards->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(Node.Position.X, Node.Position.Y, NodeWidth, NodeHeight))
 		[
-			SNew(SBorder).BorderImage(LCOModalStyle::Solid())
-			.BorderBackgroundColor(Node.bVisited ? VisitedLine : UnvisitedLine).Padding(1.f)
+			SNew(SBorder).BorderImage(Brush).VAlign(VAlign_Center).Padding(FMargin(12.f, 4.f))
 			[
-				SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(Fill)
-				.HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(8.f, 3.f))
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 				[
-					SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-					[
-						SNew(STextBlock).Font(Body).Text(Node.Label).WrapTextAt(NodeWidth - 18.f)
-						.Justification(ETextJustify::Center).ColorAndOpacity(Node.bVisited
-							? FLinearColor(0.77f, 0.88f, 0.97f) : LCOModalStyle::MutedText)
-					]
+					SNew(STextBlock).Font(Body).Text(Node.Label).WrapTextAt(NodeWidth - 24.f)
+					.ColorAndOpacity(Node.bVisited ? LCOModalStyle::Text : LCOModalStyle::MutedText)
 				]
 			]
 		];
 	}
 
 	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(5.f, 0.f, 0.f, 10.f)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 17.f)
 		[SNew(STextBlock).Font(Heading).ColorAndOpacity(LCOModalStyle::Text)
 			.Text(Text(TEXT("ENDING_ROUTE_TITLE"), LOCTEXT("RouteTitle", "Ending routes")))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)
+		[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(LCOModalStyle::Solid()).BorderBackgroundColor(LCOModalStyle::Line)]]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SOverlay)
@@ -280,6 +385,10 @@ void ULCOEndingRouteWidget::NativeDestruct()
 
 void ULCOEndingRouteWidget::HandleLoadingFinished(bool bSuccess)
 {
+	if (bSuccess && !bLeaving && IsInViewport())
+	{
+		FocusCurrentPage();
+	}
 	if (bLeaving && !bSuccess && IsInViewport())
 	{
 		bLeaving = false;

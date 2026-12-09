@@ -8,6 +8,7 @@
 struct FStreamableHandle;
 class IInputProcessor;
 class ULCOTeamIntroWidget;
+class ULCOEndingRouteWidget;
 class UAudioComponent;
 class UButton;
 class UImage;
@@ -239,6 +240,11 @@ protected:
 	TObjectPtr<UWidgetAnimation> Anim_BackgroundZoom;
 
 private:
+	bool ShowPendingEndingPresentation();
+	void CloseEndingPresentation();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOEndingRouteWidget> EndingRouteWidget;
 	friend class FLCOMainMenuInputProcessor;
 	void UnregisterTitleInput();
 	TSharedPtr<IInputProcessor> TitleInputProcessor;

@@ -110,3 +110,5 @@ Content/MetaHumans/
 Claude outputs/
 
 Content/IgnoredAssets/*.zip
+
+.codex/

@@ -24,9 +24,13 @@ Puzzle_First 샌드박스에서 SpotLight + 숨긴 SM_Ballerina(bVisible=false, 
 - AnomalyInputID: 정답 동상. BeginPlay에서 그 동상 CastShadow=false.
 - AnomalyShadowTag("AnomalyShadow") 메시: HiddenInGame, bCastHiddenShadow, NoCollision.
 - ShadowLightTag("ShadowLight") SpotLight: 시작 시 밝기 0. Tick에서 동상들 중심의 손전등 Reveal 세기 → 목표 밝기, 보간(FInterpTo).
+- 비추는 판정 = max(원뿔 세기, 손전등 중심선과 동상 거리 AimRadius(기본 60cm) 기반 세기). 가까이서 동상 사이/뒤 벽을 비출 때 원뿔 안에 동상 중심이 안 들어와 꺼지는 문제 보완.
 - 첫 감지(세기 >= RevealThreshold) 시 OnShadowFirstRevealed BP 이벤트 1회.
 - 정답: 이상 그림자 메시 그림자 끄고 동상 CastShadow 복구 → OnAnomalyShadowCleared(false) → SolvePuzzle.
 - 오답: FailCooldown(1.5s) 잠금, OnWrongStatueSelected(InputID, FailCount+1), FailPuzzle.
-- bRequireReveal(기본 false): 한 번 이상 비춘 뒤에만 정답 인정.
+- bInteractOnlyWhileLit(기본 true): 손전등이 동상들을 비추는 동안(그림자가 보일 때)만 동상 상호작용(F 문구)이 뜸. 손전등을 끄거나 빗나가면 다시 잠김.
+- 동상 메시가 얇아 라인트레이스가 놓치므로 동상마다 판정 전용 LCOInteract(bHitboxOnly, 같은 InputID, Cube, Visible=false)를 붙임.
+- 동상 + 이상 그림자 메시는 LightingChannel 1만, 그림자 조명은 0+1 → 플레이어 손전등(채널 0)이 동상 그림자를 만들지 않음 (BP 설정).
+- bDimPlayerFlashlight(기본 true): 그림자 조명 밝기에 맞춰 플레이어 손전등을 PlayerFlashlightDimRatio(기본 0)까지 줄임. 손전등 감지가 끊기지 않게 최소 0.1%는 남김. 꺼지면/EndPlay에서 원래 밝기 복구. (플레이어 파일 수정 없이 런타임에 컴포넌트 밝기만 조절)
 - 해결 후 조명은 손전등에 계속 반응(정상 그림자 3개). HandleRestoredAsSolved에서 연출 없이 정상화.
 - 기존 파일 수정 없음.

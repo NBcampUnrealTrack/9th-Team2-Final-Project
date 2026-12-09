@@ -5,6 +5,8 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 
 ALCOPuzzle_ShadowStatue::ALCOPuzzle_ShadowStatue()
 {
@@ -22,6 +24,12 @@ void ALCOPuzzle_ShadowStatue::BeginPlay()
 	SetLightIntensity(0.f);
 
 	Super::BeginPlay();
+}
+
+void ALCOPuzzle_ShadowStatue::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	RestorePlayerFlashlight();
+	Super::EndPlay(EndPlayReason);
 }
 
 void ALCOPuzzle_ShadowStatue::CacheComponents()
@@ -132,13 +140,14 @@ void ALCOPuzzle_ShadowStatue::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	const float Strength = bIsActive ? GetFlashlightStrength() : 0.f;
+	const bool bLit = Strength >= RevealThreshold;
+	bLitNow = bLit;
+
 	if (!ShadowLight)
 	{
 		return;
 	}
-
-	const float Strength = bIsActive ? GetFlashlightStrength() : 0.f;
-	const bool bLit = Strength >= RevealThreshold;
 
 	// 해결 후에도 조명은 손전등에 반응 (정상 그림자 3개가 보임). 첫 발견 이벤트는 해결 전에만
 	if (bLit && !bHasRevealed && !bIsSolved)
@@ -165,12 +174,34 @@ float ALCOPuzzle_ShadowStatue::GetFlashlightStrength() const
 		return 0.f;
 	}
 
+	const FLCORevealLightState& Light = Reveal->GetActiveRevealLight();
+	const bool bFlashlight = Light.bActive && Light.LightType == ELCORevealLightType::Flashlight && Light.Range > 0.f;
+
 	float Best = 0.f;
 	for (const ULCOInteractComponent* Statue : StatueComponents)
 	{
-		if (Statue)
+		if (!Statue)
 		{
-			Best = FMath::Max(Best, Reveal->GetRevealStrengthAt(Statue->Bounds.Origin, ELCORevealLightType::Flashlight));
+			continue;
+		}
+
+		const FVector Center = Statue->Bounds.Origin;
+
+		// 1) 원뿔 안에 동상이 들어왔는지 (흔적 머티리얼과 같은 계산)
+		Best = FMath::Max(Best, Reveal->GetRevealStrengthAt(Center, ELCORevealLightType::Flashlight));
+
+		// 2) 손전등 중심선이 동상 가까이를 지나가는지 (가까이서 동상 사이 / 뒤 벽을 비출 때)
+		if (bFlashlight && AimRadius > 0.f)
+		{
+			const FVector ToStatue = Center - Light.Position;
+			const float Along = FVector::DotProduct(ToStatue, Light.Direction);
+			if (Along > 0.f && Along < Light.Range)
+			{
+				const float AxisDistance = (ToStatue - Light.Direction * Along).Size();
+				const float AimMask = 1.f - FMath::SmoothStep(AimRadius * 0.6f, AimRadius, AxisDistance);
+				const float DistanceMask = 1.f - Along / Light.Range;
+				Best = FMath::Max(Best, AimMask * DistanceMask);
+			}
 		}
 	}
 	return Best;
@@ -191,11 +222,61 @@ void ALCOPuzzle_ShadowStatue::SetLightIntensity(float Alpha)
 		ShadowLight->SetVisibility(bVisible);
 	}
 	ShadowLight->SetIntensity(ShadowLightMaxIntensity * Alpha);
+
+	UpdatePlayerFlashlightDim(Alpha);
+}
+
+void ALCOPuzzle_ShadowStatue::UpdatePlayerFlashlightDim(float Alpha)
+{
+	if (!bDimPlayerFlashlight || Alpha <= 0.01f)
+	{
+		RestorePlayerFlashlight();
+		return;
+	}
+
+	// 손전등 감지(ULCORevealLightSubsystem)와 같은 방식으로 플레이어 손전등을 찾음
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	USpotLightComponent* Flashlight = Pawn ? Pawn->FindComponentByClass<USpotLightComponent>() : nullptr;
+	if (!Flashlight)
+	{
+		RestorePlayerFlashlight();
+		return;
+	}
+
+	// 다른 손전등으로 바뀌었으면 이전 것부터 복구
+	if (DimmedFlashlight.Get() != Flashlight)
+	{
+		RestorePlayerFlashlight();
+		DimmedFlashlight = Flashlight;
+		DimmedFlashlightOriginalIntensity = Flashlight->Intensity;
+	}
+
+	// 0이 되면 손전등 감지가 끊겨 그림자 조명도 꺼지므로 아주 작은 값은 남김
+	const float MinRatio = 0.001f;
+	const float Ratio = FMath::Max(FMath::Lerp(1.f, PlayerFlashlightDimRatio, FMath::Clamp(Alpha, 0.f, 1.f)), MinRatio);
+	Flashlight->SetIntensity(DimmedFlashlightOriginalIntensity * Ratio);
+}
+
+void ALCOPuzzle_ShadowStatue::RestorePlayerFlashlight()
+{
+	if (USpotLightComponent* Flashlight = DimmedFlashlight.Get())
+	{
+		Flashlight->SetIntensity(DimmedFlashlightOriginalIntensity);
+	}
+	DimmedFlashlight.Reset();
 }
 
 bool ALCOPuzzle_ShadowStatue::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	if (Super::IsInteractionLocked_Implementation(SourceComponent, Interactor))
+	{
+		return true;
+	}
+
+	// 손전등이 비추지 않을 때(그림자가 안 보일 때)는 그냥 장식처럼 보이게 잠금
+	if (bInteractOnlyWhileLit && !bLitNow)
 	{
 		return true;
 	}
@@ -206,8 +287,7 @@ bool ALCOPuzzle_ShadowStatue::IsInteractionLocked_Implementation(ULCOInteractCom
 
 void ALCOPuzzle_ShadowStatue::HandlePuzzleInput_Implementation(ULCOInteractComponent* SourceComponent, FName InputID, AActor* Interactor)
 {
-	const bool bCorrect = InputID == AnomalyInputID && (!bRequireReveal || bHasRevealed);
-	if (bCorrect)
+	if (InputID == AnomalyInputID)
 	{
 		ClearAnomalyShadow(false);
 		SolvePuzzle();

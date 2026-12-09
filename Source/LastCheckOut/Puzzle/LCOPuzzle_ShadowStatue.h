@@ -37,6 +37,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual void HandlePuzzleInput_Implementation(ULCOInteractComponent* SourceComponent, FName InputID, AActor* Interactor) override;
 	virtual void HandleRestoredAsSolved() override;
@@ -73,6 +74,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue", meta = (ClampMin = "0.01", ClampMax = "1"))
 	float RevealThreshold = 0.25f;
 
+	// 손전등 중심선이 동상에서 이 거리(cm) 안으로 지나가면 비추는 중으로 봄
+	// (가까이서 동상 사이나 뒤 벽을 비추면 원뿔 안에 동상 중심이 안 들어와 꺼지는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue", meta = (ClampMin = "0", Units = "cm"))
+	float AimRadius = 60.f;
+
 	// 그림자 조명이 켜지고 꺼지는 속도 (클수록 빠름)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue", meta = (ClampMin = "0.1"))
 	float LightFadeSpeed = 6.f;
@@ -81,9 +87,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue")
 	bool bScaleLightWithReveal = true;
 
-	// true면 그림자를 한 번이라도 비춰 본 뒤에만 정답 인정 (찍기 방지). 비추기 전 선택은 오답 처리
+	// true면 손전등이 동상들을 비추고 있을 때(그림자가 보일 때)만 동상 상호작용(F 문구 포함)이 뜸
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue")
-	bool bRequireReveal = false;
+	bool bInteractOnlyWhileLit = true;
+
+	// 그림자 조명이 켜지는 동안 플레이어 손전등을 어둡게 할지 (손전등 빛이 벽을 밝혀 그림자가 연해지는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue")
+	bool bDimPlayerFlashlight = true;
+
+	// 그림자 조명이 다 켜졌을 때 플레이어 손전등 밝기 비율 (0이면 완전히 끔. 손전등 감지가 끊기지 않게 내부적으로 아주 작은 값은 남김)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bDimPlayerFlashlight"))
+	float PlayerFlashlightDimRatio = 0.f;
 
 	// 오답 후 상호작용 잠금 시간 (오답 연출 길이)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowStatue", meta = (ClampMin = "0"))
@@ -103,6 +117,16 @@ private:
 
 	void SetLightIntensity(float Alpha);
 
+	// 그림자 조명 밝기(Alpha)에 맞춰 플레이어 손전등 밝기 조절
+	void UpdatePlayerFlashlightDim(float Alpha);
+
+	// 플레이어 손전등을 원래 밝기로 되돌림
+	void RestorePlayerFlashlight();
+
+	// 어둡게 만든 플레이어 손전등과 원래 밝기
+	TWeakObjectPtr<USpotLightComponent> DimmedFlashlight;
+	float DimmedFlashlightOriginalIntensity = 0.f;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCOInteractComponent>> StatueComponents;
 
@@ -121,6 +145,9 @@ private:
 	float CurrentLightAlpha = 0.f;
 
 	bool bHasRevealed = false;
+
+	// 지금 손전등이 동상들을 비추는 중인지 (Tick에서 갱신)
+	bool bLitNow = false;
 
 	bool bAnomalyCleared = false;
 

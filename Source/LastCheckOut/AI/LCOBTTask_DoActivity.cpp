@@ -419,7 +419,7 @@ void ULCOBTTask_DoActivity::RunNextStep()
 		if (Step.Duration <= 0.f)
 		{
 			// 한 번에 플레이어 쪽을 본다. Body는 몸을 바로 돌리고, Mixed는 많이 벗어났을 때만 몸을 바로 돌리며, 머리는 부드럽게 따라온다.
-			const ELCOFacePlayerMode Mode = (NPC->GetPosture() == ENPCPosture::Sitting) ? ELCOFacePlayerMode::HeadOnly : Step.FacePlayerMode;
+			const ELCOFacePlayerMode Mode = ResolveFaceMode(NPC, Step.FacePlayerMode);
 			if (Mode != ELCOFacePlayerMode::HeadOnly)
 			{
 				FVector ToPlayer = PlayerPawn->GetActorLocation() - NPC->GetActorLocation();
@@ -504,6 +504,23 @@ void ULCOBTTask_DoActivity::OnMoveCompleted(FAIRequestID RequestID, EPathFollowi
 
 #pragma region 플레이어 바라보기와 회전
 
+ELCOFacePlayerMode ULCOBTTask_DoActivity::ResolveFaceMode(const ALCONPCBase* NPC, ELCOFacePlayerMode Mode) const
+{
+	// 앉아 있으면 의자에서 몸이 틀어지지 않도록 머리만 돌린다.
+	if (NPC && NPC->GetPosture() == ENPCPosture::Sitting)
+	{
+		return ELCOFacePlayerMode::HeadOnly;
+	}
+
+	// Mixed의 몸 회전을 꺼 두었으면 머리만 돌린다.
+	if (Mode == ELCOFacePlayerMode::Mixed && !bMixedTurnsBody)
+	{
+		return ELCOFacePlayerMode::HeadOnly;
+	}
+
+	return Mode;
+}
+
 void ULCOBTTask_DoActivity::StartFollowingPlayer(ALCONPCBase* NPC, const APawn* PlayerPawn, ELCOFacePlayerMode Mode)
 {
 	if (!NPC || !PlayerPawn)
@@ -511,8 +528,7 @@ void ULCOBTTask_DoActivity::StartFollowingPlayer(ALCONPCBase* NPC, const APawn* 
 		return;
 	}
 
-	// 앉아 있으면 의자에서 몸이 틀어지지 않도록 머리만 돌린다.
-	ActiveFaceMode = (NPC->GetPosture() == ENPCPosture::Sitting) ? ELCOFacePlayerMode::HeadOnly : Mode;
+	ActiveFaceMode = ResolveFaceMode(NPC, Mode);
 	bMixedBodyTurning = false;
 
 	if (ActiveFaceMode != ELCOFacePlayerMode::Body)

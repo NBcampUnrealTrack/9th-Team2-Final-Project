@@ -77,9 +77,14 @@ protected:
 	float FacePlayerInterpSpeed = 8.f;
 
 	// Mixed 방식에서 플레이어가 몸 정면에서 이 각도(도) 안에 있으면 머리만 돌리고, 넘으면 넘은 만큼 몸이 따라 돈다.
-	// 머리가 돌아갈 수 있는 최대 각도(NPC의 MaxHeadYaw, 기본 70)보다 작게 둔다.
-	UPROPERTY(EditAnywhere, Category = "Activity", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	// 머리가 돌아갈 수 있는 최대 각도(NPC의 MaxHeadYaw, 기본 90)보다 작게 둔다.
+	UPROPERTY(EditAnywhere, Category = "Activity", meta = (ClampMin = "0.0", ClampMax = "90.0", EditCondition = "bMixedTurnsBody"))
 	float MixedBodyTurnAngle = 45.f;
+
+	// 끄면 Mixed도 몸은 돌리지 않고 머리만 돌린다. (머리 한계를 넘어가면 머리가 정면으로 돌아온다)
+	// 켜면 MixedBodyTurnAngle을 넘었을 때 몸이 따라 돈다.
+	UPROPERTY(EditAnywhere, Category = "Activity")
+	bool bMixedTurnsBody = false;
 
 	// Mixed 방식에서 각도를 넘었을 때 재생할 제자리 90도 회전 몽타주. 루트 모션으로 몸이 돌고, 비워 두면 예전처럼 몸을 부드럽게 돌린다.
 	UPROPERTY(EditAnywhere, Category = "Activity|Turn")
@@ -93,6 +98,9 @@ protected:
 	float TurnMontagePlayRate = 1.f;
 
 private:
+	// 실제로 쓸 바라보기 방식. 앉아 있으면 머리만, Mixed인데 몸 회전을 꺼 두었으면 머리만.
+	ELCOFacePlayerMode ResolveFaceMode(const ALCONPCBase* NPC, ELCOFacePlayerMode Mode) const;
+
 	// 플레이어 따라 보기를 시작한다. 방식에 따라 머리 시선을 켜고, 몸을 돌려야 하면 타이머를 켠다.
 	// 앉아 있는 NPC는 방식과 상관없이 머리만 돌린다.
 	void StartFollowingPlayer(ALCONPCBase* NPC, const APawn* PlayerPawn, ELCOFacePlayerMode Mode);

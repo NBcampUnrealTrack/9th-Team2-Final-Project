@@ -273,13 +273,13 @@ int32 ULCOSenseWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 	if (!PC || !Sense || Sense->GetRevealedPhotoPoints().IsEmpty()) return BaseLayer;
 
 	const FGeometry Viewport = UWidgetLayoutLibrary::GetViewportWidgetGeometry(this);
-	const FLinearColor Glow(0.97f, 0.88f, 0.64f);
 	const int32 MarkerLayer = BaseLayer + 1;
 	for (const TPair<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double>& Entry : Sense->GetRevealedPhotoPoints())
 	{
 		const ULCOCameraCapturePointComponent* Point = Entry.Key.Get();
 		const AActor* Target = Point ? Point->GetOwner() : nullptr;
 		if (!Target || !Point->CanCapture()) continue;
+		const FLinearColor Glow(1.f, 0.20f, 0.24f, Sense->GetRevealOpacity(Entry.Value));
 
 		FVector2D ViewportPosition;
 		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Target->GetActorLocation(), ViewportPosition, false)) continue;

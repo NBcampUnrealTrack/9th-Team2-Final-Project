@@ -80,7 +80,7 @@ bool ULCODialogueLogWidget::CanOpenFor(APlayerController* PlayerController)
 	if (const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PlayerController))
 	{
 		if (LCOPC->IsDialogueLogBlocked() || LCOPC->IsInUIMode() || LCOPC->IsInPuzzleView()
-			|| LCOPC->IsPhoneMenuOpen() || LCOPC->IsContainerOpen())
+			|| LCOPC->IsPhoneMenuVisible() || LCOPC->IsContainerOpen())
 		{
 			return false;
 		}

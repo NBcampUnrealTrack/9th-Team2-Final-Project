@@ -32,7 +32,7 @@ namespace
 	constexpr float NodeHeight = 64.f;
 	constexpr float ColumnPitch = 225.f;
 	constexpr float RouteWidth = 6.f * ColumnPitch + NodeWidth;
-	constexpr float RouteHeight = 554.f;
+	constexpr float RouteHeight = 634.f;
 	const FLinearColor VisitedLine(0.40f, 0.62f, 0.78f);
 	const FLinearColor UnvisitedLine(0.46f, 0.43f, 0.39f, 0.48f);
 	const FLinearColor RouteScrim(0.008f, 0.007f, 0.006f, 0.88f);
@@ -249,6 +249,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	const bool bOutageSeen = bGasSeen || (Story && (Story->HasStateFlag(LCOStoryIDs::BasementOutageSeen)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone)));
+	const bool bOfficeEnding = EndingID == LCOStoryIDs::OfficeBellboy;
+	const bool bOfficeSeen = bOfficeEnding || (Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboySeen));
 	const FName Chapter = Story ? Story->GetCurrentChapterID() : NAME_None;
 	const bool bRoomApproved = Chapter == LCOStoryIDs::Chapter2 || Chapter == LCOStoryIDs::Chapter3;
 	const bool bRoomKnown = bRoomApproved || Flags.Contains(TEXT("K05")) || (Notes && Notes->HasEntry(TEXT("K05")));
@@ -260,7 +262,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		CloseInvestigation, ClosureReport, ClosureEnding,
 		BuildingHistory, OldTestimony, RoomTestimony, FireQuestions, ProfessorTestimony,
 		RoomDeduction, RoomReport, RoomRequest,
-		BasementOutage, GasLeak, GasStopped, GasEnding
+		BasementOutage, GasLeak, GasStopped, GasEnding,
+		OfficeBellboy, OfficeEnding
 	};
 	const TArray<FRouteNode> Nodes = {
 		{Place(0, 192.f), Text(TEXT("ENDING_INVESTIGATION_START"), LOCTEXT("InvestigationStart", "Hotel investigation begins")), true},
@@ -298,7 +301,13 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 			: HiddenStep, bGasStopped},
 		{Place(6, 490.f), bGasEnding
 			? Text(TEXT("ENDING_GAS_OUTCOME"), LOCTEXT("GasEnding", "Bad ending · Gas leak"))
-			: HiddenStep, bGasEnding, true}
+			: HiddenStep, bGasEnding, true},
+		{Place(3, 570.f), bOfficeSeen
+			? Text(TEXT("ENDING_OFFICE_BELLBOY"), LOCTEXT("OfficeBellboy", "Bellboy outside the window"))
+			: HiddenStep, bOfficeSeen},
+		{Place(6, 570.f), bOfficeEnding
+			? Text(TEXT("ENDING_OFFICE_OUTCOME"), LOCTEXT("OfficeEnding", "Bad ending · Office"))
+			: HiddenStep, bOfficeEnding, true}
 	};
 	const TArray<FRouteEdge> Edges = {
 		{InvestigationStart, InvestigationFork}, {InvestigationFork, AccidentReport}, {InvestigationFork, EvidenceFork},
@@ -310,7 +319,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		{BuildingHistory, OldTestimony}, {OldTestimony, RoomTestimony}, {RoomTestimony, RoomDeduction},
 		{FireQuestions, ProfessorTestimony}, {ProfessorTestimony, RoomDeduction}, {RoomDeduction, RoomReport}, {RoomReport, RoomRequest},
 		{BasementFork, BasementOutage}, {BasementOutage, GasLeak}, {GasLeak, GasOutcomeFork},
-		{GasOutcomeFork, GasStopped}, {GasOutcomeFork, GasEnding}
+		{GasOutcomeFork, GasStopped}, {GasOutcomeFork, GasEnding},
+		{EvidenceFork, OfficeBellboy}, {OfficeBellboy, OfficeEnding}
 	};
 
 	static const FSlateRoundedBoxBrush NodeOutline = LCOModalStyle::Outline(FLinearColor(0.f, 0.f, 0.f, 0.32f), LCOModalStyle::Line);

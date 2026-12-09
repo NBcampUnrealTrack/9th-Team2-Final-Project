@@ -384,7 +384,8 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		}
 		return FReply::Handled();
 	}
-	if (InputKey == LCOControlHints::GetDialogueLogGamepadKey(this) && IsInViewport() && IsDialogueActive())
+	if ((InputKey == EKeys::L || InputKey == LCOControlHints::GetDialogueLogGamepadKey(this))
+		&& IsInViewport() && IsDialogueActive())
 	{
 		if (!InKeyEvent.IsRepeat())
 		{

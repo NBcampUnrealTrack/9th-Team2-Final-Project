@@ -29,6 +29,7 @@ class ALCOHidingSpot;
 class ALCOContainer;
 class ULCOFootstepComponent;
 class USpotLightComponent;
+class ULightComponent;
 class USoundBase;
 class UAnimationAsset;
 class UAnimSequence;
@@ -141,7 +142,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Flashlight")
 	bool IsFlashlightOn() const { return bFlashlightOn; }
-	
+
+	// 켜짐 상태는 그대로 두고 빛만 잠깐 끈다 (퍼즐 확대 보기처럼 전용 조명을 쓰는 동안)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Flashlight")
+	void SetFlashlightSuppressed(bool bSuppressed);
+
 	// ---------- 대화 시점 ----------
 
 	// NPC와 대화를 시작할 때 시점을 그 NPC 얼굴 쪽으로 천천히 돌려서 고정 (NPC 대화 시작 시 호출)
@@ -1114,6 +1119,10 @@ private:
 	// 실제로 달리는 중인지
 	bool bIsSprinting = false;
 	bool bFlashlightOn = false;
+	bool bFlashlightSuppressed = false;
+
+	// SetFlashlightSuppressed로 잠깐 끈, 손전등에 붙은 빛들 (되돌릴 때 사용)
+	TArray<TWeakObjectPtr<ULightComponent>> SuppressedAttachedLights;
 	
 	// 헤드밥 진행 상태
 	float HeadBobTime = 0.f;

@@ -50,22 +50,6 @@ ULCOObjectiveGuideSubsystem::ULCOObjectiveGuideSubsystem()
 	AddDefinition(ELCOObjectiveTrack::Bartender, TEXT("OBJECTIVE_SUB_BARTENDER_COFFEE"), TEXT("BT_Q1_Done"), TEXT("OBJECTIVE_SUB_BARTENDER_LIQUEUR"), TEXT("BT_Q2_Done"));
 }
 
-void ULCOObjectiveGuideSubsystem::TryStartBasementPowerObjective()
-{
-	if (!IsGuideObjectiveCompleted(LCOStoryIDs::TrailSpotObjective)
-		|| IsGuideObjectiveCompleted(LCOStoryIDs::AskWitnessesObjective)) return;
-
-	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
-	ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
-	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
-	if (Story && Notebook && !Notebook->HasEntry(TEXT("T06"))
-		&& !Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone))
-	{
-		Story->SetStateFlag(LCOStoryIDs::BasementPowerObjectiveActive);
-	}
-}
-
 bool ULCOObjectiveGuideSubsystem::IsObjectiveTrackingLocked() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();

@@ -563,6 +563,8 @@ void ULCOSenseUISubsystem::EnsureSensePostProcess(APlayerController* PlayerContr
 
 void ULCOSenseUISubsystem::CleanupSensePostProcess()
 {
+	RestoreSenseRevealGrading();
+	RevealDesaturation = 0.f;
 	bSenseEffectActive = false;
 	EffectElapsedTime = 0.f;
 	EffectStartStrength = 0.f;
@@ -701,9 +703,59 @@ bool ULCOSenseUISubsystem::ShouldCreateForWorld(const UWorld* World) const
 	return true;
 }
 
+void ULCOSenseUISubsystem::UpdateSenseRevealGrading(float DeltaTime)
+{
+	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
+	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
+	constexpr float HoldDesaturation = 0.82f;
+	const float Target = Sense && Sense->HasRevealedTargetsInHold() ? HoldDesaturation : 0.f;
+	const float FadeDuration = Sense ? Sense->GetRevealFadeDuration() : 3.f;
+	const float Rate = Target > 0.f ? 3.5f : HoldDesaturation / FadeDuration;
+	RevealDesaturation = FMath::FInterpConstantTo(RevealDesaturation, Target, DeltaTime, Rate);
+	if (RevealDesaturation <= 0.f)
+	{
+		RestoreSenseRevealGrading();
+		return;
+	}
+
+	if (!SenseRevealGradingMID)
+	{
+		UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Materials_PostProcess/M_PP_SenseRevealGray.M_PP_SenseRevealGray"));
+		if (!Material) return;
+		SenseRevealGradingMID = UMaterialInstanceDynamic::Create(Material, this);
+		if (!SenseRevealGradingMID) return;
+	}
+
+	UCameraComponent* Camera = FindActiveCameraComponent(BoundPlayerController.Get());
+	if (Camera != SenseRevealGradingCamera.Get())
+	{
+		RestoreSenseRevealGrading();
+		if (Camera)
+		{
+			Camera->PostProcessSettings.AddBlendable(SenseRevealGradingMID, 1.f);
+			SenseRevealGradingCamera = Camera;
+		}
+	}
+	SenseRevealGradingMID->SetScalarParameterValue(TEXT("RevealDesaturation"), RevealDesaturation);
+}
+
+void ULCOSenseUISubsystem::RestoreSenseRevealGrading()
+{
+	if (UCameraComponent* Camera = SenseRevealGradingCamera.Get())
+	{
+		Camera->PostProcessSettings.WeightedBlendables.Array.RemoveAll([this](const FWeightedBlendable& Blendable)
+		{
+			return Blendable.Object == SenseRevealGradingMID;
+		});
+	}
+	SenseRevealGradingCamera.Reset();
+}
+
 void ULCOSenseUISubsystem::Tick(float DeltaTime)
 {
 	UpdateSensePostProcessEffect(DeltaTime);
+	UpdateSenseRevealGrading(DeltaTime);
 }
 
 TStatId ULCOSenseUISubsystem::GetStatId() const
@@ -713,5 +765,10 @@ TStatId ULCOSenseUISubsystem::GetStatId() const
 
 bool ULCOSenseUISubsystem::IsTickable() const
 {
-	return !HasAnyFlags(RF_ClassDefaultObject) && bSenseEffectActive;
+	if (HasAnyFlags(RF_ClassDefaultObject)) return false;
+	if (bSenseEffectActive || RevealDesaturation > 0.f) return true;
+
+	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
+	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
+	return Sense && Sense->HasRevealedTargets();
 }

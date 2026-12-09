@@ -62,6 +62,8 @@ private:
 
 	void StartSensePostProcessEffect();
 	void UpdateSensePostProcessEffect(float DeltaTime);
+	void UpdateSenseRevealGrading(float DeltaTime);
+	void RestoreSenseRevealGrading();
 	void EnsureSensePostProcess(APlayerController* PlayerController);
 	void CleanupSensePostProcess();
 	UCameraComponent* FindActiveCameraComponent(APlayerController* PlayerController) const;
@@ -131,6 +133,12 @@ private:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UCameraComponent> SensePostProcessCameraComponent;
+
+	TWeakObjectPtr<UCameraComponent> SenseRevealGradingCamera;
+	float RevealDesaturation = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SenseRevealGradingMID;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SensePostProcessMID;

@@ -191,6 +191,7 @@ private:
 	void EnterDark();
 	// bAnimate: 깜빡임 + 대사 (불러오기 등으로 맞출 때는 false)
 	void RestorePower(bool bAnimate);
+	void SyncBasementObjective();
 	void RestoreFlickerStep();
 	void StartRestoredDialogue();
 	void StartOutageDialogue();

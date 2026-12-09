@@ -48,6 +48,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|UI")
 	bool IsPhoneMenuOpen() const;
+	bool IsPhoneMenuVisible() const;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|UI")
 	bool IsContainerOpen() const;
@@ -157,6 +158,8 @@ protected:
 	TSubclassOf<ULCOMapScreenWidget> MapScreenWidgetClass;
 
 private:
+	bool HasActivePhoneMenu(bool bVisibleOnly) const;
+
 	// 실제로 여는 지도 클래스 (MapScreenWidgetClass가 비어 있으면 C++ 기본 클래스)
 	TSubclassOf<ULCOMapScreenWidget> GetMapScreenWidgetClass() const;
 

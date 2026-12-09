@@ -2169,7 +2169,7 @@ void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 	const bool bChanged = (bFlashlightOn != bOn);
 	bFlashlightOn = bOn;
 
-	FlashlightComponent->SetVisibility(bOn);
+	FlashlightComponent->SetVisibility(bOn && !bFlashlightSuppressed);
 	UpdateFlashlightVisuals();
 	UpdateFlashlight();
 
@@ -2186,6 +2186,43 @@ void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Flashlight %s"), bOn ? TEXT("On") : TEXT("Off"));
 	OnFlashlightToggled.Broadcast(bOn);
+}
+
+void ALCOPlayerCharacter::SetFlashlightSuppressed(bool bSuppressed)
+{
+	if (bFlashlightSuppressed == bSuppressed)
+	{
+		return;
+	}
+	bFlashlightSuppressed = bSuppressed;
+	FlashlightComponent->SetVisibility(bFlashlightOn && !bFlashlightSuppressed);
+
+	// 손전등에 붙은 다른 빛(UV 라이트 등)도 같이 끄고, 끈 것만 기억했다가 되돌린다
+	if (bSuppressed)
+	{
+		TArray<USceneComponent*> AttachedComponents;
+		FlashlightComponent->GetChildrenComponents(true, AttachedComponents);
+		for (USceneComponent* Child : AttachedComponents)
+		{
+			ULightComponent* Light = Cast<ULightComponent>(Child);
+			if (Light && Light->IsVisible())
+			{
+				Light->SetVisibility(false);
+				SuppressedAttachedLights.Add(Light);
+			}
+		}
+	}
+	else
+	{
+		for (const TWeakObjectPtr<ULightComponent>& Light : SuppressedAttachedLights)
+		{
+			if (Light.IsValid())
+			{
+				Light->SetVisibility(true);
+			}
+		}
+		SuppressedAttachedLights.Reset();
+	}
 }
 
 void ALCOPlayerCharacter::UpdateFlashlight()

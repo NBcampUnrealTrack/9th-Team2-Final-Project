@@ -402,12 +402,23 @@ void ALCOPlayerController::ForceCloseInteractiveUI()
 
 bool ALCOPlayerController::IsPhoneMenuOpen() const
 {
+	return HasActivePhoneMenu(false);
+}
+
+bool ALCOPlayerController::IsPhoneMenuVisible() const
+{
+	return HasActivePhoneMenu(true);
+}
+
+bool ALCOPlayerController::HasActivePhoneMenu(bool bVisibleOnly) const
+{
 	TArray<UUserWidget*> PhoneWidgets;
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(GetWorld(), PhoneWidgets, ULCOPhoneMenuWidget::StaticClass(), false);
 	for (UUserWidget* Widget : PhoneWidgets)
 	{
 		const ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
-		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == this && PhoneMenu->IsInViewport() && PhoneMenu->IsMenuActive()) return true;
+		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == this && PhoneMenu->IsInViewport() && PhoneMenu->IsMenuActive()
+			&& (!bVisibleOnly || PhoneMenu->IsVisible())) return true;
 	}
 	return false;
 }

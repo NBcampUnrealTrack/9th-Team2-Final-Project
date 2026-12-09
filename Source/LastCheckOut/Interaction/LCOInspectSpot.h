@@ -20,6 +20,8 @@ class LASTCHECKOUT_API ALCOInspectSpot : public AActor, public ILCOInteractionRe
 public:
 	ALCOInspectSpot();
 	void SetInspectionAvailable(bool bAvailable);
+	bool CanRevealWithSense() const;
+	const TArray<TObjectPtr<AActor>>& GetSenseHighlightActors() const { return HighlightActors; }
 
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) override;
 	virtual bool IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const override;
@@ -66,6 +68,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect")
 	bool bOnlyOnce = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect|Sense", meta = (DisplayName = "Detect with Instinct"))
+	bool bSenseDetectable = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect")
 	FLCOScareCondition Condition;

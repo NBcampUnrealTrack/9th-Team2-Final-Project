@@ -106,6 +106,7 @@ namespace
 	{
 		int32 Users = 0;
 		bool bRestoreCustomDepth = false;
+		int32 RestoreStencil = 0;
 	};
 
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FSenseOutlineState> SenseOutlines;
@@ -121,14 +122,16 @@ namespace
 	}
 }
 
-void ULCOInteractComponent::AddSenseOutline(UPrimitiveComponent* Primitive)
+void ULCOInteractComponent::AddSenseOutline(UPrimitiveComponent* Primitive, int32 StencilValue)
 {
 	FSenseOutlineState& State = SenseOutlines.FindOrAdd(Primitive);
 	if (State.Users++ == 0)
 	{
 		State.bRestoreCustomDepth = Primitive->bRenderCustomDepth;
+		State.RestoreStencil = Primitive->CustomDepthStencilValue;
 		Primitive->SetRenderCustomDepth(true);
 	}
+	Primitive->SetCustomDepthStencilValue(StencilValue);
 }
 
 void ULCOInteractComponent::RemoveSenseOutline(TWeakObjectPtr<UPrimitiveComponent> Primitive)
@@ -138,6 +141,7 @@ void ULCOInteractComponent::RemoveSenseOutline(TWeakObjectPtr<UPrimitiveComponen
 
 	if (UPrimitiveComponent* Mesh = Primitive.Get())
 	{
+		Mesh->SetCustomDepthStencilValue(State->RestoreStencil);
 		Mesh->SetRenderCustomDepth(State->bRestoreCustomDepth);
 	}
 	SenseOutlines.Remove(Primitive);

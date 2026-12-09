@@ -85,6 +85,12 @@ void ALCOInspectSpot::HandleInteraction_Implementation(ULCOInteractComponent* So
 	}
 }
 
+bool ALCOInspectSpot::CanRevealWithSense() const
+{
+	return bSenseDetectable && bInspectionAvailable && !(bOnlyOnce && bHasInspected)
+		&& !HighlightActors.IsEmpty() && Condition.IsMet(this);
+}
+
 bool ALCOInspectSpot::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	const ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem();

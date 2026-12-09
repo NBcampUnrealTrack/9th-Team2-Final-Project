@@ -62,7 +62,6 @@ public:
 	ULCOObjectiveGuideSubsystem();
 	UFUNCTION(BlueprintCallable, Category = "LCO|ObjectiveGuide")
 	void SetTrackedTrack(ELCOObjectiveTrack Track);
-	void TryStartBasementPowerObjective();
 	bool IsObjectiveTrackingLocked() const;
 	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
 	ELCOObjectiveTrack GetTrackedTrack() const { return TrackedTrack; }

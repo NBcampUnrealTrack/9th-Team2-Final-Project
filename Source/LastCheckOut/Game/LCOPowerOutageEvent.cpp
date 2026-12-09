@@ -8,7 +8,6 @@
 #include "Puzzle/LCOPuzzleSubsystem.h"
 #include "Core/LCOAchievementSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
-#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Engine/GameInstance.h"
@@ -100,19 +99,27 @@ void ALCOPowerOutageEvent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ALCOPowerOutageEvent::HandleItemPickedUp(ALCOFieldItem* FieldItem, AActor* Interactor, FName ItemID, int32 Quantity)
 {
-	if (Phase == EPhase::Idle && DialogueID == TEXT("Basement"))
-	{
-		const APawn* Pawn = Cast<APawn>(Interactor);
-		const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-		if (ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr)
-		{
-			if (ULCOObjectiveGuideSubsystem* Guide = LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>())
-			{
-				Guide->TryStartBasementPowerObjective();
-			}
-		}
-	}
 	StartOutage();
+}
+
+void ALCOPowerOutageEvent::SyncBasementObjective()
+{
+	if (DialogueID != TEXT("Basement") || Phase == EPhase::Idle) return;
+
+	UGameInstance* GI = GetGameInstance();
+	ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	if (!Story) return;
+
+	Story->SetStateFlag(LCOStoryIDs::BasementOutageSeen);
+	if (Phase == EPhase::Restored)
+	{
+		Story->SetStateFlag(LCOStoryIDs::BasementPowerObjectiveDone);
+		Story->ClearStateFlag(LCOStoryIDs::BasementPowerObjectiveActive);
+	}
+	else
+	{
+		Story->SetStateFlag(LCOStoryIDs::BasementPowerObjectiveActive);
+	}
 }
 
 void ALCOPowerOutageEvent::StartOutage()
@@ -124,14 +131,7 @@ void ALCOPowerOutageEvent::StartOutage()
 
 	Phase = EPhase::Flickering;
 	FlickerStepIndex = 0;
-	if (DialogueID == TEXT("Basement"))
-	{
-		UGameInstance* GI = GetGameInstance();
-		if (ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr)
-		{
-			Story->SetStateFlag(LCOStoryIDs::BasementOutageSeen);
-		}
-	}
+	SyncBasementObjective();
 	OnOutageStateChanged.Broadcast();
 
 	if (bLockDoorsOnPickup)
@@ -299,16 +299,7 @@ void ALCOPowerOutageEvent::RestorePower(bool bAnimate)
 	UnlockDoors();
 	ApplyPhaseVisuals();
 
-	if (DialogueID == TEXT("Basement"))
-	{
-		UGameInstance* GI = GetGameInstance();
-		ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
-		if (Story && Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive))
-		{
-			Story->SetStateFlag(LCOStoryIDs::BasementPowerObjectiveDone);
-			Story->ClearStateFlag(LCOStoryIDs::BasementPowerObjectiveActive);
-		}
-	}
+	SyncBasementObjective();
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPowerOutage] %s: Power restored (Animate = %s)"), *GetName(), bAnimate ? TEXT("true") : TEXT("false"));
@@ -571,6 +562,7 @@ void ALCOPowerOutageEvent::LoadActorState_Implementation(const FLCOActorSaveStat
 	}
 
 	ApplyPhaseVisuals();
+	SyncBasementObjective();
 	OnOutageStateChanged.Broadcast();
 
 	// Log Test

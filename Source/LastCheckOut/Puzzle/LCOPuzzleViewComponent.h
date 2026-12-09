@@ -8,6 +8,8 @@ class APlayerController;
 class ULCOKeyHintBarWidget;
 class UInputComponent;
 class ULCOInteractComponent;
+class ULightComponent;
+class ALCOPlayerCharacter;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOPuzzleViewChanged);
 
@@ -69,7 +71,25 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View", meta = (ClampMin = "0.0", Units = "s"))
 	float ExitDelayAfterSolve = 1.5f;
 
+	// ---------- 보기 조명 ----------
+	// BP에 조명 컴포넌트(Spot / Rect / Point Light)를 직접 배치하고 Component Tags에 PuzzleViewLight를 넣으면
+	// 보기 중에만 그 조명을 켠다 (게임 시작 시 꺼 둠. 위치 / 각도 / 밝기는 그 조명 컴포넌트에서 조절)
+	// 그런 조명이 있는 퍼즐은 손전등 켜짐 여부와 상관없이 같은 밝기로 보이도록 보기 중에 플레이어 손전등(UV 라이트 포함) 빛을 잠깐 끈다
+	// 태그 조명이 없는 퍼즐은 아무것도 바꾸지 않는다
+
+	// 태그 조명이 있을 때 보기 중 플레이어 손전등 빛을 끌지 여부
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|View|Light")
+	bool bSuppressPlayerFlashlight = true;
+
 private:
+	void BeginViewLighting(AActor* Interactor);
+	void EndViewLighting();
+
+	// BP에 배치된 PuzzleViewLight 태그 조명들 (BeginPlay에서 수집)
+	TArray<TWeakObjectPtr<ULightComponent>> PlacedViewLights;
+
+	TWeakObjectPtr<ALCOPlayerCharacter> SuppressedCharacter;
+
 	void ShowKeyHints();
 	void HideKeyHints();
 

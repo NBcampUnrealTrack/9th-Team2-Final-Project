@@ -43,7 +43,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	void SetFocused(bool bFocused);
 
-	static void AddSenseOutline(UPrimitiveComponent* Primitive);
+	static void AddSenseOutline(UPrimitiveComponent* Primitive, int32 StencilValue);
 	static void RemoveSenseOutline(TWeakObjectPtr<UPrimitiveComponent> Primitive);
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")

@@ -8,6 +8,15 @@ class UPrimitiveComponent;
 class ULCOCameraCapturePointComponent;
 class USoundBase;
 
+enum class ELCOSenseOutlineKind : uint8
+{
+	None,
+	Consumable,
+	SpecialItem,
+	InspectSpot,
+	Evidence
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseUsed, bool, bSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges);
@@ -48,6 +57,10 @@ public:
 	FVector GetScanOrigin() const { return ScanOrigin; }
 	float GetScanRadius() const { return SenseScanRadius; }
 	float GetScanDuration() const { return SenseScanDuration; }
+	bool HasRevealedTargets() const { return !RevealedPrimitives.IsEmpty() || !RevealedPhotoPoints.IsEmpty(); }
+	bool HasRevealedTargetsInHold() const;
+	float GetRevealFadeDuration() const { return FMath::Max(SenseRevealFadeDuration, 0.1f); }
+	float GetRevealOpacity(double HoldUntil) const;
 
 	const TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double>& GetRevealedPhotoPoints() const
 	{
@@ -110,8 +123,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
 	float SenseRevealDuration = 10.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
+	float SenseRevealFadeDuration = 3.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0", Units = "cm"))
 	float SenseScanRadius = 1200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
+	float OutdoorScanBelowFeet = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
+	float OutdoorScanAboveFeet = 600.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
 	float SenseScanDuration = 2.f;
@@ -139,7 +161,7 @@ private:
 	void RechargeOneSenseCharge();
 	bool StartSenseWave();
 	void UpdateSenseWave();
-	bool AddSenseOutline(AActor& Actor, double ExpireTime);
+	bool AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind);
 	void ClearSenseHighlights();
 
 	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
@@ -162,7 +184,12 @@ private:
 
 	FVector ScanOrigin = FVector::ZeroVector;
 	TArray<FSenseWaveTarget> PendingSenseTargets;
-	TMap<TWeakObjectPtr<UPrimitiveComponent>, double> RevealedPrimitives;
+	struct FRevealedPrimitive
+	{
+		double HoldUntil = 0.0;
+		ELCOSenseOutlineKind Kind = ELCOSenseOutlineKind::None;
+	};
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FRevealedPrimitive> RevealedPrimitives;
 	TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double> RevealedPhotoPoints;
 
 	int32 CurrentSenseCharges = 0;

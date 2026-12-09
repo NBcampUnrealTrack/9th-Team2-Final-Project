@@ -10,6 +10,7 @@
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "Interaction/LCOContainer.h"
 #include "Interaction/LCODrawerContainer.h"
+#include "Interaction/LCOInspectSpot.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Inventory/InventoryComponent.h"
 #include "Item/LCOFieldItem.h"
@@ -254,31 +255,48 @@ void ULCOSenseComponent::ActivateSense()
 
 namespace
 {
-	bool IsSenseItem(const ALCOPlayerCharacter& Player, const ULCONotebookSubsystem* Notebook, FName ItemID)
+	int32 GetSenseStencil(ELCOSenseOutlineKind Kind, float Opacity)
+	{
+		// M_PP_Outline decodes stencil values 64–191 as four groups of 32 opacity steps.
+		return 64 + (static_cast<int32>(Kind) - 1) * 32 + FMath::RoundToInt(Opacity * 31.f);
+	}
+
+	ELCOSenseOutlineKind GetSenseItemKind(const ALCOPlayerCharacter& Player, const ULCONotebookSubsystem* Notebook, FName ItemID)
 	{
 		const UInventoryComponent* Inventory = Player.GetInventory();
 		const FItemData* Item = Inventory && !ItemID.IsNone() ? Inventory->GetItemData(ItemID) : nullptr;
-		return Item && (Item->ItemType == EItemType::Consumable
-			|| (Item->ItemType == EItemType::Evidence && Inventory->CanAddItem(ItemID)
-				&& (!Notebook || !Notebook->HasEntry(ItemID))));
+		if (!Item || !Inventory->CanAddItem(ItemID)) return ELCOSenseOutlineKind::None;
+
+		if (Item->ItemType == EItemType::Evidence)
+		{
+			return Notebook && Notebook->HasEntry(ItemID) ? ELCOSenseOutlineKind::None : ELCOSenseOutlineKind::Evidence;
+		}
+		const bool bIsConsumable = Item->ItemType == EItemType::Consumable && !ItemID.ToString().StartsWith(TEXT("Chess_"));
+		return bIsConsumable ? ELCOSenseOutlineKind::Consumable : ELCOSenseOutlineKind::SpecialItem;
 	}
 
-	bool IsSenseItemTarget(AActor& Actor, ALCOPlayerCharacter& Player, const ULCONotebookSubsystem* Notebook)
+	ELCOSenseOutlineKind GetSenseActorKind(AActor& Actor, ALCOPlayerCharacter& Player, const ULCONotebookSubsystem* Notebook)
 	{
-		if (Actor.IsHidden()) return false;
+		if (Actor.IsHidden()) return ELCOSenseOutlineKind::None;
+		if (const ALCOInspectSpot* InspectSpot = Cast<ALCOInspectSpot>(&Actor))
+		{
+			return InspectSpot->CanRevealWithSense() ? ELCOSenseOutlineKind::InspectSpot : ELCOSenseOutlineKind::None;
+		}
 		if (const ALCOFieldItem* FieldItem = Cast<ALCOFieldItem>(&Actor))
 		{
-			return !FieldItem->IsInteractionLocked_Implementation(nullptr, &Player)
-				&& IsSenseItem(Player, Notebook, FieldItem->GetItemID());
+			return FieldItem->IsInteractionLocked_Implementation(nullptr, &Player) ? ELCOSenseOutlineKind::None
+				: GetSenseItemKind(Player, Notebook, FieldItem->GetItemID());
 		}
+		ELCOSenseOutlineKind Kind = ELCOSenseOutlineKind::None;
 		if (const ALCOContainer* Container = Cast<ALCOContainer>(&Actor))
 		{
-			return Container->GetContainedItems().ContainsByPredicate([&Player, Notebook](const FLCOContainerItem& Item)
+			for (const FLCOContainerItem& Item : Container->GetContainedItems())
 			{
-				return Item.Quantity > 0 && IsSenseItem(Player, Notebook, Item.ItemID);
-			});
+				if (Item.Quantity > 0) Kind = FMath::Max(Kind, GetSenseItemKind(Player, Notebook, Item.ItemID));
+				if (Kind == ELCOSenseOutlineKind::Evidence) break;
+			}
 		}
-		return false;
+		return Kind;
 	}
 
 	bool IsSensePhotoTarget(const ULCOCameraCapturePointComponent& Point, const ULCONotebookSubsystem* Notebook,
@@ -328,27 +346,28 @@ bool ULCOSenseComponent::StartSenseWave()
 	const double RadiusSquared = FMath::Square(static_cast<double>(Radius));
 	const int32 PreviousTargetCount = PendingSenseTargets.Num();
 
-	constexpr double ScanHeight = 400.0;
-	constexpr double FloorPlacementTolerance = 4.0;
+	const bool bOutdoor = UWorld::RemovePIEPrefix(World->GetMapName()) == TEXT("Test_OutdoorSetting");
+	const double ScanBelowFeet = bOutdoor ? OutdoorScanBelowFeet : 4.0;
+	const double ScanAboveFeet = bOutdoor ? OutdoorScanAboveFeet : 400.0;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor& Actor = **It;
 		const FVector Location = Actor.GetActorLocation();
 		const double Height = Location.Z - ScanOrigin.Z;
 		const double DistanceSquared = FVector::DistSquared2D(Location, ScanOrigin);
-		if (DistanceSquared > RadiusSquared || Height < -FloorPlacementTolerance || Height > ScanHeight) continue;
+		if (DistanceSquared > RadiusSquared || Height < -ScanBelowFeet || Height > ScanAboveFeet) continue;
 
-		const bool bItemTarget = IsSenseItemTarget(Actor, *Player, Notebook);
+		const bool bActorTarget = GetSenseActorKind(Actor, *Player, Notebook) != ELCOSenseOutlineKind::None;
 		TInlineComponentArray<ULCOCameraCapturePointComponent*> PhotoPoints;
 		if (Story) Actor.GetComponents(PhotoPoints);
 		PhotoPoints.RemoveAll([Story, Notebook, Photos, PhotoQuest](const ULCOCameraCapturePointComponent* Point)
 		{
 			return !Story->IsDeductionEvidence(Point->CaptureID) || !IsSensePhotoTarget(*Point, Notebook, Photos, PhotoQuest);
 		});
-		if ((!bItemTarget && PhotoPoints.IsEmpty()) || IsAboveSenseFloor(*World, Actor, *Player, ScanOrigin.Z)) continue;
+		if ((!bActorTarget && PhotoPoints.IsEmpty()) || (!bOutdoor && IsAboveSenseFloor(*World, Actor, *Player, ScanOrigin.Z))) continue;
 
 		const double Arrival = Now + SenseScanDuration * FMath::Sqrt(DistanceSquared) / Radius;
-		if (bItemTarget) PendingSenseTargets.Add({ &Actor, nullptr, Arrival, false });
+		if (bActorTarget) PendingSenseTargets.Add({ &Actor, nullptr, Arrival, false });
 		for (ULCOCameraCapturePointComponent* Point : PhotoPoints)
 		{
 			PendingSenseTargets.Add({ &Actor, Point, Arrival, true });
@@ -368,6 +387,24 @@ bool ULCOSenseComponent::StartSenseWave()
 	return true;
 }
 
+bool ULCOSenseComponent::HasRevealedTargetsInHold() const
+{
+	const UWorld* World = GetWorld();
+	if (!World) return false;
+	const double Now = World->GetTimeSeconds();
+	for (const auto& Reveal : RevealedPrimitives) if (Reveal.Key.IsValid() && Reveal.Value.HoldUntil > Now) return true;
+	for (const auto& Reveal : RevealedPhotoPoints) if (Reveal.Key.IsValid() && Reveal.Value > Now) return true;
+	return false;
+}
+
+float ULCOSenseComponent::GetRevealOpacity(double HoldUntil) const
+{
+	const UWorld* World = GetWorld();
+	if (!World) return 0.f;
+	const float FadeProgress = static_cast<float>((World->GetTimeSeconds() - HoldUntil) / GetRevealFadeDuration());
+	return 1.f - FMath::SmoothStep(0.f, 1.f, FMath::Clamp(FadeProgress, 0.f, 1.f));
+}
+
 void ULCOSenseComponent::UpdateSenseWave()
 {
 	UWorld* World = GetWorld();
@@ -381,16 +418,24 @@ void ULCOSenseComponent::UpdateSenseWave()
 	const double Now = World->GetTimeSeconds();
 	for (auto It = RevealedPrimitives.CreateIterator(); It; ++It)
 	{
-		if (!It.Key().IsValid() || It.Value() <= Now)
+		UPrimitiveComponent* Primitive = It.Key().Get();
+		const AActor* Owner = Primitive ? Primitive->GetOwner() : nullptr;
+		const float Opacity = GetRevealOpacity(It.Value().HoldUntil);
+		if (!Primitive || Opacity <= 0.f || (Owner && Owner->IsHidden()))
 		{
 			ULCOInteractComponent::RemoveSenseOutline(It.Key());
 			It.RemoveCurrent();
+		}
+		else
+		{
+			const int32 Stencil = GetSenseStencil(It.Value().Kind, Opacity);
+			if (Primitive->CustomDepthStencilValue != Stencil) Primitive->SetCustomDepthStencilValue(Stencil);
 		}
 	}
 	for (auto It = RevealedPhotoPoints.CreateIterator(); It; ++It)
 	{
 		const ULCOCameraCapturePointComponent* Point = It.Key().Get();
-		if (!Point || !Point->CanCapture() || It.Value() <= Now) It.RemoveCurrent();
+		if (!Point || !Point->CanCapture() || GetRevealOpacity(It.Value()) <= 0.f) It.RemoveCurrent();
 	}
 
 	if (!PendingSenseTargets.IsEmpty() && PendingSenseTargets.Last().RevealTime <= Now)
@@ -399,7 +444,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 		const ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
 		const ULCOPhotoSubsystem* Photos = ULCOPhotoSubsystem::Get(this);
 		const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
-		const double ExpireTime = Now + SenseRevealDuration;
+		const double HoldUntil = Now + SenseRevealDuration;
 		do
 		{
 			const FSenseWaveTarget Target = PendingSenseTargets.Pop(EAllowShrinking::No);
@@ -409,14 +454,26 @@ void ULCOSenseComponent::UpdateSenseWave()
 			{
 				ULCOCameraCapturePointComponent* Point = Target.PhotoPoint.Get();
 				if (!Point || !IsSensePhotoTarget(*Point, Notebook, Photos, PhotoQuest)) continue;
-				if (Actor->IsHidden() || !AddSenseOutline(*Actor, ExpireTime))
+				if (Actor->IsHidden() || !AddSenseOutline(*Actor, HoldUntil, ELCOSenseOutlineKind::Evidence))
 				{
-					RevealedPhotoPoints.Add(Point, ExpireTime);
+					RevealedPhotoPoints.Add(Point, HoldUntil);
 				}
 			}
-			else if (IsSenseItemTarget(*Actor, *Player, Notebook))
+			else
 			{
-				AddSenseOutline(*Actor, ExpireTime);
+				const ELCOSenseOutlineKind Kind = GetSenseActorKind(*Actor, *Player, Notebook);
+				if (Kind == ELCOSenseOutlineKind::None) continue;
+				if (const ALCOInspectSpot* InspectSpot = Cast<ALCOInspectSpot>(Actor))
+				{
+					for (AActor* HighlightActor : InspectSpot->GetSenseHighlightActors())
+					{
+						if (IsValid(HighlightActor) && !HighlightActor->IsHidden()) AddSenseOutline(*HighlightActor, HoldUntil, Kind);
+					}
+				}
+				else
+				{
+					AddSenseOutline(*Actor, HoldUntil, Kind);
+				}
 			}
 		} while (!PendingSenseTargets.IsEmpty() && PendingSenseTargets.Last().RevealTime <= Now);
 	}
@@ -427,7 +484,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 	}
 }
 
-bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double ExpireTime)
+bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind)
 {
 	const ALCODrawerContainer* Drawer = Cast<ALCODrawerContainer>(&Actor);
 	const TInlineComponentArray<UMeshComponent*> Meshes(&Actor);
@@ -444,14 +501,16 @@ bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double ExpireTime)
 
 		bHasVisibleMesh = true;
 		const TWeakObjectPtr<UPrimitiveComponent> Primitive(Mesh);
-		if (double* ExistingExpiry = RevealedPrimitives.Find(Primitive))
+		if (FRevealedPrimitive* Existing = RevealedPrimitives.Find(Primitive))
 		{
-			*ExistingExpiry = ExpireTime;
+			Existing->Kind = FMath::Max(Existing->Kind, Kind);
+			Existing->HoldUntil = HoldUntil;
+			Mesh->SetCustomDepthStencilValue(GetSenseStencil(Existing->Kind, 1.f));
 		}
 		else
 		{
-			RevealedPrimitives.Add(Primitive, ExpireTime);
-			ULCOInteractComponent::AddSenseOutline(Mesh);
+			RevealedPrimitives.Add(Primitive, { HoldUntil, Kind });
+			ULCOInteractComponent::AddSenseOutline(Mesh, GetSenseStencil(Kind, 1.f));
 		}
 	}
 	return bHasVisibleMesh;
@@ -463,7 +522,7 @@ void ULCOSenseComponent::ClearSenseHighlights()
 	{
 		World->GetTimerManager().ClearTimer(SenseRevealTimer);
 	}
-	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, double>& Entry : RevealedPrimitives)
+	for (const auto& Entry : RevealedPrimitives)
 	{
 		ULCOInteractComponent::RemoveSenseOutline(Entry.Key);
 	}

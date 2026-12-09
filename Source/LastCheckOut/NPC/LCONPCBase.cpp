@@ -802,7 +802,11 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 
 	float TargetYaw = 0.f;
 	float TargetPitch = 0.f;
-	if (Target)
+	if (!Target)
+	{
+		bHeadLookOutOfRange = false;
+	}
+	else
 	{
 		// 눈 위치는 머리뼈의 월드 위치를 쓴다. 뼈를 찾지 못하면 캡슐 크기로 추정한다.
 		FVector Eye = GetActorLocation() + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() * 0.8f);
@@ -835,8 +839,25 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 		if (!ToTarget.IsNearlyZero())
 		{
 			const FRotator ToTargetRot = ToTarget.Rotation();
-			TargetYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, ToTargetRot.Yaw), -MaxHeadYaw, MaxHeadYaw);
-			TargetPitch = FMath::Clamp(ToTargetRot.Pitch, -MaxHeadPitch, MaxHeadPitch);
+			const float DeltaYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, ToTargetRot.Yaw);
+
+			// 머리가 돌아갈 수 있는 각도를 넘으면 끝에 걸쳐 두지 않고 정면으로 되돌린다.
+			// 다시 보려면 한계보다 조금 더 안쪽으로 들어와야 한다. (경계에서 떨림 방지)
+			const float AbsYaw = FMath::Abs(DeltaYaw);
+			if (AbsYaw > MaxHeadYaw)
+			{
+				bHeadLookOutOfRange = true;
+			}
+			else if (AbsYaw < MaxHeadYaw - HeadLookReturnMargin)
+			{
+				bHeadLookOutOfRange = false;
+			}
+
+			if (!bHeadLookOutOfRange)
+			{
+				TargetYaw = FMath::Clamp(DeltaYaw, -MaxHeadYaw, MaxHeadYaw);
+				TargetPitch = FMath::Clamp(ToTargetRot.Pitch, -MaxHeadPitch, MaxHeadPitch);
+			}
 		}
 	}
 
@@ -1001,6 +1022,33 @@ void ALCONPCBase::DeactivateNPC()
 		Movement->DisableMovement();
 	}
 	SetActorEnableCollision(false);
+}
+
+FLCOActorSaveState ALCONPCBase::SaveActorState_Implementation() const
+{
+	FLCOActorSaveState State;
+	State.bIsEnabled = bNPCActive;
+	return State;
+}
+
+void ALCONPCBase::LoadActorState_Implementation(const FLCOActorSaveState& State)
+{
+	// 배치 상태(bStartInactive)와 기록이 다를 때만 맞춘다. 루틴은 처음 지점부터 다시 시작한다.
+	if (State.bIsEnabled && !bNPCActive)
+	{
+		ActivateNPC();
+	}
+	else if (!State.bIsEnabled && bNPCActive)
+	{
+		DeactivateNPC();
+	}
+	else
+	{
+		return;
+	}
+
+	// Log Test
+	UE_LOG(LogTemp, Log, TEXT("[LCONPCBase] %s: Restored as %s"), *GetName(), bNPCActive ? TEXT("active") : TEXT("inactive"));
 }
 
 bool ALCONPCBase::SwitchRoutineSet(FName SetName)

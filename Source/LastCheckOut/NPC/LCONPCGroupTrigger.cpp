@@ -104,6 +104,24 @@ void ALCONPCGroupTrigger::HandleBeginOverlap(UPrimitiveComponent* OverlappedComp
 	Execute();
 }
 
+FLCOActorSaveState ALCONPCGroupTrigger::SaveActorState_Implementation() const
+{
+	FLCOActorSaveState State;
+	State.bIsEnabled = !bTriggered;
+	return State;
+}
+
+void ALCONPCGroupTrigger::LoadActorState_Implementation(const FLCOActorSaveState& State)
+{
+	if (!State.bIsEnabled)
+	{
+		bTriggered = true;
+
+		// Log Test
+		UE_LOG(LogTemp, Log, TEXT("[NPCGroupTrigger] %s: Restored as triggered"), *GetName());
+	}
+}
+
 void ALCONPCGroupTrigger::Execute()
 {
 	const bool bStart = (Action == ELCONPCGroupAction::StartRoutine);

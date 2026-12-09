@@ -5,6 +5,7 @@
 #include "Interaction/LCOInteractionReceiver.h"
 #include "Interaction/LCODoor.h"
 #include "Misc/DataValidation.h"
+#include "Save/LCOSaveableActor.h"
 #include "LCONPCBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNPCConversationStarted, AActor*, Partner);
@@ -52,9 +53,15 @@ struct FLCORoutineSet
 // 호텔 NPC 공용 베이스 (관리인, 직원 등이 상속)
 // 대화 가능한 NPC는 상호작용(F)을 받으면 이동을 멈추고 플레이어를 바라본다
 UCLASS()
-class LASTCHECKOUT_API ALCONPCBase : public ACharacter, public ILCOInteractionReceiver
+class LASTCHECKOUT_API ALCONPCBase : public ACharacter, public ILCOInteractionReceiver, public ILCOSaveableActor
 {
 	GENERATED_BODY()
+
+public:
+	// ILCOSaveableActor: 보임/숨김(ActivateNPC / DeactivateNPC) 상태를 맵 이동 / 세이브 때 유지 (bIsEnabled = 보임)
+	// 트리거로 사라진 NPC가 맵에 다시 들어왔을 때 되살아나지 않게 한다.
+	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
+	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;
 
 #pragma region 초기화와 이동 속도
 public:
@@ -291,7 +298,7 @@ public:
 protected:
 	// 머리가 몸 정면에서 좌우로 돌아갈 수 있는 최대 각도(도)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0", ClampMax = "90.0"))
-	float MaxHeadYaw = 70.f;
+	float MaxHeadYaw = 90.f;
 
 	// 머리가 위아래로 돌아갈 수 있는 최대 각도(도)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Pose", meta = (ClampMin = "0.0", ClampMax = "60.0"))
@@ -312,6 +319,11 @@ private:
 	TWeakObjectPtr<AActor> HeadLookTarget;
 	float HeadLookYaw = 0.f;
 	float HeadLookPitch = 0.f;
+
+	// 대상이 머리 한계(MaxHeadYaw) 밖으로 나가 머리를 정면으로 되돌린 상태.
+	// 경계에서 머리가 왔다 갔다 하지 않도록, 한계보다 HeadLookReturnMargin만큼 안으로 들어와야 다시 본다.
+	bool bHeadLookOutOfRange = false;
+	static constexpr float HeadLookReturnMargin = 10.f;
 #pragma endregion
 
 #pragma region 대화

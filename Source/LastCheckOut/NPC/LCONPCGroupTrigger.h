@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Misc/DataValidation.h"
+#include "Save/LCOSaveableActor.h"
 #include "LCONPCGroupTrigger.generated.h"
 
 class UBoxComponent;
@@ -18,12 +19,17 @@ enum class ELCONPCGroupAction : uint8
 // 플레이어가 영역에 들어오면 지정한 NPC들을 시작시키거나 사라지게 하는 트리거.
 // 예: 로비 쪽 트리거는 복도 NPC를 시작시키고, 계단 쪽 트리거는 그 NPC들을 사라지게 한다.
 UCLASS()
-class LASTCHECKOUT_API ALCONPCGroupTrigger : public AActor
+class LASTCHECKOUT_API ALCONPCGroupTrigger : public AActor, public ILCOSaveableActor
 {
 	GENERATED_BODY()
 
 public:
 	ALCONPCGroupTrigger();
+
+	// ILCOSaveableActor: 발동 여부 저장·복원 (bIsEnabled = 아직 발동 안 함)
+	// 대상 NPC의 보임/숨김은 NPC가 직접 저장하므로 여기서는 다시 실행하지 않는다.
+	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
+	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;
 
 #if WITH_EDITOR
 	// 에디터에 입력한 값 검증: 대상 목록이 비었는지, 비어 있는 칸, SwitchRoutine의 세트 이름이 대상 NPC에 있는지

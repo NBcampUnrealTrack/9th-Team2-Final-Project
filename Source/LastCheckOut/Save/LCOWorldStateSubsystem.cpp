@@ -26,6 +26,104 @@ static FName GetActorSaveKey(const AActor* Actor)
 	return FName(*(LevelPackageName + TEXT(".") + Actor->GetFName().ToString()));
 }
 
+void ULCOWorldStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleLevelAddedToWorld);
+	LevelRemovedHandle = FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ThisClass::HandleLevelRemovedFromWorld);
+}
+
+void ULCOWorldStateSubsystem::Deinitialize()
+{
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	FWorldDelegates::LevelRemovedFromWorld.Remove(LevelRemovedHandle);
+
+	Super::Deinitialize();
+}
+
+bool ULCOWorldStateSubsystem::IsPlayingGameWorld(const UWorld* World)
+{
+	// 맵 시작 전에 로드되는 레벨은 HandleMatchHasStarted의 ApplyWorldState가 처리
+	// (BeginPlay 전에 적용하면 액터 BeginPlay의 초기 상태에 덮어써짐)
+	// 맵 정리 중에는 기록하지 않음 (맵 이동 Capture는 TravelToLevel에서 이미 함)
+	return World && World->IsGameWorld() && World->HasBegunPlay() && !World->bIsTearingDown;
+}
+
+void ULCOWorldStateSubsystem::HandleLevelAddedToWorld(ULevel* Level, UWorld* World)
+{
+	if (!Level || !IsPlayingGameWorld(World) || World->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	const FName MapKey = GetMapKey(World);
+	const FLCOMapSaveState* MapState = MapStates.Find(MapKey);
+	if (!MapState)
+	{
+		return;
+	}
+
+	// 레벨이 월드에 추가될 때는 이 레벨 액터의 BeginPlay가 끝난 뒤라 초기 상태에 덮어써지지 않음
+	const int32 AppliedCount = ApplyLevelState(Level, *MapState);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOWorldState] Apply (level added): %s / %s (Applied = %d)"),
+		*MapKey.ToString(), *UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName()), AppliedCount);
+}
+
+void ULCOWorldStateSubsystem::HandleLevelRemovedFromWorld(ULevel* Level, UWorld* World)
+{
+	// Level == nullptr: 맵 전체 정리 (맵 이동 Capture는 TravelToLevel에서 이미 함)
+	if (!Level || !IsPlayingGameWorld(World) || World->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	const FName MapKey = GetMapKey(World);
+	const int32 CapturedCount = CaptureLevelState(Level, MapStates.FindOrAdd(MapKey));
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOWorldState] Capture (level removed): %s / %s (Actors = %d)"),
+		*MapKey.ToString(), *UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName()), CapturedCount);
+}
+
+int32 ULCOWorldStateSubsystem::CaptureLevelState(ULevel* Level, FLCOMapSaveState& MapState) const
+{
+	int32 CapturedCount = 0;
+	for (AActor* Actor : Level->Actors)
+	{
+		if (!IsValid(Actor) || !Actor->Implements<ULCOSaveableActor>())
+		{
+			continue;
+		}
+
+		MapState.Actors.Add(GetActorSaveKey(Actor), ILCOSaveableActor::Execute_SaveActorState(Actor));
+		++CapturedCount;
+	}
+	return CapturedCount;
+}
+
+int32 ULCOWorldStateSubsystem::ApplyLevelState(ULevel* Level, const FLCOMapSaveState& MapState) const
+{
+	int32 AppliedCount = 0;
+	for (AActor* Actor : Level->Actors)
+	{
+		if (!IsValid(Actor) || !Actor->Implements<ULCOSaveableActor>())
+		{
+			continue;
+		}
+
+		// 기록이 없는 액터는 에디터에 배치한 상태 그대로
+		if (const FLCOActorSaveState* State = MapState.Actors.Find(GetActorSaveKey(Actor)))
+		{
+			ILCOSaveableActor::Execute_LoadActorState(Actor, *State);
+			++AppliedCount;
+		}
+	}
+	return AppliedCount;
+}
+
 void ULCOWorldStateSubsystem::CaptureWorldState(UWorld* World)
 {
 	if (!World)

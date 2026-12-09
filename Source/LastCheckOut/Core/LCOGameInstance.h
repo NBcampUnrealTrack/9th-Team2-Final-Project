@@ -59,6 +59,9 @@ struct FLCOPlayerCarryData
 	UPROPERTY()
 	int32 SenseCharges = -1;
 
+	UPROPERTY()
+	float SenseRechargeTimeRemaining = -1.f;
+
 	// 패시브 아이템 영구 효과 배율 (기본 1.0)
 	UPROPERTY()
 	float PermanentMoveSpeedMultiplier = 1.f;

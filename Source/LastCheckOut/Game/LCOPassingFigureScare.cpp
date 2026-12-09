@@ -11,6 +11,7 @@
 #include "Game/LCOViewFocusComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Interaction/LCOInteractComponent.h"
+#include "Interaction/LCOInspectSpot.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Sound/SoundBase.h"
@@ -157,9 +158,21 @@ void ALCOPassingFigureScare::HandleStateFlagChanged(FName FlagName, bool bIsSet)
 	}
 }
 
+void ALCOPassingFigureScare::SetPropaneInspectionAvailable(bool bAvailable)
+{
+	for (AActor* Actor : RequiredInteractedActors)
+	{
+		if (ALCOInspectSpot* Spot = Cast<ALCOInspectSpot>(Actor))
+		{
+			Spot->SetInspectionAvailable(bAvailable);
+		}
+	}
+}
+
 bool ALCOPassingFigureScare::TryArm(const TCHAR* Reason)
 {
-	if (bArmed || bHasTriggered)
+	const ALCOPropaneLeakEvent* Leak = PropaneLeakEvent.Get();
+	if (bArmed || bHasTriggered || (Leak && !Leak->HasOutageStarted()))
 	{
 		return false;
 	}

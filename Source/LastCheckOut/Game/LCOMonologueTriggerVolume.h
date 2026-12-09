@@ -101,6 +101,7 @@ private:
 	void ReleaseFocus();
 
 	bool IsOnceFlagSet() const;
+	bool IsBoilerLightDialogueReady() const;
 
 	bool bHasPlayed = false;
 

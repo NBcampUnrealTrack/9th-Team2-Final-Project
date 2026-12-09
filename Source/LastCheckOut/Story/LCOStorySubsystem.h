@@ -113,6 +113,7 @@ public:
 
 	// True after every deduction that uses this entry as material has been unlocked.
 	bool HasCompletedAllDeductionUses(FName EntryID) const;
+	bool IsDeductionEvidence(FName EntryID) const;
 
 	// 플래그 이름 ("T02")
 	UFUNCTION(BlueprintPure, Category = "LCO|Story|Flag")

@@ -14,7 +14,10 @@
 #include "Animation/AnimInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Notebook/LCONotebookSubsystem.h"
+#include "Story/LCOStoryIDs.h"
 #include "Interaction/LCODoor.h"
 #include "TimerManager.h"
 
@@ -188,6 +191,46 @@ void ALCONPCBase::BeginPlay()
 	if (bAutoOpenDoors)
 	{
 		GetWorldTimerManager().SetTimer(DoorCheckTimer, this, &ALCONPCBase::TickDoorHandling, DoorDetectInterval, true);
+	}
+
+	if (ActorHasTag(LCOStoryIDs::BellboyArrivalTag))
+	{
+		UGameInstance* GI = GetGameInstance();
+		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+		{
+			Notebook->OnNotebookChanged.AddUniqueDynamic(this, &ThisClass::RefreshArrivalBellboyVisibility);
+			RefreshArrivalBellboyVisibility();
+		}
+	}
+}
+
+void ALCONPCBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ActorHasTag(LCOStoryIDs::BellboyArrivalTag))
+	{
+		UGameInstance* GI = GetGameInstance();
+		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+		{
+			Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::RefreshArrivalBellboyVisibility);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ALCONPCBase::RefreshArrivalBellboyVisibility()
+{
+	const UGameInstance* GI = GetGameInstance();
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	if (!Notebook) return;
+
+	const bool bHasIncidentReport = Notebook->HasEntry(TEXT("E01"));
+	if (bHasIncidentReport && IsNPCActive())
+	{
+		DeactivateNPC();
+	}
+	else if (!bHasIncidentReport && !IsNPCActive())
+	{
+		ActivateNPC();
 	}
 }
 

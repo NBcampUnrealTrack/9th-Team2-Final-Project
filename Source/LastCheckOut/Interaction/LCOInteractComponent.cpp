@@ -100,6 +100,49 @@ void ULCOInteractComponent::BeginPlay()
 	}
 }
 
+namespace
+{
+	struct FSenseOutlineState
+	{
+		int32 Users = 0;
+		bool bRestoreCustomDepth = false;
+	};
+
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FSenseOutlineState> SenseOutlines;
+
+	void SetFocusedCustomDepth(UPrimitiveComponent* Primitive, bool bEnabled)
+	{
+		if (FSenseOutlineState* State = SenseOutlines.Find(Primitive))
+		{
+			State->bRestoreCustomDepth = bEnabled;
+			return;
+		}
+		Primitive->SetRenderCustomDepth(bEnabled);
+	}
+}
+
+void ULCOInteractComponent::AddSenseOutline(UPrimitiveComponent* Primitive)
+{
+	FSenseOutlineState& State = SenseOutlines.FindOrAdd(Primitive);
+	if (State.Users++ == 0)
+	{
+		State.bRestoreCustomDepth = Primitive->bRenderCustomDepth;
+		Primitive->SetRenderCustomDepth(true);
+	}
+}
+
+void ULCOInteractComponent::RemoveSenseOutline(TWeakObjectPtr<UPrimitiveComponent> Primitive)
+{
+	FSenseOutlineState* State = SenseOutlines.Find(Primitive);
+	if (!State || --State->Users > 0) return;
+
+	if (UPrimitiveComponent* Mesh = Primitive.Get())
+	{
+		Mesh->SetRenderCustomDepth(State->bRestoreCustomDepth);
+	}
+	SenseOutlines.Remove(Primitive);
+}
+
 void ULCOInteractComponent::SetFocused(bool bFocused)
 {
 	TArray<UPrimitiveComponent*> Primitives;
@@ -111,7 +154,7 @@ void ULCOInteractComponent::SetFocused(bool bFocused)
 		// 포커스 중 대상 설정이 변경됐거나 처음부터 꺼진 경우에도 기존 끄기 동작을 유지한다.
 		for (UPrimitiveComponent* Primitive : Primitives)
 		{
-			Primitive->SetRenderCustomDepth(false);
+			SetFocusedCustomDepth(Primitive, false);
 		}
 		return;
 	}
@@ -139,7 +182,7 @@ void ULCOInteractComponent::SetFocused(bool bFocused)
 			State.bHiddenForMovement = false;
 			State.StationaryTime = 0.f;
 		}
-		Primitive->SetRenderCustomDepth(!State.bHiddenForMovement);
+		SetFocusedCustomDepth(Primitive, !State.bHiddenForMovement);
 	}
 	for (const FHighlightMotionState& State : PreviousStates)
 	{
@@ -147,7 +190,7 @@ void ULCOInteractComponent::SetFocused(bool bFocused)
 		{
 			if (!Primitives.Contains(Primitive))
 			{
-				Primitive->SetRenderCustomDepth(false);
+				SetFocusedCustomDepth(Primitive, false);
 			}
 		}
 	}
@@ -242,14 +285,14 @@ void ULCOInteractComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		{
 			if (State.bHiddenForMovement)
 			{
-				Primitive->SetRenderCustomDepth(true);
+				SetFocusedCustomDepth(Primitive, true);
 			}
 			State.bHiddenForMovement = false;
 			State.StationaryTime = 0.f;
 		}
 		else if (bMoved)
 		{
-			Primitive->SetRenderCustomDepth(false);
+			SetFocusedCustomDepth(Primitive, false);
 			State.bHiddenForMovement = true;
 			State.StationaryTime = 0.f;
 		}
@@ -258,7 +301,7 @@ void ULCOInteractComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 			State.StationaryTime += DeltaTime;
 			if (State.StationaryTime >= FMath::Max(0.f, HighlightRestoreDelay))
 			{
-				Primitive->SetRenderCustomDepth(true);
+				SetFocusedCustomDepth(Primitive, true);
 				State.bHiddenForMovement = false;
 				State.StationaryTime = 0.f;
 			}
@@ -279,7 +322,7 @@ void ULCOInteractComponent::ClearHighlightTracking()
 	{
 		if (UPrimitiveComponent* Primitive = State.Primitive.Get())
 		{
-			Primitive->SetRenderCustomDepth(false);
+			SetFocusedCustomDepth(Primitive, false);
 		}
 	}
 	HighlightMotionStates.Reset();

@@ -40,6 +40,9 @@ public:
 	bool HasSavedDialogueLine(const FString& Line) const;
 	bool StartContinueFromSlot(int32 Slot);
 	void CaptureEndingCheckpoint();
+	void QueueEndingPresentation(FName EndingID);
+	FName TakeEndingPresentation();
+	void CancelEndingPresentationTravel();
 	bool HasEndingCheckpoint() const;
 	bool RestoreEndingCheckpoint();
 	void DiscardEndingCheckpoint();
@@ -123,7 +126,8 @@ private:
 	// 2: 플레이어 위치 / 방향 저장 (이어하기 시 저장한 자리에서 시작)
 	// 3: ItemID별 일시 버프 목록, 목표 줄기별 현재 키 / 추적 선택
 	// 4: independent photo snapshot per save. Older saves still use their original slot folder.
-	static constexpr int32 CurrentSaveVersion = 4;
+	// 5: remaining time until the next Sense charge.
+	static constexpr int32 CurrentSaveVersion = 5;
 
 	// 예전 버전 세이브의 빠진 값 보정 (불러온 직후 호출)
 	void UpgradeSaveData(ULCOSaveGame* SaveData) const;
@@ -135,7 +139,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOSaveGame> EndingCheckpoint;
 
-	TWeakObjectPtr<UWorld> EndingCheckpointWorld;
+	FName PendingEndingPresentation;
+	bool bPresentingEnding = false;
 	bool bRestoringEndingCheckpoint = false;
 
 	bool bIsSaving = false;

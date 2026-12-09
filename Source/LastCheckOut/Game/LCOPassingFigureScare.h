@@ -32,6 +32,7 @@ class LASTCHECKOUT_API ALCOPassingFigureScare : public AActor, public ILCOSaveab
 
 public:
 	ALCOPassingFigureScare();
+	void SetPropaneInspectionAvailable(bool bAvailable);
 
 	virtual void Tick(float DeltaSeconds) override;
 

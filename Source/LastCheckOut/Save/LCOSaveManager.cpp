@@ -476,32 +476,47 @@ void ULCOSaveManager::CaptureEndingCheckpoint()
 	if (Snapshot && Snapshot->bHasPlayerTransform && !Snapshot->MapName.IsEmpty())
 	{
 		EndingCheckpoint = Snapshot;
-		EndingCheckpointWorld = GetGameInstance()->GetWorld();
 	}
+}
+
+void ULCOSaveManager::QueueEndingPresentation(FName EndingID)
+{
+	PendingEndingPresentation = EndingID;
+	if (EndingCheckpoint)
+	{
+		if (const ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(GetGameInstance()))
+		{
+			// Keep lines read after selecting the ending choice, before the gameplay world is unloaded.
+			for (const FString& Line : Dialogue->GetReadDialogueLines())
+			{
+				EndingCheckpoint->ReadDialogueLines.AddUnique(Line);
+			}
+		}
+	}
+}
+
+FName ULCOSaveManager::TakeEndingPresentation()
+{
+	const FName EndingID = PendingEndingPresentation;
+	PendingEndingPresentation = NAME_None;
+	bPresentingEnding = !EndingID.IsNone();
+	return EndingID;
+}
+
+void ULCOSaveManager::CancelEndingPresentationTravel()
+{
+	PendingEndingPresentation = NAME_None;
 }
 
 bool ULCOSaveManager::HasEndingCheckpoint() const
 {
-	return EndingCheckpoint && EndingCheckpointWorld.IsValid()
-		&& EndingCheckpointWorld.Get() == GetGameInstance()->GetWorld();
+	return bPresentingEnding && EndingCheckpoint != nullptr;
 }
 
 bool ULCOSaveManager::RestoreEndingCheckpoint()
 {
-	if (!HasEndingCheckpoint())
-	{
-		return false;
-	}
-
-	if (const ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(GetGameInstance()))
-	{
-		for (const FString& Line : Dialogue->GetReadDialogueLines())
-		{
-			EndingCheckpoint->ReadDialogueLines.AddUnique(Line);
-		}
-	}
 	ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
-	if (!Loading || Loading->IsLoading())
+	if (!HasEndingCheckpoint() || !Loading || Loading->IsLoading())
 	{
 		return false;
 	}
@@ -538,7 +553,8 @@ void ULCOSaveManager::HandleEndingRetryTravelFinished(bool bSuccess)
 void ULCOSaveManager::DiscardEndingCheckpoint()
 {
 	EndingCheckpoint = nullptr;
-	EndingCheckpointWorld.Reset();
+	PendingEndingPresentation = NAME_None;
+	bPresentingEnding = false;
 }
 
 bool ULCOSaveManager::TravelToLoadedMap()
@@ -739,6 +755,11 @@ void ULCOSaveManager::UpgradeSaveData(ULCOSaveGame* SaveData) const
 		// Old scalar buff fields remain available to GameMode's legacy restore path.
 		SaveData->PlayerData.MoveSpeedBuffs.Reset();
 		SaveData->PlayerData.StaminaRegenBuffs.Reset();
+	}
+
+	if (SaveData->SaveVersion < 5)
+	{
+		SaveData->PlayerData.SenseRechargeTimeRemaining = -1.f;
 	}
 
 	// Log Test

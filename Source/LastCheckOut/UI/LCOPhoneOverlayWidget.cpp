@@ -733,12 +733,12 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "체력이 가득할 때만 쓸 수 있다")) });
 		Steps.Add({ ELCOTutorialPicto::SenseActive,
 			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "감각 발동"))) },
-			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "근처에 단서가 있으면 직감이 알려줌")),
-			FText::Format(INVTEXT("\"{0}\""), Text(TEXT("MONOLOGUE_SENSE_SUCCESS"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "여기... 뭔가 중요한 단서가 있는 것 같다."))) });
+			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "파동이 닿은 단서와 소모품이 빛남")),
+			Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 곳부터 10초 동안 표시")) });
 		Steps.Add({ ELCOTutorialPicto::SenseCharges,
 			{ Label(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 3회"))) },
 			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "쓸 때마다 체력을 모두 소모")),
-			Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "필요할 때만, 아껴서 쓰기")) });
+			Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "90초마다 1회 회복")) });
 	}
 	else if (TutorialId == FName(TEXT("Notebook")))
 	{

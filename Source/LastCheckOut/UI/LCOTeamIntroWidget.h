@@ -17,12 +17,11 @@ class LASTCHECKOUT_API ULCOTeamIntroWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	// Real-time deadline lets the menu avoid overlapping a skipped one-shot sound.
+	// Real-time deadline lets the menu avoid overlapping the logo sound.
 	double GetLogoSoundEndTime() const { return LogoSoundEndTime; }
 
 	// Menu input and focus resume when the intro ends, before the reveal completes.
 	bool HasFinishedIntro() const { return bFinished; }
-	void RequestSkip(FName InputSource);
 
 	UPROPERTY(BlueprintAssignable, Category = "LCO|TeamIntro")
 	FLCOTeamIntroFinished OnIntroFinished;
@@ -83,9 +82,6 @@ protected:
 	float FadeOutDuration = 0.8f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|TeamIntro", meta = (ClampMin = "0.0"))
-	float SkipFadeOutDuration = 0.4f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|TeamIntro", meta = (ClampMin = "0.0"))
 	float RevealDuration = 0.7f;
 
 private:
@@ -93,13 +89,11 @@ private:
 
 	void BeginFadeOut(float Duration);
 	void UpdateFadeOut(float DeltaTime);
-	void UnregisterSkipInput();
+	void UnregisterIntroInput();
 	void FinishIntro();
 	void UpdateReveal(float DeltaTime);
 
-	TSharedPtr<IInputProcessor> SkipInputProcessor;
-	bool bSkipRequested = false;
-	double FadeStartRealTime = 0.0;
+	TSharedPtr<IInputProcessor> IntroInputProcessor;
 	bool bTimelineStarted = false;
 	double LoadingClearTime = -1.0;
 	int32 StableFramesAfterLoading = 0;

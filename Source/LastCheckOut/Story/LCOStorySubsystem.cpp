@@ -294,6 +294,18 @@ bool ULCOStorySubsystem::HasAvailableDeduction() const
 	return false;
 }
 
+bool ULCOStorySubsystem::IsDeductionEvidence(FName EntryID) const
+{
+	for (const TPair<ELCOStoryFlag, FLCOUnlockRule>& Pair : UnlockRules)
+	{
+		if (IsDeductionFlag(Pair.Key) && Pair.Value.RequiredEvidence.Contains(EntryID))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool ULCOStorySubsystem::HasCompletedAllDeductionUses(FName EntryID) const
 {
 	bool bHasDeductionUse = false;

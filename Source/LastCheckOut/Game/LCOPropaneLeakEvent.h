@@ -9,6 +9,7 @@
 #include "LCOPropaneLeakEvent.generated.h"
 
 class ALCOOpenableBase;
+class ALCOPowerOutageEvent;
 class APlayerController;
 class SBackgroundBlur;
 class SBorder;
@@ -44,6 +45,8 @@ public:
 	ALCOPropaneLeakEvent();
 	void BeginTrap(float ApproachSoundSeconds);
 	void EnableLegacyTrigger();
+	bool HasOutageStarted() const;
+	bool IsSolved() const { return Phase == EPhase::Solved; }
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* Source, AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation(ULCOInteractComponent* Source, AActor* Interactor) const override;
@@ -87,6 +90,8 @@ private:
 	void ReturnAfterBlackout();
 	void ReleaseDeathInput();
 	void ConfigureEntranceCheckpoint();
+	void RefreshOutageGate();
+	void SetLeakEffectsEnabled(bool bEnabled);
 
 	UFUNCTION()
 	void HandleEntranceOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
@@ -115,6 +120,8 @@ private:
 	TArray<TWeakObjectPtr<ALCOOpenableBase>> EntranceDoors;
 	TMap<TWeakObjectPtr<ULCOInteractComponent>, TEnumAsByte<ECollisionEnabled::Type>> ShelfHitboxes;
 	TWeakObjectPtr<ULCOInteractComponent> ValveHitbox;
+	TWeakObjectPtr<ALCOPowerOutageEvent> PowerOutage;
+	bool bLegacyTriggerRequested = false;
 	TWeakObjectPtr<AActor> ValveEffects;
 	TWeakObjectPtr<AActor> LeakAudio;
 	TWeakObjectPtr<APlayerController> LockedController;
@@ -124,7 +131,8 @@ private:
 	{
 		TWeakObjectPtr<UNiagaraComponent> Component;
 		FVector FloorLocation = FVector::ZeroVector;
-		float SpreadStart = 0.f;
+		float ArrivalSeconds = 0.f;
+		bool bUpperLayer = false;
 	};
 	TArray<FFloorMistPatch> FloorMistPatches;
 	FTimerHandle DoorTimer, CountdownStartTimer, MenuReturnTimer;

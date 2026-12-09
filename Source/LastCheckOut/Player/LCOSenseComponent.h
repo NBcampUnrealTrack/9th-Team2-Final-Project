@@ -4,7 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "LCOSenseComponent.generated.h"
 
-class ALCOSenseVolume;
+class UPrimitiveComponent;
+class ULCOCameraCapturePointComponent;
 class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
@@ -15,7 +16,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges)
  * 직감(감각) 능력 컴포넌트 (ALCOPlayerCharacter에서 분리)
  * - 사용 횟수, 홀드(Tab) 타이머, 사용 조건, 발동, 거부 처리, 효과음, 이벤트
  * - 입력 연결과 FOV 줌 연출은 캐릭터가 담당하고, 캐릭터는 BeginSenseHold / CancelSenseHold만 호출
- * - 성공 판정은 ALCOSenseVolume::FindBestVolume (위치 / 켜짐 / 아이템 조건 / 겹침 우선순위)
+ * - 플레이어 발밑에서 퍼지는 파동으로 소모품과 증거를 강조한다.
  * - 스태미나 조건: 소유 액터의 ULCOStaminaComponent가 "기본 최대치" 이상일 때 사용 가능, 사용 시 기본 최대치만큼 소모
  */
 UCLASS(ClassGroup = (LCO), meta = (BlueprintSpawnableComponent))
@@ -41,6 +42,17 @@ public:
 	// 사용 횟수를 정확한 값으로 설정 (0 ~ 최대 횟수로 보정). 맵 이동 / 이어하기 복원용
 	UFUNCTION(BlueprintCallable, Category = "LCO|Sense")
 	void SetSenseCharges(int32 NewCharges);
+	float GetRechargeTimeRemaining() const;
+	void RestoreRechargeTime(float RemainingTime);
+
+	FVector GetScanOrigin() const { return ScanOrigin; }
+	float GetScanRadius() const { return SenseScanRadius; }
+	float GetScanDuration() const { return SenseScanDuration; }
+
+	const TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double>& GetRevealedPhotoPoints() const
+	{
+		return RevealedPhotoPoints;
+	}
 
 	// ---------- 사용 ----------
 
@@ -70,7 +82,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseChargesChanged OnSenseChargesChanged;
 
-	// 감각을 사용했을 때 (true: 감각 볼륨 안에서 성공, false: 실패). 의심도 등 후속 처리는 구독해서 처리
+	// 감각을 사용했을 때 (true: 강조할 대상이 있음, false: 대상 없음). 의심도 등 후속 처리는 구독해서 처리
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseUsed OnSenseUsed;
 
@@ -80,6 +92,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// ---------- 설정 ----------
 
@@ -90,6 +103,18 @@ protected:
 	// 이 시간(초) 동안 누르고 있어야 발동
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1"))
 	float SenseHoldTime = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0", Units = "s"))
+	float SenseRechargeInterval = 90.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
+	float SenseRevealDuration = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0", Units = "cm"))
+	float SenseScanRadius = 1200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
+	float SenseScanDuration = 2.f;
 
 	// 감각이 실제로 발동될 때 사운드 (비어 있으면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
@@ -110,6 +135,12 @@ protected:
 private:
 	// 홀드 완료 시 호출. 조건 재확인 후 자원 소모 + 성공 판정
 	void ActivateSense();
+	void UpdateRechargeTimer();
+	void RechargeOneSenseCharge();
+	bool StartSenseWave();
+	void UpdateSenseWave();
+	bool AddSenseOutline(AActor& Actor, double ExpireTime);
+	void ClearSenseHighlights();
 
 	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
 	void NotifySenseDenied();
@@ -119,6 +150,20 @@ private:
 	int32 GetRequiredStamina() const;
 
 	FTimerHandle SenseHoldTimer;
+	FTimerHandle SenseRechargeTimer;
+	FTimerHandle SenseRevealTimer;
+	struct FSenseWaveTarget
+	{
+		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<ULCOCameraCapturePointComponent> PhotoPoint;
+		double RevealTime = 0.0;
+		bool bIsPhoto = false;
+	};
+
+	FVector ScanOrigin = FVector::ZeroVector;
+	TArray<FSenseWaveTarget> PendingSenseTargets;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, double> RevealedPrimitives;
+	TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double> RevealedPhotoPoints;
 
 	int32 CurrentSenseCharges = 0;
 

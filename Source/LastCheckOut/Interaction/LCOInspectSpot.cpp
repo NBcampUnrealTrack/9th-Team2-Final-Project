@@ -88,7 +88,7 @@ void ALCOInspectSpot::HandleInteraction_Implementation(ULCOInteractComponent* So
 bool ALCOInspectSpot::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	const ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem();
-	return bInspectionActive || (bOnlyOnce && bHasInspected)
+	return !bInspectionAvailable || bInspectionActive || (bOnlyOnce && bHasInspected)
 		|| (DialogueSubsystem && DialogueSubsystem->IsDialogueActive());
 }
 
@@ -112,9 +112,26 @@ void ALCOInspectSpot::HandleDialogueFinished(FName FinishedDialogueID, bool bCom
 	ApplyInspectedState();
 }
 
+void ALCOInspectSpot::SetInspectionAvailable(bool bAvailable)
+{
+	if (bInspectionAvailable == bAvailable)
+	{
+		return;
+	}
+
+	bInspectionAvailable = bAvailable;
+	if (bAvailable && !(bOnlyOnce && bHasInspected))
+	{
+		InspectBox->SetInteractionEnabled(true);
+		InspectBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		return;
+	}
+	ApplyInspectedState();
+}
+
 void ALCOInspectSpot::ApplyInspectedState()
 {
-	if (bOnlyOnce && bHasInspected)
+	if (!bInspectionAvailable || (bOnlyOnce && bHasInspected))
 	{
 		InspectBox->SetFocused(false);
 		InspectBox->SetInteractionEnabled(false);

@@ -12,7 +12,7 @@ class LASTCHECKOUT_API ULCOEndingRouteWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void Open();
+	void Open(FName InEndingID);
 	FSimpleDelegate OnMainMenu;
 	TDelegate<bool()> OnRetry;
 
@@ -39,6 +39,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFont> MenuFont;
 
+	FName EndingID;
 	TSharedPtr<SButton> BackButton;
 	TArray<TSharedPtr<SButton>> OptionButtons;
 	bool bShowingOptions = false;

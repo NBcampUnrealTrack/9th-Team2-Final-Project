@@ -11,6 +11,8 @@
 #include "UI/LCODialogueSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Game/LCOViewFocusComponent.h"
+#include "Engine/Level.h"
+#include "Game/LCOPropaneLeakEvent.h"
 
 ALCOMonologueTriggerVolume::ALCOMonologueTriggerVolume()
 {
@@ -67,7 +69,7 @@ void ALCOMonologueTriggerVolume::HandleBeginOverlap(UPrimitiveComponent* Overlap
 		return;
 	}
 
-	if (!Condition.IsMet(this))
+	if (!Condition.IsMet(this) || !IsBoilerLightDialogueReady())
 	{
 		// Log Test
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOMonologueTrigger] %s: Condition not met"), *GetName());
@@ -86,6 +88,10 @@ void ALCOMonologueTriggerVolume::HandleBeginOverlap(UPrimitiveComponent* Overlap
 
 void ALCOMonologueTriggerVolume::PlayMonologue()
 {
+	if (!IsBoilerLightDialogueReady())
+	{
+		return;
+	}
 	// 딜레이 중 다른 입구 볼륨이 먼저 띄웠으면 무시
 	if (bHasPlayed || IsOnceFlagSet())
 	{
@@ -191,6 +197,28 @@ void ALCOMonologueTriggerVolume::ReleaseFocus()
 	{
 		ViewFocus->StopFocus();
 	}
+}
+
+bool ALCOMonologueTriggerVolume::IsBoilerLightDialogueReady() const
+{
+	if (DialogueID != TEXT("Basement") || DialogueStartNode != TEXT("BOILER_LIGHT_01"))
+	{
+		return true;
+	}
+
+	// The outage actor already enables this volume only while the power is out.
+	if (!GetActorEnableCollision())
+	{
+		return false;
+	}
+	for (const AActor* Actor : GetLevel()->Actors)
+	{
+		if (const ALCOPropaneLeakEvent* Leak = Cast<ALCOPropaneLeakEvent>(Actor); IsValid(Leak) && Leak->IsSolved())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool ALCOMonologueTriggerVolume::IsOnceFlagSet() const

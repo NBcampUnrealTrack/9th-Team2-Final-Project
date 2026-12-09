@@ -5,6 +5,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -13,6 +14,8 @@
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -21,6 +24,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Notebook/LCONotebookTypes.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Player/LCOPlayerController.h"
@@ -28,9 +32,11 @@
 #include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOControlHints.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "UI/LCONotebookListItemWidget.h"
+#include "UObject/Package.h"
 
 namespace LCOMapScreen
 {
@@ -78,6 +84,22 @@ namespace LCOMapScreen
 	const FBox2f LegendGarden(FVector2f(410.f, 630.f), FVector2f(470.f, 690.f));
 	const FVector2f LegendTextureSize(2086.f, 1621.f);
 
+	const FVector2D DarkPlanCenter(881.f, 527.f);
+	const FVector2D DarkPlanSize(1530.f, 960.f);
+	const FVector2D FloorMaskSize(1920.f, 1080.f);
+	const FVector2D FloorCropMin(425.f, 150.f);
+	const FVector2D FloorCropSize(1070.f, 780.f);
+	const FName MainFirstFloorTexture(TEXT("T_Map_HotelNew_1F"));
+	const FName MainSecondFloorTexture(TEXT("T_Map_HotelNew_2F"));
+	const FColor DarkUIForeground(225, 221, 212);
+	const FColor DarkUIDim(144, 141, 135);
+
+	bool IsBasement(const FLCONotebookMapFloor& Floor)
+	{
+		const FString Name = Floor.FloorName.ToString();
+		return Name.StartsWith(TEXT("B")) && Name.RightChop(1).IsNumeric();
+	}
+
 	FLinearColor Lin(const FColor& Color, float Alpha = 1.f)
 	{
 		FLinearColor Result = FLinearColor::FromSRGBColor(Color);
@@ -97,6 +119,50 @@ namespace LCOMapScreen
 	FString GetCurrentLevelPackageName(const UWorld* World)
 	{
 		return World ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : FString();
+	}
+
+	void StyleFloorArrow(UButton* Button)
+	{
+		FButtonStyle Style = Button->GetStyle();
+		Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 2.f, Lin(DarkUIDim, .36f), 1.f));
+		Style.SetHovered(FSlateRoundedBoxBrush(Lin(FColor(53, 51, 47)), 2.f, Lin(DarkUIForeground, .8f), 1.f));
+		Style.SetPressed(Style.Hovered);
+		Style.SetNormalPadding(FMargin(0.f));
+		Style.SetPressedPadding(FMargin(0.f));
+		Button->SetStyle(Style);
+	}
+}
+
+ULCOMapRoomButton::ULCOMapRoomButton(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	InitIsFocusable(false);
+}
+
+void ULCOMapRoomButton::SetRoom(ULCOMapScreenWidget* InMap, int32 InIndex)
+{
+	Map = InMap;
+	Index = InIndex;
+	OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHovered);
+	OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleUnhovered);
+}
+
+void ULCOMapRoomButton::HandleHovered()
+{
+	if (ULCOMapScreenWidget* Widget = Map.Get())
+	{
+		Widget->HoveredRoomIndex = Index;
+		Widget->SetFloorControlsFocused(false);
+		Widget->RefreshRoomHighlight();
+	}
+}
+
+void ULCOMapRoomButton::HandleUnhovered()
+{
+	if (ULCOMapScreenWidget* Widget = Map.Get(); Widget && Widget->HoveredRoomIndex == Index)
+	{
+		Widget->HoveredRoomIndex = INDEX_NONE;
+		Widget->RefreshRoomHighlight();
 	}
 }
 
@@ -309,12 +375,36 @@ FReply ULCOMapScreenWidget::NativeOnKeyDown(const FGeometry& InGeometry, const F
 	const bool bRepeat = InKeyEvent.IsRepeat();
 
 	// M / 패드 십자키 위 / ESC / 취소 키 / 패드 일시정지 키: 지도만 닫음 (ESC가 일시정지 메뉴로 넘어가지 않음)
-	if (Key == EKeys::M || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key)
+	if (Key == EKeys::M || (!bDarkMap && Key == EKeys::Gamepad_DPad_Up) || Key == EKeys::Escape || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key)
 		|| Key == ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("PadPause")))
 	{
 		if (!bRepeat)
 		{
 			CloseMap();
+		}
+		return FReply::Handled();
+	}
+
+	if (bDarkMap)
+	{
+		const bool bUp = Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_LeftStick_Up;
+		const bool bDown = Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down;
+		const bool bRight = Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right;
+		const bool bLeft = Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left;
+		if (bUp || bDown)
+		{
+			HandleGamepadFloorDirection(bUp ? -1 : 1);
+		}
+		else if (bRight && RoomButtons.Num() > 0 && NavigatedRoomIndex == INDEX_NONE)
+		{
+			NavigateRoomIndex(1);
+		}
+		else if (bLeft && NavigatedRoomIndex != INDEX_NONE)
+		{
+			NavigatedRoomIndex = INDEX_NONE;
+			HoveredRoomIndex = INDEX_NONE;
+			RefreshRoomHighlight();
+			SetFloorControlsFocused(true);
 		}
 		return FReply::Handled();
 	}
@@ -392,11 +482,46 @@ void ULCOMapScreenWidget::HandleFloorClicked(int32 ItemIndex)
 	SetKeyboardFocus();
 }
 
+void ULCOMapScreenWidget::HandleFloorUp()
+{
+	StepFloor(-1);
+}
+
+void ULCOMapScreenWidget::HandleFloorDown()
+{
+	StepFloor(1);
+}
+
+bool ULCOMapScreenWidget::HandleGamepadFloorDirection(int32 Direction)
+{
+	if (bDarkMap && IsMapOpen())
+	{
+		if (NavigatedRoomIndex == INDEX_NONE)
+		{
+			StepFloor(Direction);
+			SetFloorControlsFocused(true);
+		}
+		else
+		{
+			NavigateRoomIndex(Direction);
+		}
+		return true;
+	}
+	return false;
+}
+
 void ULCOMapScreenWidget::HandleLanguageChanged(FName NewLanguage)
 {
 	RefreshTexts();
 	if (IsInViewport())
 	{
+		if (bDarkMap)
+		{
+			RefreshFloorArrows();
+			RebuildRoomLabels();
+			UpdatePlayerMarker();
+			return;
+		}
 		const int32 Area = SelectedAreaIndex;
 		const int32 Floor = SelectedFloorIndex;
 		RebuildAreaTabs();
@@ -454,12 +579,19 @@ void ULCOMapScreenWidget::BuildWidgetTree()
 	PenFont = FSlateFontInfo(PenFontObject, 20);
 	PlanTitleFont = FSlateFontInfo(TitleFontObject, 17);
 
+	if (!bUseLegacyMap)
+	{
+		MainFirstFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_1F.T_Map_Hotel_FloorMask_1F"));
+		MainSecondFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_2F.T_Map_Hotel_FloorMask_2F"));
+		bDarkMap = MainFirstFloorMask && MainSecondFloorMask;
+	}
+
 	RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MapRoot"));
 	WidgetTree->RootWidget = RootCanvas;
 
 	// 화면 전체를 어둡게 덮는 배경 (뒤 화면 클릭도 막음)
 	UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MapBackdrop"));
-	Backdrop->SetBrushColor(BackdropColor);
+	Backdrop->SetBrushColor(bDarkMap ? FLinearColor(0.f, 0.f, 0.f, .83f) : BackdropColor);
 	if (UCanvasPanelSlot* BackdropSlot = RootCanvas->AddChildToCanvas(Backdrop))
 	{
 		BackdropSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -480,6 +612,12 @@ void ULCOMapScreenWidget::BuildWidgetTree()
 	ScaleBox->AddChild(ScreenSizeBox);
 	ScreenCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MapScreenCanvas"));
 	ScreenSizeBox->AddChild(ScreenCanvas);
+
+	if (bDarkMap)
+	{
+		BuildDarkMap();
+		return;
+	}
 
 	BuildBlueprintSheet();
 	BuildSidePanel();
@@ -701,6 +839,120 @@ void ULCOMapScreenWidget::BuildSidePanel()
 	}
 }
 
+void ULCOMapScreenWidget::BuildDarkMap()
+{
+	using namespace LCOMapScreen;
+
+	auto Place = [this](UWidget* Widget, const FVector2D& Position, const FVector2D& Size)
+	{
+		UCanvasPanelSlot* CanvasSlot = ScreenCanvas->AddChildToCanvas(Widget);
+		CanvasSlot->SetPosition(Position);
+		CanvasSlot->SetSize(Size);
+	};
+	const FVector2D PlanPosition = DarkPlanCenter - DarkPlanSize * .5f;
+	LowerFloorImage = AddImage(ScreenCanvas, nullptr, PlanPosition, DarkPlanSize);
+	MapImage = AddImage(ScreenCanvas, nullptr, PlanPosition, DarkPlanSize);
+	LabelCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MapLabels"));
+	LabelCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Place(LabelCanvas, PlanPosition, DarkPlanSize);
+
+	NoMapText = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 26), Lin(DarkUIForeground));
+	NoMapText->SetJustification(ETextJustify::Center);
+	Place(NoMapText, FVector2D(420.f, 515.f), FVector2D(1080.f, 52.f));
+
+	auto MakeArrow = [this, &Place](const TCHAR* Glyph, float Y)
+	{
+		UButton* Button = WidgetTree->ConstructWidget<ULCONotebookTagButton>(ULCONotebookTagButton::StaticClass());
+		StyleFloorArrow(Button);
+		UTextBlock* Arrow = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 28), Lin(DarkUIForeground));
+		Arrow->SetText(FText::AsCultureInvariant(Glyph));
+		Arrow->SetJustification(ETextJustify::Center);
+		Button->AddChild(Arrow);
+		Place(Button, FVector2D(136.f, Y), FVector2D(54.f, 48.f));
+		return Button;
+	};
+	FloorFocusFrame = AddImage(ScreenCanvas, nullptr, FVector2D(122.f, 413.f), FVector2D(82.f, 220.f));
+	FloorFocusFrame->SetBrush(FSlateRoundedBoxBrush(Lin(FColor(225, 198, 146), .055f), 3.f,
+		Lin(FColor(225, 198, 146), .78f), 1.5f));
+	FloorFocusFrame->SetVisibility(ESlateVisibility::Collapsed);
+	FloorUpButton = MakeArrow(TEXT("↑"), 426.f);
+	FloorUpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleFloorUp);
+	FloorDownButton = MakeArrow(TEXT("↓"), 572.f);
+	FloorDownButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleFloorDown);
+	BrowsedFloorText = MakeText(PlanTitleFont, Lin(DarkUIForeground));
+	BrowsedFloorText->SetJustification(ETextJustify::Center);
+	Place(BrowsedFloorText, FVector2D(86.f, 511.f), FVector2D(154.f, 34.f));
+
+	LocationText = MakeText(PlanTitleFont, Lin(DarkUIForeground));
+	LocationText->SetJustification(ETextJustify::Right);
+	Place(LocationText, FVector2D(1070.f, 63.f), FVector2D(778.f, 36.f));
+
+	RoomIndexBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MapRoomIndex"));
+	UCanvasPanelSlot* IndexSlot = ScreenCanvas->AddChildToCanvas(RoomIndexBox);
+	IndexSlot->SetPosition(FVector2D(1536.f, 534.f));
+	IndexSlot->SetAlignment(FVector2D(0.f, .5f));
+	IndexSlot->SetAutoSize(true);
+
+	CloseButton = WidgetTree->ConstructWidget<ULCONotebookTagButton>(ULCONotebookTagButton::StaticClass(), TEXT("MapCloseButton"));
+	FButtonStyle CloseStyle = CloseButton->GetStyle();
+	const FSlateRoundedBoxBrush ClearBrush(FLinearColor::Transparent, 0.f);
+	CloseStyle.SetNormal(ClearBrush).SetHovered(ClearBrush).SetPressed(ClearBrush);
+	CloseStyle.SetNormalPadding(FMargin(0.f)).SetPressedPadding(FMargin(0.f));
+	CloseButton->SetStyle(CloseStyle);
+
+	UHorizontalBox* CloseRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	auto AddKeycap = [this, CloseRow](TObjectPtr<UTextBlock>& KeyLabel)
+	{
+		UBorder* Cap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Cap->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 1.f, Lin(DarkUIForeground, .50f), 1.f));
+		Cap->SetPadding(FMargin(5.f, 1.f));
+		KeyLabel = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 14), Lin(DarkUIForeground));
+		Cap->SetContent(KeyLabel);
+		UHorizontalBoxSlot* CapSlot = CloseRow->AddChildToHorizontalBox(Cap);
+		CapSlot->SetPadding(FMargin(0.f, 0.f, 5.f, 0.f));
+		CapSlot->SetVerticalAlignment(VAlign_Center);
+		return Cap;
+	};
+	AddKeycap(ClosePrimaryKey);
+	CloseSecondaryCap = AddKeycap(CloseSecondaryKey);
+	CloseHintText = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 15), Lin(DarkUIDim));
+	CloseRow->AddChildToHorizontalBox(CloseHintText)->SetVerticalAlignment(VAlign_Center);
+	CloseButton->AddChild(CloseRow);
+	CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCloseClicked);
+	UCanvasPanelSlot* CloseSlot = ScreenCanvas->AddChildToCanvas(CloseButton);
+	CloseSlot->SetPosition(FVector2D(60.f, 1015.f));
+	CloseSlot->SetAutoSize(true);
+
+	if (UMaterialInterface* Lines = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Maps/M_Map_PlanLines.M_Map_PlanLines")))
+	{
+		DarkPlanLineMaterial = UMaterialInstanceDynamic::Create(Lines, this);
+	}
+	UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Maps/M_Map_FloorOutlineLayered.M_Map_FloorOutlineLayered"));
+	if (!Outline)
+	{
+		Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Maps/M_Map_FloorOutlineSmooth.M_Map_FloorOutlineSmooth"));
+	}
+	if (!Outline)
+	{
+		Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Maps/M_Map_FloorOutline.M_Map_FloorOutline"));
+	}
+	if (Outline)
+	{
+		DarkMainFloorMaterial = UMaterialInstanceDynamic::Create(Outline, this);
+		DarkLowerFloorMaterial = UMaterialInstanceDynamic::Create(Outline, this);
+		for (UMaterialInstanceDynamic* Material : { DarkMainFloorMaterial.Get(), DarkLowerFloorMaterial.Get() })
+		{
+			const FVector2D CropMin = FloorCropMin / FloorMaskSize;
+			const FVector2D CropScale = FloorCropSize / FloorMaskSize;
+			Material->SetVectorParameterValue(TEXT("CropMin"), FLinearColor(CropMin.X, CropMin.Y, 0.f));
+			Material->SetVectorParameterValue(TEXT("CropScale"), FLinearColor(CropScale.X, CropScale.Y, 0.f));
+		}
+		DarkLowerFloorMaterial->SetScalarParameterValue(TEXT("Underlay"), 1.f);
+		DarkLowerFloorMaterial->SetTextureParameterValue(TEXT("UpperPlan"), MainSecondFloorMask);
+	}
+	DarkPlayerPositionMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Maps/M_Map_PlayerPosition.M_Map_PlayerPosition"));
+}
+
 // ======================================================================
 // 구역 / 층
 // ======================================================================
@@ -755,6 +1007,12 @@ int32 ULCOMapScreenWidget::FindDefaultFloor(const FLCONotebookMapArea& Area)
 
 void ULCOMapScreenWidget::RebuildAreaTabs()
 {
+	if (bDarkMap)
+	{
+		OpenLocalMap();
+		return;
+	}
+
 	if (!AreaTabBox)
 	{
 		return;
@@ -855,11 +1113,92 @@ void ULCOMapScreenWidget::RebuildFloorTabs()
 		}
 		Item->SetItemData(i, Area->Floors[i].FloorName, false);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleFloorClicked);
-		if (UHorizontalBoxSlot* ItemSlot = FloorTabBox->AddChildToHorizontalBox(Item))
+		if (UHorizontalBoxSlot* ItemSlot = CastChecked<UHorizontalBox>(FloorTabBox)->AddChildToHorizontalBox(Item))
 		{
 			ItemSlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
 			ItemSlot->SetVerticalAlignment(VAlign_Center);
 		}
+	}
+}
+
+FText ULCOMapScreenWidget::GetFloorDisplayName(const FLCONotebookMapFloor& Floor) const
+{
+	const FString Name = Floor.FloorName.ToString();
+	if (Name == TEXT("1F"))
+	{
+		return GetUITextOrDefault(TEXT("MAP_SCREEN_FIRST_FLOOR"), Floor.FloorName);
+	}
+	if (Name == TEXT("2F"))
+	{
+		return GetUITextOrDefault(TEXT("MAP_SCREEN_SECOND_FLOOR"), Floor.FloorName);
+	}
+	return Floor.FloorName;
+}
+
+void ULCOMapScreenWidget::OpenLocalMap()
+{
+	RefreshPlayerLocation();
+	SelectedAreaIndex = PlayerAreaIndex;
+	SelectedFloorIndex = PlayerFloorIndex;
+	const FLCONotebookMapFloor* Floor = GetSelectedFloor();
+	if (Floor && Floor->MapImage && !LCOMapScreen::IsBasement(*Floor))
+	{
+		SelectFloor(SelectedFloorIndex);
+	}
+	else
+	{
+		SelectedAreaIndex = INDEX_NONE;
+		SelectedFloorIndex = INDEX_NONE;
+		ShowMapImage(nullptr);
+		RebuildRoomLabels();
+		RefreshFloorArrows();
+	}
+	UpdateLocationText();
+	SetFloorControlsFocused(LCOControlHints::UsesGamepad(this));
+}
+
+void ULCOMapScreenWidget::SetFloorControlsFocused(bool bFocused)
+{
+	if (FloorFocusFrame)
+	{
+		const bool bShow = bFocused && (FindAdjacentFloor(-1) != INDEX_NONE || FindAdjacentFloor(1) != INDEX_NONE);
+		FloorFocusFrame->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		BrowsedFloorText->SetColorAndOpacity(FSlateColor(LCOMapScreen::Lin(
+			bShow ? FColor(238, 211, 155) : LCOMapScreen::DarkUIForeground)));
+	}
+}
+
+int32 ULCOMapScreenWidget::FindAdjacentFloor(int32 Direction) const
+{
+	const FLCONotebookMapArea* Area = GetSelectedArea();
+	if (Direction == 0 || !Area || !Area->Floors.IsValidIndex(SelectedFloorIndex))
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Index = SelectedFloorIndex + Direction; Area->Floors.IsValidIndex(Index); Index += Direction)
+	{
+		const FLCONotebookMapFloor& Floor = Area->Floors[Index];
+		if (Floor.MapImage && !LCOMapScreen::IsBasement(Floor))
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+void ULCOMapScreenWidget::RefreshFloorArrows()
+{
+	const FLCONotebookMapFloor* Floor = GetSelectedFloor();
+	const ESlateVisibility ArrowVisibility = Floor ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	FloorUpButton->SetVisibility(ArrowVisibility);
+	FloorDownButton->SetVisibility(ArrowVisibility);
+	FloorUpButton->SetIsEnabled(FindAdjacentFloor(-1) != INDEX_NONE);
+	FloorDownButton->SetIsEnabled(FindAdjacentFloor(1) != INDEX_NONE);
+	BrowsedFloorText->SetVisibility(Floor ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	NoMapText->SetVisibility(Floor ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (Floor)
+	{
+		BrowsedFloorText->SetText(GetFloorDisplayName(*Floor));
 	}
 }
 
@@ -923,6 +1262,10 @@ void ULCOMapScreenWidget::SelectFloor(int32 FloorIndex)
 	}
 
 	SelectedFloorIndex = FloorIndex;
+	if (bDarkMap)
+	{
+		RefreshFloorArrows();
+	}
 	for (int32 i = 0; i < FloorItems.Num(); ++i)
 	{
 		if (FloorItems[i])
@@ -941,6 +1284,16 @@ void ULCOMapScreenWidget::SelectFloor(int32 FloorIndex)
 
 void ULCOMapScreenWidget::StepFloor(int32 Direction)
 {
+	if (bDarkMap)
+	{
+		const int32 FloorIndex = FindAdjacentFloor(Direction);
+		if (FloorIndex != INDEX_NONE)
+		{
+			SelectFloor(FloorIndex);
+		}
+		return;
+	}
+
 	const FLCONotebookMapArea* Area = GetSelectedArea();
 	if (!Area || Area->Floors.Num() <= 1)
 	{
@@ -978,6 +1331,12 @@ void ULCOMapScreenWidget::StepArea(int32 Direction)
 void ULCOMapScreenWidget::ShowMapImage(UTexture2D* Texture)
 {
 	using namespace LCOMapScreen;
+
+	if (bDarkMap)
+	{
+		ShowDarkMapImage(Texture);
+		return;
+	}
 
 	// 이미지 비율을 유지하며 (MaxMapWidth x MapHeight) 안에 맞춤
 	FVector2D DrawSize(MaxMapWidth, MapHeight);
@@ -1064,6 +1423,94 @@ void ULCOMapScreenWidget::ShowMapImage(UTexture2D* Texture)
 	Place(Stamp, SheetPos + SheetSize - FVector2D(115.f, 40.f));
 }
 
+void ULCOMapScreenWidget::ShowDarkMapImage(UTexture2D* LegacyTexture)
+{
+	using namespace LCOMapScreen;
+
+	const FName TextureName = LegacyTexture ? LegacyTexture->GetFName() : NAME_None;
+	const bool bFirstFloor = TextureName == MainFirstFloorTexture;
+	const bool bSecondFloor = TextureName == MainSecondFloorTexture;
+	bShowingMainFloorMask = bFirstFloor || bSecondFloor;
+	UTexture2D* Texture = bShowingMainFloorMask
+		? (bSecondFloor ? MainSecondFloorMask.Get() : MainFirstFloorMask.Get())
+		: LegacyTexture;
+	MapDrawSize = DarkPlanSize;
+	if (Texture)
+	{
+		const FVector2D SourceSize = bShowingMainFloorMask ? FloorCropSize : FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+		MapDrawSize = SourceSize * FMath::Min(DarkPlanSize.X / SourceSize.X, DarkPlanSize.Y / SourceSize.Y);
+	}
+
+	const FVector2D Position = DarkPlanCenter - MapDrawSize * .5f;
+	for (UWidget* Widget : { static_cast<UWidget*>(MapImage.Get()), static_cast<UWidget*>(LowerFloorImage.Get()), static_cast<UWidget*>(LabelCanvas.Get()) })
+	{
+		UCanvasPanelSlot* CanvasSlot = CastChecked<UCanvasPanelSlot>(Widget->Slot);
+		CanvasSlot->SetPosition(Position);
+		CanvasSlot->SetSize(MapDrawSize);
+	}
+
+	auto ApplyMaterial = [this](UImage* Layer, UMaterialInstanceDynamic* Material, UTexture2D* LayerTexture)
+	{
+		Layer->SetVisibility(LayerTexture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		if (LayerTexture)
+		{
+			Material->SetTextureParameterValue(TEXT("Plan"), LayerTexture);
+			FSlateBrush Brush;
+			Brush.SetResourceObject(Material);
+			Brush.SetImageSize(MapDrawSize);
+			Layer->SetBrush(Brush);
+			Layer->SetColorAndOpacity(FLinearColor::White);
+		}
+	};
+	if (bShowingMainFloorMask && DarkMainFloorMaterial && DarkLowerFloorMaterial)
+	{
+		ApplyMaterial(LowerFloorImage, DarkLowerFloorMaterial, bSecondFloor ? MainFirstFloorMask.Get() : nullptr);
+		ApplyMaterial(MapImage, DarkMainFloorMaterial, Texture);
+		return;
+	}
+
+	auto ApplyLayer = [this](UImage* Layer, UTexture2D* LayerTexture, const FLinearColor& Tint)
+	{
+		Layer->SetVisibility(LayerTexture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		if (!LayerTexture)
+		{
+			return;
+		}
+		FSlateBrush Brush;
+		Brush.SetResourceObject(LayerTexture);
+		Brush.SetImageSize(MapDrawSize);
+		if (bShowingMainFloorMask)
+		{
+			Brush.SetUVRegion(FBox2f(FVector2f(FloorCropMin / FloorMaskSize), FVector2f((FloorCropMin + FloorCropSize) / FloorMaskSize)));
+		}
+		Layer->SetBrush(Brush);
+		Layer->SetColorAndOpacity(Tint);
+	};
+	ApplyLayer(LowerFloorImage, bSecondFloor ? MainFirstFloorMask.Get() : nullptr, Lin(FColor(151, 151, 148), .11f));
+	if (Texture && !bShowingMainFloorMask && DarkPlanLineMaterial)
+	{
+		ApplyMaterial(MapImage, DarkPlanLineMaterial, Texture);
+	}
+	else
+	{
+		ApplyLayer(MapImage, Texture, bShowingMainFloorMask ? Lin(FColor(153, 153, 150)) : FLinearColor::White);
+	}
+}
+
+FVector2D ULCOMapScreenWidget::PlanUVToMapPixel(const FVector2D& UV) const
+{
+	using namespace LCOMapScreen;
+	if (!bShowingMainFloorMask)
+	{
+		return UV * MapDrawSize;
+	}
+
+	// Match the old plan to the new artboard using the shared stairwells and outer corridors.
+	const FVector2D OldPlanPixel = UV * FVector2D(LegendTextureSize);
+	const FVector2D MaskPixel = OldPlanPixel * .45f + FVector2D(490.f, 151.f);
+	return ((MaskPixel - FloorCropMin) / FloorCropSize) * MapDrawSize;
+}
+
 FVector2D ULCOMapScreenWidget::WorldToMapPixel(const FLCONotebookMapFloor& Floor, const FVector2D& World) const
 {
 	// FLCONotebookMapFloor::WorldToUV와 같은 계산, 지도 밖(지시선을 붙인 이름 등)도 그대로 쓰도록 0~1로 자르지 않음
@@ -1074,7 +1521,7 @@ FVector2D ULCOMapScreenWidget::WorldToMapPixel(const FLCONotebookMapFloor& Floor
 	float V = Floor.bSwapAxes ? RatioY : 1.f - RatioX;
 	if (Floor.bFlipU) { U = 1.f - U; }
 	if (Floor.bFlipV) { V = 1.f - V; }
-	return FVector2D(U, V) * MapDrawSize;
+	return PlanUVToMapPixel(FVector2D(U, V));
 }
 
 void ULCOMapScreenWidget::RebuildRoomLabels()
@@ -1087,6 +1534,19 @@ void ULCOMapScreenWidget::RebuildRoomLabels()
 	// 마커는 남기고 방 이름 / 지시선만 다시 만듦
 	LabelCanvas->ClearChildren();
 	PlayerMarker = nullptr;
+	if (bDarkMap)
+	{
+		HoveredRoomIndex = INDEX_NONE;
+		NavigatedRoomIndex = INDEX_NONE;
+		RoomKeys.Reset();
+		RoomRegions.Reset();
+		RoomButtons.Reset();
+		RoomIndexBox->ClearChildren();
+		RoomHighlightCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+		RoomHighlightCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UCanvasPanelSlot* HighlightSlot = LabelCanvas->AddChildToCanvas(RoomHighlightCanvas);
+		HighlightSlot->SetSize(MapDrawSize);
+	}
 
 	const FLCONotebookMapFloor* Floor = GetSelectedFloor();
 	if (Floor && Floor->HasWorldBounds())
@@ -1101,7 +1561,14 @@ void ULCOMapScreenWidget::RebuildRoomLabels()
 	}
 
 	PlayerMarker = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MapPlayerMarker"));
-	PlayerMarker->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/NoteBook/Textures/Deco/T_NB_MapMarker.T_NB_MapMarker")));
+	if (bDarkMap && DarkPlayerPositionMaterial)
+	{
+		PlayerMarker->SetBrushFromMaterial(DarkPlayerPositionMaterial);
+	}
+	else
+	{
+		PlayerMarker->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/NoteBook/Textures/Deco/T_NB_MapMarker.T_NB_MapMarker")));
+	}
 	PlayerMarker->SetVisibility(ESlateVisibility::Collapsed);
 	if (UCanvasPanelSlot* MarkerSlot = LabelCanvas->AddChildToCanvas(PlayerMarker))
 	{
@@ -1114,7 +1581,16 @@ void ULCOMapScreenWidget::RebuildRoomLabels()
 
 void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const FLCOMapRoomLabel& Label, FName Language)
 {
+	using namespace LCOMapScreen;
+
 	if (Label.TextKey.IsNone())
+	{
+		return;
+	}
+	const bool bSecondFloor = Floor.FloorName.EqualTo(FText::AsCultureInvariant(TEXT("2F")));
+	if (bDarkMap && (Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_GUEST") || Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOBBY")
+		|| (bSecondFloor && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOUNGE"))
+		|| (bShowingMainFloorMask && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_STORAGE"))))
 	{
 		return;
 	}
@@ -1140,10 +1616,49 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 			LeaderEnd = Override.LeaderEnd;
 		}
 	}
+	FVector2D Center = WorldToMapPixel(Floor, WorldPosition);
+	if (bShowingMainFloorMask)
+	{
+		// These compact labels are centered in the rooms of the replacement artboards.
+		static const TMap<FName, FVector2D> FirstFloorLabels = {
+			{TEXT("NOTEBOOK_MAP_ROOM_BAR"), {900.f, 243.f}},
+			{TEXT("NOTEBOOK_MAP_ROOM_ARCHIVE1"), {1051.f, 243.f}},
+		};
+		static const TMap<FName, FVector2D> SecondFloorLabels = {
+			{TEXT("NOTEBOOK_MAP_ROOM_ARCHIVE2"), {838.f, 243.f}},
+			{TEXT("NOTEBOOK_MAP_ROOM_FOODSTORAGE"), {896.f, 243.f}},
+			{TEXT("NOTEBOOK_MAP_ROOM_KITCHEN"), {977.f, 243.f}},
+			{TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"), {1042.f, 243.f}},
+		};
+		const TMap<FName, FVector2D>& Positions = bSecondFloor ? SecondFloorLabels : FirstFloorLabels;
+		if (const FVector2D* Pixel = Positions.Find(Label.TextKey))
+		{
+			Center = ((*Pixel - FloorCropMin) / FloorCropSize) * MapDrawSize;
+			bLeader = false;
+			WrapAfterWord = 0;
+		}
+	}
 	FontSize = FMath::Max(FontSize, MinRoomFontSize);
+	const FLinearColor OutlineColor = bDarkMap ? LCOMapScreen::Lin(FColor(208, 197, 176), .62f) : LeaderColor;
 
 	// 문구 + 줄바꿈 (WrapAfterWord 번째 단어 뒤에서 한 번)
 	FText Text = GetUITextOrDefault(Label.TextKey, FText::FromName(Label.TextKey));
+	if (bDarkMap && Label.TextKey != TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL"))
+	{
+		if (bShowingMainFloorMask && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_RESTROOM"))
+		{
+			// Both rooms share the Restrooms entry. These rectangles are inset from their outlines.
+			if (!RoomKeys.Contains(Label.TextKey))
+			{
+				AddIndexedRoom(Label.TextKey, Text, ArtboardRegionToMap(FBox2D({932.f, 422.f}, {1010.f, 448.f})));
+				AddIndexedRoom(Label.TextKey, Text, ArtboardRegionToMap(FBox2D({910.f, 461.f}, {988.f, 489.f})));
+			}
+			return;
+		}
+		const FVector2D RoomCenter = bLeader ? WorldToMapPixel(Floor, LeaderEnd) : Center;
+		AddIndexedRoom(Label.TextKey, Text, GetRoomRegion(Label.TextKey, bSecondFloor, RoomCenter));
+		return;
+	}
 	if (WrapAfterWord > 0)
 	{
 		TArray<FString> Words;
@@ -1156,8 +1671,6 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 		}
 	}
 
-	const FVector2D Center = WorldToMapPixel(Floor, WorldPosition);
-
 	// 지시선 (이름 가운데 → 끝점, 이름 바탕 아래에 그려짐) + 끝점 빨간 점
 	if (bLeader)
 	{
@@ -1167,7 +1680,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 		if (Length > 1.f)
 		{
 			UImage* Line = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-			Line->SetColorAndOpacity(LeaderColor);
+			Line->SetColorAndOpacity(OutlineColor);
 			Line->SetRenderTransformAngle(FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X)));
 			if (UCanvasPanelSlot* LineSlot = LabelCanvas->AddChildToCanvas(Line))
 			{
@@ -1179,39 +1692,180 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 			}
 		}
 		UImage* Dot = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		Dot->SetBrush(FSlateRoundedBoxBrush(FLinearColor(LeaderColor.R, LeaderColor.G, LeaderColor.B, 1.f), 3.5f));
+		const float DotSize = bDarkMap ? 4.f : 7.f;
+		Dot->SetBrush(FSlateRoundedBoxBrush(OutlineColor.CopyWithNewOpacity(1.f), DotSize * .5f));
 		if (UCanvasPanelSlot* DotSlot = LabelCanvas->AddChildToCanvas(Dot))
 		{
 			DotSlot->SetAutoSize(false);
-			DotSlot->SetSize(FVector2D(7.f));
+			DotSlot->SetSize(FVector2D(DotSize));
 			DotSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 			DotSlot->SetPosition(End);
 			DotSlot->SetZOrder(0);
 		}
 	}
 
-	// 이름 (반투명 청사진색 바탕 위 나눔펜, 라틴 문자 언어는 Patrick Hand로 바뀜)
-	UBorder* Chip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	Chip->SetBrush(FSlateRoundedBoxBrush(RoomChipColor, 5.f));
-	Chip->SetPadding(FMargin(5.f, 0.f, 5.f, 1.f));
-	Chip->SetHorizontalAlignment(HAlign_Center);
-	Chip->SetVerticalAlignment(VAlign_Center);
-
 	FSlateFontInfo Font = PenFont;
 	Font.Size = FontSize;
-	UTextBlock* NameText = MakeText(Font, RoomTextColor);
+	FLinearColor NameColor = RoomTextColor;
+	if (bDarkMap)
+	{
+		static const TSet<FName> MainRoomNames = {
+			TEXT("NOTEBOOK_MAP_ROOM_LOBBY"), TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"),
+			TEXT("NOTEBOOK_MAP_ROOM_MANAGER"), TEXT("NOTEBOOK_MAP_ROOM_MGMT"), TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL")
+		};
+		const bool bMainRoom = MainRoomNames.Contains(Label.TextKey);
+		const float Size = bMainRoom ? FMath::Clamp(FontSize * .63f, 14.f, 18.f) : FMath::Clamp(FontSize * .52f, 10.f, 14.f);
+		Font = FSlateFontInfo(PlanTitleFont.FontObject, Size);
+		NameColor = LCOMapScreen::Lin(bMainRoom ? FColor(243, 234, 215) : FColor(191, 183, 168));
+	}
+	UTextBlock* NameText = MakeText(Font, NameColor);
 	NameText->SetText(Text);
 	NameText->SetJustification(ETextJustify::Center);
 	// 나눔펜 줄 높이가 글자 크기의 1.15배라 두 줄 이름이 벌어지지 않게 조금 줄임
 	NameText->SetLineHeightPercentage(0.88f);
-	Chip->SetContent(NameText);
-
-	if (UCanvasPanelSlot* ChipSlot = LabelCanvas->AddChildToCanvas(Chip))
+	UWidget* LabelWidget = NameText;
+	if (bDarkMap)
 	{
-		ChipSlot->SetAutoSize(true);
-		ChipSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-		ChipSlot->SetPosition(Center);
-		ChipSlot->SetZOrder(1);
+		NameText->SetShadowOffset(FVector2D(0.f, 1.5f));
+		NameText->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, .94f));
+	}
+	else
+	{
+		UBorder* Chip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Chip->SetBrush(FSlateRoundedBoxBrush(RoomChipColor, 3.f));
+		Chip->SetPadding(FMargin(5.f, 0.f, 5.f, 1.f));
+		Chip->SetHorizontalAlignment(HAlign_Center);
+		Chip->SetVerticalAlignment(VAlign_Center);
+		Chip->SetContent(NameText);
+		LabelWidget = Chip;
+	}
+
+	if (UCanvasPanelSlot* LabelSlot = LabelCanvas->AddChildToCanvas(LabelWidget))
+	{
+		LabelSlot->SetAutoSize(true);
+		LabelSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		LabelSlot->SetPosition(Center);
+		LabelSlot->SetZOrder(1);
+	}
+}
+
+FBox2D ULCOMapScreenWidget::ArtboardRegionToMap(const FBox2D& Region) const
+{
+	using namespace LCOMapScreen;
+	return FBox2D(((Region.Min - FloorCropMin) / FloorCropSize) * MapDrawSize,
+		((Region.Max - FloorCropMin) / FloorCropSize) * MapDrawSize);
+}
+
+FBox2D ULCOMapScreenWidget::GetRoomRegion(FName Key, bool bSecondFloor, const FVector2D& Center) const
+{
+	static const TMap<FName, FBox2D> FirstFloorRegions = {
+		{TEXT("NOTEBOOK_MAP_ROOM_BAR"), {{841.f, 216.f}, {959.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_ARCHIVE1"), {{996.f, 216.f}, {1107.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_SUPPLY"), {{794.f, 500.f}, {867.f, 533.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_OFFICE"), {{794.f, 538.f}, {867.f, 591.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_MANAGER"), {{1053.f, 538.f}, {1126.f, 591.f}}},
+	};
+	static const TMap<FName, FBox2D> SecondFloorRegions = {
+		{TEXT("NOTEBOOK_MAP_ROOM_ARCHIVE2"), {{811.f, 216.f}, {862.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_FOODSTORAGE"), {{872.f, 216.f}, {922.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_KITCHEN"), {{954.f, 216.f}, {995.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"), {{997.f, 216.f}, {1071.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_MGMT"), {{794.f, 500.f}, {842.f, 532.f}}},
+	};
+	if (bShowingMainFloorMask)
+	{
+		const TMap<FName, FBox2D>& Regions = bSecondFloor ? SecondFloorRegions : FirstFloorRegions;
+		const FBox2D* Region = Regions.Find(Key);
+		const FBox2D Garden = Center.X < MapDrawSize.X * .5f
+			? FBox2D({656.f, 418.f}, {784.f, 685.f}) : FBox2D({1137.f, 418.f}, {1264.f, 685.f});
+		if (Key == TEXT("NOTEBOOK_MAP_ROOM_GARDEN") && !bSecondFloor)
+		{
+			Region = &Garden;
+		}
+		if (Region)
+		{
+			return ArtboardRegionToMap(*Region);
+		}
+	}
+	return FBox2D(Center - FVector2D(9.f), Center + FVector2D(9.f));
+}
+
+void ULCOMapScreenWidget::AddIndexedRoom(FName Key, const FText& Name, const FBox2D& Region)
+{
+	using namespace LCOMapScreen;
+	const int32 ExistingIndex = RoomKeys.IndexOfByKey(Key);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		RoomRegions[ExistingIndex].Add(Region);
+		return;
+	}
+
+	const int32 Index = RoomKeys.Add(Key);
+	RoomRegions.AddDefaulted_GetRef().Add(Region);
+	ULCOMapRoomButton* Button = WidgetTree->ConstructWidget<ULCOMapRoomButton>(ULCOMapRoomButton::StaticClass());
+	RoomButtons.Add(Button);
+	Button->SetRoom(this, Index);
+	StyleFloorArrow(Button);
+	FButtonStyle Style = Button->GetStyle();
+	Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 2.f));
+	Button->SetStyle(Style);
+
+	UTextBlock* Text = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 18), Lin(DarkUIForeground));
+	Text->SetText(Name);
+	Text->SetWrapTextAt(262.f);
+	Text->SetAutoWrapText(true);
+	USizeBox* Row = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	Row->SetWidthOverride(290.f);
+	Row->SetMinDesiredHeight(38.f);
+	Row->AddChild(Text);
+	UButtonSlot* ContentSlot = CastChecked<UButtonSlot>(Button->AddChild(Row));
+	ContentSlot->SetPadding(FMargin(16.f, 2.f, 10.f, 2.f));
+	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+	ContentSlot->SetVerticalAlignment(VAlign_Center);
+	UVerticalBoxSlot* RoomSlot = RoomIndexBox->AddChildToVerticalBox(Button);
+	RoomSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 7.f));
+}
+
+void ULCOMapScreenWidget::NavigateRoomIndex(int32 Direction)
+{
+	if (RoomButtons.Num() == 0)
+	{
+		return;
+	}
+	NavigatedRoomIndex = FMath::Clamp(NavigatedRoomIndex + Direction, 0, RoomButtons.Num() - 1);
+	HoveredRoomIndex = INDEX_NONE;
+	SetFloorControlsFocused(false);
+	RefreshRoomHighlight();
+}
+
+void ULCOMapScreenWidget::RefreshRoomHighlight()
+{
+	using namespace LCOMapScreen;
+	if (!RoomHighlightCanvas)
+	{
+		return;
+	}
+	const int32 Index = HoveredRoomIndex != INDEX_NONE ? HoveredRoomIndex : NavigatedRoomIndex;
+	const FLinearColor Accent = Lin(FColor(230, 203, 152));
+	RoomHighlightCanvas->ClearChildren();
+	for (int32 Row = 0; Row < RoomButtons.Num(); ++Row)
+	{
+		UButton* Button = RoomButtons[Row];
+		const bool bActive = Row == Index;
+		FButtonStyle Style = Button->GetStyle();
+		const FLinearColor Fill = bActive ? Accent.CopyWithNewOpacity(.16f) : FLinearColor::Transparent;
+		const FLinearColor Border = bActive ? Accent.CopyWithNewOpacity(.74f) : FLinearColor::Transparent;
+		Style.SetNormal(FSlateRoundedBoxBrush(Fill, 2.f, Border, 1.f));
+		Button->SetStyle(Style);
+	}
+	if (RoomRegions.IsValidIndex(Index))
+	{
+		for (const FBox2D& Region : RoomRegions[Index])
+		{
+			const FVector2D Size = Region.GetSize();
+			UImage* Highlight = AddImage(RoomHighlightCanvas, nullptr, Region.Min, Size);
+			Highlight->SetBrush(FSlateRoundedBoxBrush(Accent.CopyWithNewOpacity(.24f), Size.X <= 18.f ? 9.f : 2.f, Accent, 1.5f));
+		}
 	}
 }
 
@@ -1275,23 +1929,30 @@ void ULCOMapScreenWidget::UpdatePlayerMarker()
 		return;
 	}
 
-	// 플레이어가 있는 층을 보고 있을 때만 마커 표시
 	const FLCONotebookMapFloor* Floor = GetSelectedFloor();
+	const FLCONotebookMapArea* Area = GetSelectedArea();
+	const FLCONotebookMapFloor* PlayerFloor = Area && SelectedAreaIndex == PlayerAreaIndex && Area->Floors.IsValidIndex(PlayerFloorIndex)
+		? &Area->Floors[PlayerFloorIndex] : nullptr;
+	const bool bOnViewedFloor = PlayerFloor && PlayerFloor == Floor;
+	const bool bOnOtherMainFloor = bShowingMainFloorMask && !bOnViewedFloor && PlayerFloor && PlayerFloor->MapImage
+		&& (PlayerFloor->MapImage->GetFName() == LCOMapScreen::MainFirstFloorTexture
+			|| PlayerFloor->MapImage->GetFName() == LCOMapScreen::MainSecondFloorTexture);
 	FVector Location;
 	float Yaw = 0.f;
-	const bool bShowMarker = Floor && SelectedAreaIndex == PlayerAreaIndex && SelectedFloorIndex == PlayerFloorIndex && GetPlayerView(Location, Yaw);
+	const bool bShowMarker = (bOnViewedFloor || bOnOtherMainFloor) && GetPlayerView(Location, Yaw);
 	PlayerMarker->SetVisibility(bShowMarker ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (!bShowMarker)
 	{
 		return;
 	}
 
+	PlayerMarker->SetRenderOpacity(bOnOtherMainFloor ? .42f : 1.f);
 	if (UCanvasPanelSlot* MarkerSlot = Cast<UCanvasPanelSlot>(PlayerMarker->Slot))
 	{
-		MarkerSlot->SetPosition(Floor->WorldToUV(Location) * MapDrawSize);
+		MarkerSlot->SetPosition(PlanUVToMapPixel(PlayerFloor->WorldToUV(Location)));
 	}
 	// 마커 이미지는 위쪽을 가리키는 화살표 기준
-	PlayerMarker->SetRenderTransformAngle(Yaw + Floor->MarkerYawOffset);
+	PlayerMarker->SetRenderTransformAngle(Yaw + PlayerFloor->MarkerYawOffset);
 }
 
 // ======================================================================
@@ -1354,7 +2015,16 @@ void ULCOMapScreenWidget::RefreshTexts()
 	}
 	if (CloseHintText)
 	{
-		CloseHintText->SetText(GetUITextOrDefault(TEXT("KEYHINT_CLOSE"), FText::FromString(TEXT("닫기"))));
+		const FText Label = GetUITextOrDefault(TEXT("KEYHINT_CLOSE"), FText::FromString(TEXT("닫기")));
+		CloseHintText->SetText(Label);
+		if (bDarkMap)
+		{
+			const bool bGamepad = LCOControlHints::UsesGamepad(this);
+			ClosePrimaryKey->SetText(bGamepad ? LCOControlHints::GetBackKeyDisplayText(this) : FText::AsCultureInvariant(TEXT("Esc")));
+			CloseSecondaryKey->SetText(GetUITextOrDefault(TEXT("PHONE_TUT_KEY_RMB"), FText::AsCultureInvariant(TEXT("RMB"))));
+			CloseSecondaryCap->SetVisibility(bGamepad ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+			NoMapText->SetText(GetUITextOrDefault(TEXT("MAP_SCREEN_NO_INFORMATION"), FText::FromString(TEXT("정보 없음"))));
+		}
 	}
 	UpdatePlanTitle();
 	UpdateLocationText();
@@ -1397,7 +2067,19 @@ void ULCOMapScreenWidget::UpdateLocationText()
 	{
 		const FLCONotebookMapArea& Area = LoadedMapData->Areas[PlayerAreaIndex];
 		const FText Format = GetUITextOrDefault(TEXT("NOTEBOOK_MAP_CURRENT_LOCATION"), FText::FromString(TEXT("현재 위치: {0} {1}")));
-		LocationText->SetText(FText::Format(Format, GetAreaDisplayName(Area.AreaName), Area.Floors[PlayerFloorIndex].FloorName));
+		const FLCONotebookMapFloor& PlayerFloor = Area.Floors[PlayerFloorIndex];
+		if (bDarkMap && LCOMapScreen::IsBasement(PlayerFloor))
+		{
+			LocationText->SetVisibility(ESlateVisibility::Collapsed);
+			return;
+		}
+		LocationText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		LocationText->SetText(FText::Format(Format, GetAreaDisplayName(Area.AreaName),
+			bDarkMap ? GetFloorDisplayName(PlayerFloor) : PlayerFloor.FloorName));
+	}
+	else if (bDarkMap)
+	{
+		LocationText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	else
 	{

@@ -2,21 +2,48 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/Button.h"
 #include "Fonts/SlateFontInfo.h"
 #include "LCOMapScreenWidget.generated.h"
 
 class APlayerController;
+class UBorder;
 class UButton;
 class UCanvasPanel;
 class UHorizontalBox;
 class UImage;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UPanelWidget;
 class UTextBlock;
 class UTexture2D;
+class UVerticalBox;
+class ULCOMapScreenWidget;
 class ULCONotebookListItemWidget;
 class ULCONotebookMapData;
 struct FLCONotebookMapArea;
 struct FLCONotebookMapFloor;
 struct FLCOMapRoomLabel;
+
+UCLASS()
+class ULCOMapRoomButton : public UButton
+{
+	GENERATED_BODY()
+
+public:
+	explicit ULCOMapRoomButton(const FObjectInitializer& ObjectInitializer);
+	void SetRoom(ULCOMapScreenWidget* InMap, int32 InIndex);
+
+private:
+	UFUNCTION()
+	void HandleHovered();
+
+	UFUNCTION()
+	void HandleUnhovered();
+
+	TWeakObjectPtr<ULCOMapScreenWidget> Map;
+	int32 Index = INDEX_NONE;
+};
 
 /**
  * M 키 지도 화면 (전체 화면, 1920x1080 기준으로 만들고 화면 크기에 맞춰 늘이고 줄임)
@@ -47,6 +74,7 @@ public:
 	void OpenMap();
 	void CloseMap();
 	bool IsMapOpen() const { return IsInViewport(); }
+	bool HandleGamepadFloorDirection(int32 Direction);
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -61,6 +89,10 @@ protected:
 	// 수첩 압수 구간에도 지도를 열 수 있는지 (false로 바꾸면 압수 구간에는 M을 눌러도 열리지 않음)
 	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|MapScreen")
 	bool bOpenWhileNotebookConfiscated = true;
+
+	// Game.ini의 LCOMapScreenWidget 섹션에서 이전 청사진 화면으로 복원할 수 있음.
+	UPROPERTY(Config, EditDefaultsOnly, Category = "LCO|MapScreen")
+	bool bUseLegacyMap = false;
 
 	// 지도 데이터 (구역 / 층 / 지도 이미지 / 월드 범위 / 방 이름)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|MapScreen")
@@ -102,10 +134,18 @@ protected:
 	FText PlanTitleDefaultFormat = FText::FromString(TEXT("HOTEL HOSTIA — {0} PLAN"));
 
 private:
+	friend class ULCOMapRoomButton;
+
 	// ----- 구성 -----
 	void BuildWidgetTree();
 	void BuildBlueprintSheet();
 	void BuildSidePanel();
+	void BuildDarkMap();
+	void OpenLocalMap();
+	void RefreshFloorArrows();
+	void SetFloorControlsFocused(bool bFocused);
+	int32 FindAdjacentFloor(int32 Direction) const;
+	FText GetFloorDisplayName(const FLCONotebookMapFloor& Floor) const;
 	UTextBlock* MakeText(const FSlateFontInfo& Font, const FLinearColor& Color);
 	UImage* AddImage(UCanvasPanel* Canvas, UTexture2D* Texture, const FVector2D& Position, const FVector2D& Size, float Angle = 0.f);
 	UImage* AddSolid(UCanvasPanel* Canvas, const FLinearColor& Color, const FVector2D& Position, const FVector2D& Size);
@@ -124,8 +164,15 @@ private:
 
 	// ----- 지도 / 방 이름 / 마커 -----
 	void ShowMapImage(UTexture2D* Texture);
+	void ShowDarkMapImage(UTexture2D* LegacyTexture);
+	FVector2D PlanUVToMapPixel(const FVector2D& UV) const;
 	void RebuildRoomLabels();
 	void AddRoomLabel(const FLCONotebookMapFloor& Floor, const FLCOMapRoomLabel& Label, FName Language);
+	void AddIndexedRoom(FName Key, const FText& Name, const FBox2D& Region);
+	void NavigateRoomIndex(int32 Direction);
+	void RefreshRoomHighlight();
+	FBox2D GetRoomRegion(FName Key, bool bSecondFloor, const FVector2D& Center) const;
+	FBox2D ArtboardRegionToMap(const FBox2D& Region) const;
 	FVector2D WorldToMapPixel(const FLCONotebookMapFloor& Floor, const FVector2D& World) const;
 	void UpdatePlayerMarker();
 	bool RefreshPlayerLocation();
@@ -142,6 +189,12 @@ private:
 
 	UFUNCTION()
 	void HandleCloseClicked();
+
+	UFUNCTION()
+	void HandleFloorUp();
+
+	UFUNCTION()
+	void HandleFloorDown();
 
 	UFUNCTION()
 	void HandleAreaClicked(int32 ItemIndex);
@@ -185,6 +238,20 @@ private:
 	TObjectPtr<UImage> PlayerMarker;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> RoomHighlightCanvas;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> RoomIndexBox;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ULCOMapRoomButton>> RoomButtons;
+
+	TArray<FName> RoomKeys;
+	TArray<TArray<FBox2D>> RoomRegions;
+	int32 HoveredRoomIndex = INDEX_NONE;
+	int32 NavigatedRoomIndex = INDEX_NONE;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> PlanTitleText;
 
 	UPROPERTY(Transient)
@@ -209,7 +276,52 @@ private:
 	TObjectPtr<UHorizontalBox> AreaTabBox;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UHorizontalBox> FloorTabBox;
+	TObjectPtr<UPanelWidget> FloorTabBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> LowerFloorImage;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DarkPlanLineMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DarkMainFloorMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DarkLowerFloorMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> DarkPlayerPositionMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MainFirstFloorMask;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MainSecondFloorMask;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> FloorUpButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> FloorDownButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> FloorFocusFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BrowsedFloorText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> NoMapText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ClosePrimaryKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> CloseSecondaryCap;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CloseSecondaryKey;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> LocationText;
@@ -240,6 +352,8 @@ private:
 
 	// 지금 그려진 지도 크기 (1920x1080 기준 px)
 	FVector2D MapDrawSize = FVector2D::ZeroVector;
+	bool bDarkMap = false;
+	bool bShowingMainFloorMask = false;
 
 	int32 SelectedAreaIndex = INDEX_NONE;
 	int32 SelectedFloorIndex = INDEX_NONE;

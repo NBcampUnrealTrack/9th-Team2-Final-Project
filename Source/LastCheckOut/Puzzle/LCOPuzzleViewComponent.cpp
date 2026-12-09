@@ -5,7 +5,9 @@
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOInteractionReceiver.h"
 #include "Player/LCOPlayerController.h"
+#include "Player/LCOPlayerCharacter.h"
 #include "Camera/CameraComponent.h"
+#include "Components/LightComponent.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
@@ -30,6 +32,22 @@ void ULCOPuzzleViewComponent::BeginPlay()
 	if (Owner && !Owner->IsA<ALCOPuzzleBase>())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOPuzzleView] %s is not a puzzle (F key will not enter the view)"), *GetNameSafe(Owner));
+	}
+
+	// BP에 직접 배치한 보기 조명: 평소에는 꺼 두고 보기 중에만 켬
+	PlacedViewLights.Reset();
+	if (Owner)
+	{
+		TArray<ULightComponent*> Lights;
+		Owner->GetComponents<ULightComponent>(Lights);
+		for (ULightComponent* Light : Lights)
+		{
+			if (Light && Light->ComponentHasTag(TEXT("PuzzleViewLight")))
+			{
+				Light->SetVisibility(false);
+				PlacedViewLights.Add(Light);
+			}
+		}
 	}
 }
 
@@ -80,6 +98,7 @@ bool ULCOPuzzleViewComponent::EnterView(AActor* Interactor)
 	}
 
 	PC->SetViewTargetWithBlend(Owner, ViewBlendTime);
+	BeginViewLighting(Interactor);
 
 	// 클릭 / 나가기 입력
 	if (!ViewInputComponent)
@@ -135,6 +154,7 @@ void ULCOPuzzleViewComponent::ExitView()
 
 	SetHoveredComponent(nullptr);
 	SetComponentTickEnabled(false);
+	EndViewLighting();
 
 	if (IsValid(PC))
 	{
@@ -151,6 +171,49 @@ void ULCOPuzzleViewComponent::ExitView()
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPuzzleView] %s ExitView"), *GetNameSafe(GetOwner()));
 	OnViewExited.Broadcast();
+}
+
+void ULCOPuzzleViewComponent::BeginViewLighting(AActor* Interactor)
+{
+	// 보기 조명(PuzzleViewLight 태그)이 없는 퍼즐은 그대로 둔다
+	if (PlacedViewLights.Num() == 0)
+	{
+		return;
+	}
+
+	for (const TWeakObjectPtr<ULightComponent>& Light : PlacedViewLights)
+	{
+		if (Light.IsValid())
+		{
+			Light->SetVisibility(true);
+		}
+	}
+
+	if (bSuppressPlayerFlashlight)
+	{
+		if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(Interactor))
+		{
+			Character->SetFlashlightSuppressed(true);
+			SuppressedCharacter = Character;
+		}
+	}
+}
+
+void ULCOPuzzleViewComponent::EndViewLighting()
+{
+	for (const TWeakObjectPtr<ULightComponent>& Light : PlacedViewLights)
+	{
+		if (Light.IsValid())
+		{
+			Light->SetVisibility(false);
+		}
+	}
+
+	if (ALCOPlayerCharacter* Character = SuppressedCharacter.Get())
+	{
+		Character->SetFlashlightSuppressed(false);
+	}
+	SuppressedCharacter.Reset();
 }
 
 void ULCOPuzzleViewComponent::HandlePuzzleSolved()

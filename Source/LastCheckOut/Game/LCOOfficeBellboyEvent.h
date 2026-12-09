@@ -36,8 +36,8 @@ private:
 };
 
 // 사무실 벨보이 사망 기믹
-// 1) 창밖의 Bellboy가 놓인 자리에 서서 고개를 돌려 플레이어를 쳐다본다 (몸은 천천히 따라 돎)
-// 2) 플레이어가 처음 방(RoomBox)에 들어오면 체크포인트 저장 → 시점이 벨보이로 돌아가고 EntryNode 대사
+// 1) 숨겨진 Bellboy가 열린 사무실 문에 플레이어가 접근하면 AwayPoint에서 창가까지 걸어 나온다.
+// 2) 벨보이가 창가에 도착하고 플레이어가 방 안에 있으면 체크포인트 저장 → 시점 전환 → EntryNode 대사.
 // 3) 플레이어가 RunTriggerLine을 넘어 창가 쪽으로 오고 벨보이를 보고 있으면: 엔딩 재시도 지점 저장, 벨보이가 RunEndPoint로 뛰어가 사라짐 → RunNode 대사
 // 4) 대사가 끝나고 EscapeSeconds 뒤 플레이어가 방 밖이면 이벤트 끝 (생존)
 //    방 안이면: 이동 / 시점을 문 쪽으로 고정, 벨보이가 오른쪽 복도(WalkStartPoint)에서 천천히 걸어옴 (약 2초)
@@ -103,6 +103,10 @@ protected:
 	// 방 박스 바깥 이 거리 안으로 다시 다가오면 걸어옴 (문 앞)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Watch", meta = (ClampMin = "0.0", Units = "cm"))
 	float ReturnMargin = 50.f;
+
+	// 첫 등장에만 사용하는 열린 출입문 주변 거리.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Watch", meta = (ClampMin = "0.0", Units = "cm"))
+	float FirstDoorApproachDistance = 150.f;
 
 	// 입장 대사 중 몸을 돌리는 속도
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Watch", meta = (ClampMin = "0.1"))
@@ -352,16 +356,14 @@ private:
 	};
 
 	UFUNCTION()
-	void HandleRoomOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
-		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
-
-	UFUNCTION()
 	void HandleLockedDoorInteracted(ULCOInteractComponent* Component, AActor* Interactor);
 
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);
 
 	void StartEntryTalk();
+	void BeginEntryTalk();
+	bool IsNearOpenEntry(float Distance) const;
 	bool ShouldStartRun() const;
 	void PlayEscapeLockSound();
 	void TickWatch(float DeltaSeconds);
@@ -412,7 +414,7 @@ private:
 	ACharacter* GetPlayer() const;
 	ULCODialogueSubsystem* GetDialogue() const;
 
-	EPhase Phase = EPhase::Staring;
+	EPhase Phase = EPhase::Away;
 	bool bEntrySeen = false;
 	bool bCompleted = false;
 	bool bEscaped = false;
@@ -437,6 +439,7 @@ private:
 	FTimerHandle EscapeTimer;
 	FTimerHandle StepTimer;
 	FTimerHandle SequenceTimer;
+	TWeakObjectPtr<ALCOOpenableBase> ApproachDoor;
 	TWeakObjectPtr<ALCOOpenableBase> ActiveDoor;
 	FVector CatchCameraLocation = FVector::ZeroVector;
 	FTimerHandle EndingTimer;

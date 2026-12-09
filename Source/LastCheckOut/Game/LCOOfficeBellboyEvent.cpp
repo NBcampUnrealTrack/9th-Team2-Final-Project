@@ -17,8 +17,10 @@
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/LODSyncComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -102,8 +104,20 @@ void ALCOOfficeBellboyEvent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	RoomBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleRoomOverlap);
-	if (!IsValid(Bellboy))
+	if (IsValid(Bellboy))
+	{
+		HomeLocation = Bellboy->GetActorLocation();
+		if (ULODSyncComponent* Sync = Bellboy->FindComponentByClass<ULODSyncComponent>())
+		{
+			// Map only the existing Hair component to its lower-detail cards. Face and body keep their mappings.
+			if (FLODMappingData* Hair = Sync->CustomLODMapping.Find(TEXT("Hair")); Hair && !Hair->Mapping.IsEmpty())
+			{
+				Hair->Mapping.Init(3, Hair->Mapping.Num());
+				Sync->RefreshSyncComponents();
+			}
+		}
+	}
+	else
 	{
 		UE_LOG(LogLCOCore, Warning, TEXT("[LCOOfficeBellboy] %s: Bellboy is not set"), *GetName());
 	}
@@ -118,12 +132,8 @@ void ALCOOfficeBellboyEvent::BeginPlay()
 		return;
 	}
 
-	SetBellboyActive(true);
-	SetBellboyHeadLook(GetPlayer());
-	if (IsValid(Bellboy))
-	{
-		HomeLocation = Bellboy->GetActorLocation();
-	}
+	ApproachDoor = FindDoor(PointWorld(DoorEntryPoint));
+	SetBellboyActive(false);
 }
 
 void ALCOOfficeBellboyEvent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -153,12 +163,22 @@ void ALCOOfficeBellboyEvent::Tick(float DeltaSeconds)
 		return;
 	}
 
+	const bool bWatchingOrReturning = Phase == EPhase::Staring || Phase == EPhase::Returning;
+	const float FirstExitDistance = FirstDoorApproachDistance + FMath::Max(0.f, LeaveMargin - ReturnMargin);
+	const bool bShouldLeave = bWatchingOrReturning && (bEntrySeen
+		? !IsPlayerInRoom(LeaveMargin)
+		: !IsPlayerInRoom() && !IsNearOpenEntry(FirstExitDistance));
 	switch (Phase)
 	{
 	case EPhase::Staring:
-		if (bEntrySeen && !IsPlayerInRoom(LeaveMargin))
+		if (bShouldLeave)
 		{
 			BeginLeave();
+			break;
+		}
+		if (!bEntrySeen && IsPlayerInRoom())
+		{
+			BeginEntryTalk();
 			break;
 		}
 		TickWatch(DeltaSeconds);
@@ -168,24 +188,19 @@ void ALCOOfficeBellboyEvent::Tick(float DeltaSeconds)
 		}
 		break;
 	case EPhase::Leaving:
-		if (IsPlayerInRoom(ReturnMargin))
+	case EPhase::Away:
+		if (bEntrySeen ? IsPlayerInRoom(ReturnMargin) : IsNearOpenEntry(FirstDoorApproachDistance))
 		{
-			BeginReturn(false);
+			BeginReturn(Phase == EPhase::Away);
 		}
-		else if (MoveBellboyToward(PointWorld(AwayPoint), 15.f))
+		else if (Phase == EPhase::Leaving && MoveBellboyToward(PointWorld(AwayPoint), 15.f))
 		{
 			SetBellboyActive(false);
 			Phase = EPhase::Away;
 		}
 		break;
-	case EPhase::Away:
-		if (IsPlayerInRoom(ReturnMargin))
-		{
-			BeginReturn(true);
-		}
-		break;
 	case EPhase::Returning:
-		if (!IsPlayerInRoom(LeaveMargin))
+		if (bShouldLeave)
 		{
 			BeginLeave();
 		}
@@ -269,13 +284,13 @@ void ALCOOfficeBellboyEvent::Tick(float DeltaSeconds)
 
 void ALCOOfficeBellboyEvent::TickWatch(float DeltaSeconds)
 {
-	const ACharacter* Player = GetPlayer();
+	ACharacter* Player = GetPlayer();
 	if (!Player)
 	{
 		return;
 	}
 	// 머리는 NPC 공통 시선(SetHeadLookTarget)이 따라가고, 몸은 천천히 따라 돎
-	SetBellboyHeadLook(const_cast<ACharacter*>(Player));
+	SetBellboyHeadLook(Player);
 	if (BodyTurnSpeed > 0.f)
 	{
 		FaceBellboy(Player->GetActorLocation(), DeltaSeconds, BodyTurnSpeed);
@@ -284,14 +299,27 @@ void ALCOOfficeBellboyEvent::TickWatch(float DeltaSeconds)
 
 // ---------- 입장 ----------
 
-void ALCOOfficeBellboyEvent::HandleRoomOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
-	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+bool ALCOOfficeBellboyEvent::IsNearOpenEntry(float Distance) const
 {
-	if (bEntrySeen || Phase != EPhase::Staring || !Cast<ALCOPlayerCharacter>(OtherActor) || !IsValid(Bellboy))
+	const ALCOOpenableBase* Entry = ApproachDoor.Get();
+	const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetPlayer());
+	if (!Entry || !Entry->IsOpen() || !Player)
 	{
-		return;
+		return false;
 	}
 
+	const FVector EntryPoint = PointWorld(DoorEntryPoint);
+	const FVector InsidePoint = PointWorld(DoorInsidePoint);
+	const FVector Location = Player->GetActorLocation();
+	return FMath::Abs(Location.Z - EntryPoint.Z) < 200.f
+		&& FMath::PointDistToSegmentSquared(
+			FVector(Location.X, Location.Y, 0.f),
+			FVector(EntryPoint.X, EntryPoint.Y, 0.f),
+			FVector(InsidePoint.X, InsidePoint.Y, 0.f)) <= FMath::Square(Distance);
+}
+
+void ALCOOfficeBellboyEvent::BeginEntryTalk()
+{
 	bEntrySeen = true;
 	if (UGameInstance* Instance = GetGameInstance())
 	{
@@ -304,7 +332,7 @@ void ALCOOfficeBellboyEvent::HandleRoomOverlap(UPrimitiveComponent* OverlappedCo
 	Phase = EPhase::EntryTalk;
 	ViewFocus->ZoomFOV = 0.f;
 	ViewFocus->StartFocus(Bellboy, 0.f);
-	// 플레이어가 아직 문턱에 있으므로 한 틱 뒤에 대화창
+	// 창가에 도착하고 플레이어가 방에 들어온 뒤에만 첫 대사를 시작.
 	GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::StartEntryTalk);
 }
 
@@ -362,8 +390,8 @@ void ALCOOfficeBellboyEvent::BeginReturn(bool bFromHidden)
 {
 	if (bFromHidden)
 	{
-		SetBellboyActive(true);
 		PlaceBellboy(PointWorld(AwayPoint));
+		SetBellboyActive(true);
 	}
 	SetBellboyGhost(true);
 	SetBellboySpeed(AwayWalkSpeed, 1.f);

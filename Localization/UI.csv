@@ -374,6 +374,9 @@ NOTEBOOK_MAP_ROOM_SUPPLY,비품 창고,Supply Room,備品倉庫,备品仓库,備
 MAP_SCREEN_TITLE,지도,Map,地図,地图,地圖,Mapa,Plan,Karte,Mapa,Kartta
 MAP_SCREEN_AREA,구역,Area,エリア,区域,區域,Zona,Zone,Bereich,Área,Alue
 MAP_SCREEN_FLOOR,층,Floor,フロア,楼层,樓層,Planta,Étage,Etage,Andar,Kerros
+MAP_SCREEN_FIRST_FLOOR,1층,1F,1階,1层,1樓,Planta 1,1er étage,Etage 1,1º andar,1. kerros
+MAP_SCREEN_SECOND_FLOOR,2층,2F,2階,2层,2樓,Planta 2,2e étage,Etage 2,2º andar,2. kerros
+MAP_SCREEN_NO_INFORMATION,정보 없음,No information,情報なし,暂无信息,暫無資訊,Sin información,Aucune information,Keine Informationen,Sem informações,Ei tietoja
 MAP_SCREEN_LEGEND,범례,Legend,凡例,图例,圖例,Leyenda,Légende,Legende,Legenda,Selitteet
 MAP_SCREEN_LEGEND_HERE,현재 위치,You are here,現在地,当前位置,目前位置,Estás aquí,Vous êtes ici,Sie sind hier,Você está aqui,Olet tässä
 MAP_SCREEN_LEGEND_STAIRS,계단,Stairs,階段,楼梯,樓梯,Escaleras,Escalier,Treppe,Escada,Portaat

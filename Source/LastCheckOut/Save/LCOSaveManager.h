@@ -47,6 +47,9 @@ public:
 	bool RestoreEndingCheckpoint();
 	void DiscardEndingCheckpoint();
 
+	// CaptureEndingCheckpoint와 같지만 플레이어 위치·방향을 지정한 값으로 저장 (예: 사망 후 구역 입구에서 다시 시작)
+	void CaptureEndingCheckpointAt(const FVector& Location, const FRotator& Rotation);
+
 	// 저장 진행 중인지
 	UFUNCTION(BlueprintPure, Category = "LCO|Save")
 	bool IsSaving() const { return bIsSaving; }

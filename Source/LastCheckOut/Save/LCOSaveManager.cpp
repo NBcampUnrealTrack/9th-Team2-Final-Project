@@ -566,6 +566,29 @@ void ULCOSaveManager::DiscardEndingCheckpoint()
 	bPresentingEnding = false;
 }
 
+void ULCOSaveManager::CaptureEndingCheckpointAt(const FVector& Location, const FRotator& Rotation)
+{
+	DiscardEndingCheckpoint();
+	ULCOSaveGame* Snapshot = CaptureSaveData(false);
+	if (Snapshot && !Snapshot->MapName.IsEmpty())
+	{
+		Snapshot->bHasPlayerTransform = true;
+		Snapshot->PlayerLocation = Location;
+		Snapshot->PlayerRotation = Rotation;
+		if (const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetGameInstance(), 0)))
+		{
+			const ULCOQuickSlotComponent* QuickSlot = Player->GetQuickSlot();
+			Snapshot->PlayerData.EndingCheckpointHeldLight = QuickSlot ? QuickSlot->CaptureHeldLightState()
+				: (Player->IsFlashlightOn() ? ELCOHeldLightState::FlashlightOn : ELCOHeldLightState::Off);
+		}
+		EndingCheckpoint = Snapshot;
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] CaptureEndingCheckpointAt: %s (%s)"),
+		*Location.ToString(), EndingCheckpoint ? TEXT("captured") : TEXT("failed"));
+}
+
 bool ULCOSaveManager::TravelToLoadedMap()
 {
 	ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();

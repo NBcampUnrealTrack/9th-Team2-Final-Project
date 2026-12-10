@@ -48,6 +48,7 @@ public:
 	bool HasOutageStarted() const;
 	bool IsSolved() const { return Phase == EPhase::Solved; }
 	void ForEachAvailableTool(TFunctionRef<void(AActor&, ULCOInteractComponent&)> Visit) const;
+	bool CanAssistToolPickup(const ULCOInteractComponent& Component) const;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* Source, AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation(ULCOInteractComponent* Source, AActor* Interactor) const override;

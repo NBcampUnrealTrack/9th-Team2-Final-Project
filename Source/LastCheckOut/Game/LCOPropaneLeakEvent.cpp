@@ -560,6 +560,15 @@ void ALCOPropaneLeakEvent::ForEachAvailableTool(TFunctionRef<void(AActor&, ULCOI
 	}
 }
 
+bool ALCOPropaneLeakEvent::CanAssistToolPickup(const ULCOInteractComponent& Component) const
+{
+	return Phase == EPhase::Countdown && HeldToolID.IsNone() && Tools.ContainsByPredicate([&Component](const FTool& Tool)
+	{
+		const AActor* Prop = Tool.Prop.Get();
+		return Tool.Hitbox.Get() == &Component && !Tool.bPickedUp && Prop && !Prop->IsHidden();
+	});
+}
+
 bool ALCOPropaneLeakEvent::PlaceUsedToolOnFloor(const FTool& Tool, AActor& Prop) const
 {
 	UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Prop.GetRootComponent());

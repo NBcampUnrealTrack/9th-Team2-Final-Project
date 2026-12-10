@@ -52,6 +52,14 @@ struct FLCOTimedBuffSaveEntry
 	UPROPERTY() float RemainingTime = 0.f;
 };
 
+enum class ELCOHeldLightState : uint8
+{
+	Off,
+	OffWithUVSelected,
+	FlashlightOn,
+	UVOn
+};
+
 UENUM(BlueprintType)
 enum class ELCOViewMode : uint8
 {
@@ -139,6 +147,8 @@ public:
 	// 손전등 상태 직접 설정 (컷신, 맵 이동 복원 등)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Flashlight")
 	void SetFlashlightOn(bool bOn);
+
+	void ApplyFlashlightState(bool bOn, bool bPlayToggleSound);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Flashlight")
 	bool IsFlashlightOn() const { return bFlashlightOn; }

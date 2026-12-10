@@ -11,6 +11,7 @@ class ULCOGameInstance;
 class ALCOTimeOfDayManager;
 class ULCOTimeOfDayPresetAsset;
 class UUserWidget;
+class ULCODeathScreenWidget;
 struct FLCOPlayerCarryData;
 
 // 챕터 설정 (시작 위치 / 시간대 / 수첩 압수)
@@ -82,6 +83,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Ending")
 	void FinishEnding();
 	bool ShowEndingRoute(FName EndingID);
+	void ShowDeathScreen(FName EndingID, float MinimumDisplaySeconds);
 
 	// Return through the normal loading flow without changing the current save.
 	void ReturnToMainMenu();
@@ -167,12 +169,16 @@ private:
 
 	// 페이드 아웃이 끝나면 엔딩 화면 표시 (위젯이 없으면 OnEndingReached 또는 메인 메뉴)
 	void ShowEndingScreen();
+	void ContinueDeathEnding();
 
 	FName PendingEndingID;
 	FTimerHandle EndingFadeTimer;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> EndingWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCODeathScreenWidget> DeathScreenWidget;
 
 	UFUNCTION()
 	void HandleEndingMenuTravelFinished(bool bSuccess);

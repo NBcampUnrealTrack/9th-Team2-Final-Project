@@ -38,6 +38,9 @@ struct FLCOPlayerCarryData
 	UPROPERTY()
 	ELCOViewMode ViewMode = ELCOViewMode::FirstPerson;
 
+	// Only populated on the in-memory checkpoint used by ending retries.
+	TOptional<ELCOHeldLightState> EndingCheckpointHeldLight;
+
 	UPROPERTY() TArray<FLCOTimedBuffSaveEntry> MoveSpeedBuffs;
 	UPROPERTY() TArray<FLCOTimedBuffSaveEntry> StaminaRegenBuffs;
 

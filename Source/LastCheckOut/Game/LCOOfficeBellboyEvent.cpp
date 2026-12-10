@@ -699,22 +699,15 @@ void ALCOOfficeBellboyEvent::Catch()
 				Controller->PlayerCameraManager->StartCameraFade(0.f, 1.f, FadeSeconds, FLinearColor::Black, true, true);
 			}
 		}
-		GetWorldTimerManager().SetTimer(EndingTimer, this, &ThisClass::ShowEnding, FadeSeconds + HoldBlackSeconds, false);
+		GetWorldTimerManager().SetTimer(EndingTimer, this, &ThisClass::ShowDeathScreen, FMath::Max(FadeSeconds, 0.01f), false);
 	}, FMath::Max(CatchHoldSeconds, 0.01f), false);
 
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOOfficeBellboy] %s: Caught (camera %s, bellboy %s, head offset %s)"), *GetName(),
 		*CatchCameraLocation.ToCompactString(), *Bellboy->GetActorLocation().ToCompactString(), *HeadOffset.ToCompactString());
 }
 
-void ALCOOfficeBellboyEvent::ShowEnding()
+void ALCOOfficeBellboyEvent::ShowDeathScreen()
 {
-	const UGameInstance* Instance = GetGameInstance();
-	const ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
-	if (Saves && Saves->IsSaving())
-	{
-		GetWorldTimerManager().SetTimer(EndingTimer, this, &ThisClass::ShowEnding, 0.2f, false);
-		return;
-	}
 	ClearShake();
 	if (ULCODialogueSubsystem* Dialogue = GetDialogue())
 	{
@@ -722,10 +715,7 @@ void ALCOOfficeBellboyEvent::ShowEnding()
 	}
 	if (ALCOGameMode* GameMode = GetWorld()->GetAuthGameMode<ALCOGameMode>())
 	{
-		if (!GameMode->ShowEndingRoute(LCOStoryIDs::OfficeBellboy))
-		{
-			GameMode->ReturnToMainMenu();
-		}
+		GameMode->ShowDeathScreen(LCOStoryIDs::OfficeBellboy, HoldBlackSeconds);
 	}
 }
 
@@ -1219,6 +1209,13 @@ ALCOOpenableBase* ALCOOfficeBellboyEvent::FindDoor(const FVector& EntryLocation)
 
 void ALCOOfficeBellboyEvent::PlayerEscaped()
 {
+	if (UGameInstance* Instance = GetGameInstance())
+	{
+		if (ULCOStorySubsystem* Story = Instance->GetSubsystem<ULCOStorySubsystem>())
+		{
+			Story->SetStateFlag(LCOStoryIDs::OfficeBellboyEscaped);
+		}
+	}
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOOfficeBellboy] %s: Player escaped"), *GetName());
 	Finish();
 	SlamDoorOnEscape();
@@ -1269,6 +1266,15 @@ void ALCOOfficeBellboyEvent::LoadActorState_Implementation(const FLCOActorSaveSt
 	}
 	if (!State.bIsEnabled)
 	{
+		// Older saves recorded event completion and the encounter, but had no escape flag.
+		if (UGameInstance* Instance = GetGameInstance())
+		{
+			if (ULCOStorySubsystem* Story = Instance->GetSubsystem<ULCOStorySubsystem>();
+				Story && (bEscaped || (bEntrySeen && Story->HasStateFlag(LCOStoryIDs::OfficeBellboySeen))))
+			{
+				Story->SetStateFlag(LCOStoryIDs::OfficeBellboyEscaped);
+			}
+		}
 		Finish();
 	}
 }

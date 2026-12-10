@@ -25,6 +25,7 @@ namespace LCOStoryIDs
 	inline const FName BasementGasStopped(TEXT("C1_BasementGasStopped"));
 	inline const FName FollowCaretakerObjective(TEXT("C2_FollowCaretaker"));
 	inline const FName OfficeBellboySeen(TEXT("C1_OfficeBellboySeen"));
+	inline const FName OfficeBellboyEscaped(TEXT("C1_OfficeBellboyEscaped"));
 
 	// 상태 플래그
 	inline const FName NotebookConfiscatedFlag(TEXT("C2_NotebookConfiscated"));

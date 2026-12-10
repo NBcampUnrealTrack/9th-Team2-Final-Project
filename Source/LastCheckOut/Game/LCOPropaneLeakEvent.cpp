@@ -49,7 +49,7 @@ namespace
 	constexpr float DoorCloseSeconds = 2.02f;
 	constexpr float DistressSeconds = 9.f;
 	constexpr float FadeSeconds = 4.5f;
-	constexpr float HoldBlackSeconds = 1.1f;
+	constexpr float DeathScreenMinimumSeconds = 1.1f;
 	constexpr float CountdownMusicVolume = 0.36f;
 	constexpr float MildBlurIntervalSeconds = 20.f;
 	constexpr float MildBlurDurationSeconds = 1.6f;
@@ -841,28 +841,10 @@ void ALCOPropaneLeakEvent::Fail()
 			LCOController->SetActionRestricted(true, this);
 		}
 	}
-	GetWorldTimerManager().SetTimer(MenuReturnTimer, this, &ThisClass::ReturnAfterBlackout, HoldBlackSeconds, false);
-}
-
-void ALCOPropaneLeakEvent::ReturnAfterBlackout()
-{
-	const UGameInstance* Instance = GetGameInstance();
-	const ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
-	if (Saves && Saves->IsSaving())
-	{
-		GetWorldTimerManager().SetTimer(MenuReturnTimer, this, &ThisClass::ReturnAfterBlackout, 0.2f, false);
-		return;
-	}
 	if (ALCOGameMode* GameMode = GetWorld()->GetAuthGameMode<ALCOGameMode>())
 	{
-		if (GameMode->ShowEndingRoute(LCOStoryIDs::BasementGas))
-		{
-			ClearOverlay();
-		}
-		else
-		{
-			GameMode->ReturnToMainMenu();
-		}
+		GameMode->ShowDeathScreen(LCOStoryIDs::BasementGas, DeathScreenMinimumSeconds);
+		ClearOverlay();
 	}
 }
 

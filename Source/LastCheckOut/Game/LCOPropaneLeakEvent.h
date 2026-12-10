@@ -87,7 +87,6 @@ private:
 	void UpdateCameraSway(float Strength);
 	void ClearCameraSway();
 	void Fail();
-	void ReturnAfterBlackout();
 	void ReleaseDeathInput();
 	void ConfigureEntranceCheckpoint();
 	void RefreshOutageGate();
@@ -135,7 +134,7 @@ private:
 		bool bUpperLayer = false;
 	};
 	TArray<FFloorMistPatch> FloorMistPatches;
-	FTimerHandle DoorTimer, CountdownStartTimer, MenuReturnTimer;
+	FTimerHandle DoorTimer, CountdownStartTimer;
 	FVector EntranceDirection = FVector::ZeroVector;
 	bool bCheckpointCaptured = false;
 	FName HeldToolID = NAME_None;

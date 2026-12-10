@@ -1,4 +1,4 @@
-﻿Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
+Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
 INTERACT_USE_PHONE,전화기 사용,Use Phone,電話を使う,使用电话,使用電話,Usar teléfono,Utiliser le téléphone,Telefon benutzen,Usar telefone,Käytä puhelinta
 PHONE_DESCRIPTION,평범한 전화기다.,An ordinary telephone.,普通の電話だ。,一部普通的电话。,一部普通的電話。,Un teléfono corriente.,Un téléphone ordinaire.,Ein gewöhnliches Telefon.,Um telefone comum.,Tavallinen puhelin.
 PHONE_TITLE,전화기,Telephone,電話,电话,電話,Teléfono,Téléphone,Telefon,Telefone,Puhelin
@@ -506,3 +506,6 @@ ENDING_OFFICE_BELLBOY,창밖의 벨보이,Bellboy outside the window,窓の外�
 ENDING_OFFICE_OUTCOME,배드 엔딩 · 사무실,Bad ending · Office,バッドエンド · 事務室,坏结局 · 办公室,壞結局 · 辦公室,Final malo · Oficina,Mauvaise fin · Bureau,Schlechtes Ende · Büro,Final ruim · Escritório,Huono loppu · Toimisto
 ENDING_INVESTIGATION_START,호텔 조사 시작,Hotel investigation begins,ホテルの調査開始,酒店调查开始,飯店調查開始,Comienza la investigación del hotel,Début de l’enquête à l’hôtel,Ermittlungen im Hotel beginnen,Início da investigação no hotel,Hotellin tutkinta alkaa
 OUTDOOR_BELLBOY_ARRIVAL_BLOCKED,우선 저 직원에게 말을 걸어 보자.,I should speak to that employee first.,まずはあの従業員に声をかけよう。,先和那位员工说句话吧。,先和那位員工說句話吧。,Primero debería hablar con ese empleado.,Je devrais d’abord parler à cet employé.,Ich sollte zuerst mit dem Angestellten dort sprechen.,É melhor falar com aquele funcionário primeiro.,Minun pitäisi puhua ensin tuolle työntekijälle.
+ENDING_OFFICE_ESCAPE,사무실에서 탈출,Escape the office,事務室から脱出,逃出办公室,逃出辦公室,Escapar de la oficina,S’échapper du bureau,Aus dem Büro entkommen,Escapar do escritório,Pakene toimistosta
+ENDING_RESUME_INVESTIGATION,조사 계속,Continue the investigation,調査を続ける,继续调查,繼續調查,Continuar la investigación,Poursuivre l’enquête,Die Ermittlungen fortsetzen,Continuar a investigação,Jatka tutkintaa
+DEATH_SCREEN_TITLE,사망,You died,死亡,你已死亡,你已死亡,Has muerto,Vous êtes mort,Du bist gestorben,Você morreu,Kuolit

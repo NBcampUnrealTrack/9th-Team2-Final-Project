@@ -1,4 +1,5 @@
 #include "Save/LCOSaveManager.h"
+#include "Engine/EngineBaseTypes.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "LastCheckOut.h"
 #include "Save/LCOSaveGame.h"
@@ -6,6 +7,7 @@
 #include "Core/LCOPlayerNameSubsystem.h"
 #include "Game/LCOGameMode.h"
 #include "Player/LCOPlayerCharacter.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
@@ -15,6 +17,7 @@
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "UObject/Package.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Controller.h"
 
@@ -475,6 +478,12 @@ void ULCOSaveManager::CaptureEndingCheckpoint()
 	ULCOSaveGame* Snapshot = CaptureSaveData(false);
 	if (Snapshot && Snapshot->bHasPlayerTransform && !Snapshot->MapName.IsEmpty())
 	{
+		if (const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetGameInstance(), 0)))
+		{
+			const ULCOQuickSlotComponent* QuickSlot = Player->GetQuickSlot();
+			Snapshot->PlayerData.EndingCheckpointHeldLight = QuickSlot ? QuickSlot->CaptureHeldLightState()
+				: (Player->IsFlashlightOn() ? ELCOHeldLightState::FlashlightOn : ELCOHeldLightState::Off);
+		}
 		EndingCheckpoint = Snapshot;
 	}
 }

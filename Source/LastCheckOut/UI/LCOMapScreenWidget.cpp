@@ -1583,7 +1583,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 {
 	using namespace LCOMapScreen;
 
-	if (Label.TextKey.IsNone())
+	if (Label.TextKey.IsNone() || Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL"))
 	{
 		return;
 	}
@@ -1643,7 +1643,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 
 	// 문구 + 줄바꿈 (WrapAfterWord 번째 단어 뒤에서 한 번)
 	FText Text = GetUITextOrDefault(Label.TextKey, FText::FromName(Label.TextKey));
-	if (bDarkMap && Label.TextKey != TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL"))
+	if (bDarkMap)
 	{
 		if (bShowingMainFloorMask && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_RESTROOM"))
 		{
@@ -1711,7 +1711,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 	{
 		static const TSet<FName> MainRoomNames = {
 			TEXT("NOTEBOOK_MAP_ROOM_LOBBY"), TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"),
-			TEXT("NOTEBOOK_MAP_ROOM_MANAGER"), TEXT("NOTEBOOK_MAP_ROOM_MGMT"), TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL")
+			TEXT("NOTEBOOK_MAP_ROOM_MANAGER"), TEXT("NOTEBOOK_MAP_ROOM_MGMT")
 		};
 		const bool bMainRoom = MainRoomNames.Contains(Label.TextKey);
 		const float Size = bMainRoom ? FMath::Clamp(FontSize * .63f, 14.f, 18.f) : FMath::Clamp(FontSize * .52f, 10.f, 14.f);

@@ -23,7 +23,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Player/LCOFootstepComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -2166,6 +2168,11 @@ void ALCOPlayerCharacter::ToggleFlashlight()
 
 void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 {
+	ApplyFlashlightState(bOn, true);
+}
+
+void ALCOPlayerCharacter::ApplyFlashlightState(bool bOn, bool bPlayToggleSound)
+{
 	const bool bChanged = (bFlashlightOn != bOn);
 	bFlashlightOn = bOn;
 
@@ -2178,7 +2185,7 @@ void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 		return;
 	}
 
-	if (FlashlightToggleSound)
+	if (bPlayToggleSound && FlashlightToggleSound)
 	{
 		// 끌 때는 피치를 살짝 낮춰서 켜는 소리와 구분
 		UGameplayStatics::PlaySoundAtLocation(this, FlashlightToggleSound, FlashlightComponent->GetComponentLocation(), 1.f, bOn ? 1.f : 0.85f);

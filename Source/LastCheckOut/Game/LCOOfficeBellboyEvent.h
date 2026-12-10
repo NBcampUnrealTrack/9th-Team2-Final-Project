@@ -231,7 +231,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Death", meta = (ClampMin = "0.0", Units = "s"))
 	float FadeSeconds = 0.06f;
 
-	// 암전 뒤 엔딩 루트로 넘어가기까지 시간
+	// 사망 화면이 뜬 뒤 다음 입력을 받기까지의 최소 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Death", meta = (ClampMin = "0.0", Units = "s"))
 	float HoldBlackSeconds = 2.f;
 
@@ -381,7 +381,7 @@ private:
 	void BeginCharge();
 	void TickCharge(float DeltaSeconds);
 	void Catch();
-	void ShowEnding();
+	void ShowDeathScreen();
 	void Finish();
 	void SlamDoorOnEscape();
 	void SayEscapeLine();

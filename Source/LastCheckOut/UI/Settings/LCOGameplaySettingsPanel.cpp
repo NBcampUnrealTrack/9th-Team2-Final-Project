@@ -74,6 +74,13 @@ void ULCOGameplaySettingsPanel::BuildGameplayToggleRow(FName RowName, int32 RowO
 
 TSharedRef<SWidget> ULCOGameplaySettingsPanel::RebuildWidget()
 {
+	if (UImage* Divider = Cast<UImage>(GetWidgetFromName(TEXT("Img_Div_LookSensitivityRow"))))
+	{
+		// Keep this divider visible when the options menu is scaled below its design size.
+		FSlateBrush Brush = Divider->GetBrush();
+		Brush.SetImageSize(FVector2D(1.f, 2.f));
+		Divider->SetBrush(Brush);
+	}
 	BuildGameplayToggleRow(TEXT("HideGameplayUIRow"), 0, HideGameplayUIText, HideGameplayUICheckBox);
 	BuildGameplayToggleRow(TEXT("GamepadControlHintsRow"), 2, GamepadControlHintsText, GamepadControlHintsCheckBox);
 	if (HideGameplayUICheckBox) HideGameplayUICheckBox->SetToolTipText(FText::AsCultureInvariant(TEXT("F10")));

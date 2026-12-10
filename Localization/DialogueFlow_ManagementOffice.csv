@@ -1,0 +1,12 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+MGMT_BOARD_01,Line,Narrator,OBJ_MGMT_BOARD_01,MGMT_BOARD_02,,,,,false,,
+MGMT_BOARD_02,Line,Protagonist,OBJ_MGMT_BOARD_02,,,,,,true,,
+MGMT_NOVEL_01,Line,Narrator,OBJ_MGMT_NOVEL_01,MGMT_NOVEL_02,,,,,false,,
+MGMT_NOVEL_02,Line,Protagonist,OBJ_MGMT_NOVEL_02,,,,,,true,,
+MGMT_CCTV_01,Line,Narrator,OBJ_MGMT_CCTV_01,,,,,,true,,
+MGMT_PLANT_01,Line,Narrator,OBJ_MGMT_PLANT_01,MGMT_PLANT_02,,,,,false,,
+MGMT_PLANT_02,Line,Protagonist,OBJ_MGMT_PLANT_02,,,,,,true,,
+MGMT_SHELF_01,Line,Narrator,OBJ_MGMT_SHELF_01,MGMT_SHELF_02,,,,,false,,
+MGMT_SHELF_02,Line,Protagonist,OBJ_MGMT_SHELF_02,,,,,,true,,
+MGMT_TRAIL_INSPECTION_01,Line,Narrator,OBJ_MGMT_TRAIL_INSPECTION_01,MGMT_TRAIL_INSPECTION_02,,,,,false,,
+MGMT_TRAIL_INSPECTION_02,Line,Protagonist,OBJ_MGMT_TRAIL_INSPECTION_02,,,,,,true,,

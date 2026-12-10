@@ -1,0 +1,2 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword,AutoAdvanceSeconds
+FIRST_01,Line,Protagonist,PHOTO_REWARD_01,,,,,,true,,,

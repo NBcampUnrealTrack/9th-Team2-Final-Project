@@ -1,0 +1,513 @@
+Key,ko,en,ja,zh-CN,zh-TW,es,fr,de,pt-BR,fi
+INTERACT_USE_PHONE,전화기 사용,Use Phone,電話を使う,使用电话,使用電話,Usar teléfono,Utiliser le téléphone,Telefon benutzen,Usar telefone,Käytä puhelinta
+PHONE_DESCRIPTION,평범한 전화기다.,An ordinary telephone.,普通の電話だ。,一部普通的电话。,一部普通的電話。,Un teléfono corriente.,Un téléphone ordinaire.,Ein gewöhnliches Telefon.,Um telefone comum.,Tavallinen puhelin.
+PHONE_TITLE,전화기,Telephone,電話,电话,電話,Teléfono,Téléphone,Telefon,Telefone,Puhelin
+PHONE_CALL_OFFICE,회사에 전화하기,Call the Office,会社に電話する,致电公司,致電公司,Llamar a la oficina,Appeler le bureau,Im Büro anrufen,Ligar para o escritório,Soita toimistolle
+PHONE_HANG_UP,수화기를 내려놓는다,Hang up,受話器を置く,放下听筒,放下聽筒,Colgar,Raccrocher,Auflegen,Desligar,Laske luuri
+PHONE_SAVE_PENDING_ONE_DOT,보고 중.,Reporting.,報告中.,正在报告.,正在報告.,Informando.,Rapport en cours.,Bericht wird erstattet.,Relatando.,Raportoidaan.
+PHONE_SAVE_PENDING_TWO_DOTS,보고 중..,Reporting..,報告中..,正在报告..,正在報告..,Informando..,Rapport en cours..,Bericht wird erstattet..,Relatando..,Raportoidaan..
+PHONE_SAVE_PENDING,보고 중...,Reporting...,報告中...,正在报告...,正在報告...,Informando...,Rapport en cours...,Bericht wird erstattet...,Relatando...,Raportoidaan...
+PHONE_SAVE_SUCCESS,회사에 조사 상황을 보고했다.,I reported the investigation's progress to the office.,会社に調査状況を報告した。,已向公司报告调查情况。,已向公司報告調查情況。,Informé a la oficina del progreso de la investigación.,J'ai fait mon rapport au bureau sur l'avancement de l'enquête.,Ich habe der Firma den Stand der Untersuchung gemeldet.,Relatei o andamento da investigação à empresa.,Raportoin tutkinnan edistymisestä toimistolle.
+PHONE_SAVE_FAILED,회사에 보고하지 못했다. 다시 시도해야겠다.,I couldn't report to the office. I'll have to try again.,会社に報告できなかった。もう一度試そう。,未能向公司报告。得再试一次。,未能向公司報告。得再試一次。,No pude informar a la oficina. Tendré que intentarlo de nuevo.,Je n'ai pas pu faire mon rapport au bureau. Je devrai réessayer.,Ich konnte der Firma keinen Bericht erstatten. Ich muss es erneut versuchen.,Não consegui relatar à empresa. Terei que tentar novamente.,En saanut raportoitua toimistolle. Minun on yritettävä uudelleen.
+PHONE_REPORT_REST,잠시 숨을 고르며 피로를 풀었다.,I took a moment to catch my breath and recover.,少し息を整えて疲れを癒やした。,稍作喘息缓解了疲劳。,稍作喘息緩解了疲勞。,Recuperé el aliento y descansé un momento.,J'ai repris mon souffle et me suis reposé un instant.,Ich habe kurz durchgeatmet und mich ausgeruht.,Recuperei o fôlego e descansei por um momento.,Vedähdin henkeä ja lepäsin hetken.
+INTERACT_OPEN_DOOR,문 열기,Open Door,ドアを開ける,开门,開門,Abrir puerta,Ouvrir la porte,Tür öffnen,Abrir porta,Avaa ovi
+INTERACT_CLOSE_DOOR,문 닫기,Close Door,ドアを閉める,关门,關門,Cerrar puerta,Fermer la porte,Tür schließen,Fechar porta,Sulje ovi
+INTERACT_EXAMINE,조사하기,Examine,調べる,调查,調查,Examinar,Examiner,Untersuchen,Examinar,Tutki
+INTERACT_PICKUP,줍기,Pick Up,拾う,拾取,拾取,Recoger,Ramasser,Aufheben,Pegar,Poimi
+INTERACT_PICKUP_FORMAT,{0} 줍기,Pick Up {0},{0}を拾う,拾取{0},拾取{0},Recoger {0},Ramasser {0},{0} aufheben,Pegar {0},Poimi: {0}
+INTERACT_TALK,대화하기,Talk,話す,交谈,交談,Hablar,Parler,Sprechen,Falar,Puhu
+INTERACT_USE,사용하기,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
+INTERACT_LOOK,살펴보기,Look,見てみる,查看,查看,Mirar,Regarder,Ansehen,Olhar,Katso
+INTERACT_OPEN_DRAWER,열기,Open,開ける,打开,打開,Abrir,Ouvrir,Öffnen,Abrir,Avaa
+INTERACT_CLOSE_DRAWER,닫기,Close,閉める,关上,關上,Cerrar,Fermer,Schließen,Fechar,Sulje
+INTERACT_INACTIVE,작동하지 않는다,It doesn't work,動かない,无法运作,無法運作,No funciona,Ça ne marche pas,Funktioniert nicht,Não funciona,Ei toimi
+INTERACT_NEED_FUSE,퓨즈가 필요하다,I need a fuse,ヒューズが必要だ,需要保险丝,需要保險絲,Necesito un fusible,Il me faut un fusible,Ich brauche eine Sicherung,Preciso de um fusível,Tarvitsen sulakkeen
+INTERACT_CHESS_PLACE,체스말 놓기,Place Chess Piece,駒を置く,放置棋子,放置棋子,Colocar pieza,Poser une pièce,Figur setzen,Colocar peça,Aseta nappula
+INTERACT_CHESS_NO_PIECE,놓을 체스말이 없다,I have no piece to place,置ける駒がない,没有可放的棋子,沒有可放的棋子,No tengo piezas para colocar,Je n'ai aucune pièce à poser,Ich habe keine Figur zum Setzen,Não tenho peças para colocar,Minulla ei ole nappulaa asetettavaksi
+INTERACT_TURN_ON,켜기,Turn On,つける,打开,打開,Encender,Allumer,Einschalten,Ligar,Kytke päälle
+INTERACT_TURN_OFF,끄기,Turn Off,消す,关闭,關閉,Apagar,Éteindre,Ausschalten,Desligar,Kytke pois
+INTERACT_NEED_KEYCARD,카드키가 필요하다,I need a keycard,カードキーが必要だ,需要房卡,需要房卡,Necesito una tarjeta llave,Il me faut une carte-clé,Ich brauche eine Schlüsselkarte,Preciso de um cartão-chave,Tarvitsen avainkortin
+INTERACT_LOCKED,잠겨 있다,It's locked,鍵がかかっている,锁着,鎖著,Está cerrado con llave,C'est verrouillé,Abgeschlossen,Está trancado,Lukossa
+INTERACT_UNLOCK_WITH_KEY,열쇠로 열기,Unlock with Key,鍵で開ける,用钥匙打开,用鑰匙打開,Abrir con llave,Ouvrir avec la clé,Mit Schlüssel öffnen,Abrir com a chave,Avaa avaimella
+INTERACT_MUSIC_ON,음악 틀기,Play Music,音楽をかける,播放音乐,播放音樂,Poner música,Mettre de la musique,Musik abspielen,Tocar música,Soita musiikkia
+INTERACT_MUSIC_OFF,음악 끄기,Stop Music,音楽を止める,关掉音乐,關掉音樂,Quitar la música,Couper la musique,Musik ausschalten,Parar a música,Lopeta musiikki
+INTERACT_HIDE,숨기,Hide,隠れる,躲藏,躲藏,Esconderse,Se cacher,Verstecken,Esconder-se,Piiloudu
+INTERACT_EXIT,나가기,Exit,出る,出去,出去,Salir,Sortir,Hinausgehen,Sair,Poistu
+INTERACT_PLAY_PIANO,피아노 치기,Play Piano,ピアノを弾く,弹钢琴,彈鋼琴,Tocar el piano,Jouer du piano,Klavier spielen,Tocar piano,Soita pianoa
+INTERACT_OPEN_DRAWER_FULL,서랍 열기,Open Drawer,引き出しを開ける,打开抽屉,打開抽屜,Abrir cajón,Ouvrir le tiroir,Schublade öffnen,Abrir gaveta,Avaa laatikko
+INTERACT_CLOSE_DRAWER_FULL,서랍 닫기,Close Drawer,引き出しを閉める,关上抽屉,關上抽屜,Cerrar cajón,Fermer le tiroir,Schublade schließen,Fechar gaveta,Sulje laatikko
+INTERACT_CASSETTE_INSERT,카세트 재생,Play Cassette,カセットを再生,播放磁带,播放錄音帶,Reproducir casete,Lire la cassette,Kassette abspielen,Tocar fita,Toista kasetti
+INTERACT_PLAY,재생,Play,再生,播放,播放,Reproducir,Lire,Abspielen,Tocar,Toista
+INTERACT_STOP,정지,Stop,停止,停止,停止,Detener,Arrêter,Stoppen,Parar,Pysäytä
+INTERACT_NEED_CASSETTE,카세트테이프가 필요하다,I need a cassette tape,カセットテープが必要だ,需要磁带,需要錄音帶,Necesito una cinta de casete,Il me faut une cassette,Ich brauche eine Kassette,Preciso de uma fita cassete,Tarvitsen kasetin
+INTERACT_LIGHT_ON,불 켜기,Turn On Light,明かりをつける,开灯,開燈,Encender la luz,Allumer la lumière,Licht einschalten,Acender a luz,Sytytä valo
+INTERACT_LIGHT_OFF,불 끄기,Turn Off Light,明かりを消す,关灯,關燈,Apagar la luz,Éteindre la lumière,Licht ausschalten,Apagar a luz,Sammuta valo
+MENU_NEW_GAME,새 게임,New Game,ニューゲーム,新游戏,新遊戲,Nueva partida,Nouvelle partie,Neues Spiel,Novo jogo,Uusi peli
+MENU_CONTINUE,이어하기,Continue,続きから,继续,繼續,Continuar,Continuer,Fortsetzen,Continuar,Jatka
+MENU_SETTINGS,설정,Settings,設定,设置,設定,Ajustes,Paramètres,Einstellungen,Configurações,Asetukset
+MENU_QUIT,게임 종료,Quit Game,ゲームを終了,退出游戏,離開遊戲,Salir del juego,Quitter le jeu,Spiel beenden,Sair do jogo,Lopeta peli
+TITLE_PRESS_ANY_KEY,아무 키나 누르세요,Press Any Key,いずれかのキーを押してください,按任意键,按任意鍵,Pulsa cualquier tecla,Appuyez sur une touche,Beliebige Taste drücken,Pressione qualquer tecla,Paina mitä tahansa näppäintä
+MENU_RESUME,게임으로 돌아가기,Return to Game,ゲームに戻る,返回游戏,返回遊戲,Volver al juego,Retour au jeu,Zurück zum Spiel,Voltar ao jogo,Palaa peliin
+SETTINGS_TITLE,설정,Settings,設定,设置,設定,Ajustes,Paramètres,Einstellungen,Configurações,Asetukset
+SETTINGS_LANGUAGE,언어,Language,言語,语言,語言,Idioma,Langue,Sprache,Idioma,Kieli
+SETTINGS_GAMEPLAY,게임 플레이,Gameplay,ゲームプレイ,游戏,遊戲,Jugabilidad,Jeu,Gameplay,Jogabilidade,Peli
+SETTINGS_GRAPHICS,그래픽,Graphics,グラフィック,图形,圖形,Gráficos,Graphismes,Grafik,Gráficos,Grafiikka
+SETTINGS_AUDIO,오디오,Audio,オーディオ,音频,音訊,Audio,Audio,Audio,Áudio,Ääni
+SETTINGS_CONTROLS,조작,Controls,操作,操作,操作,Controles,Commandes,Steuerung,Controles,Ohjaus
+COMMON_BACK,돌아가기,Back,戻る,返回,返回,Volver,Retour,Zurück,Voltar,Takaisin
+SETTINGS_GAMEPLAY_TITLE,게임 플레이 설정,Gameplay Settings,ゲームプレイ設定,游戏设置,遊戲設定,Ajustes de jugabilidad,Paramètres de jeu,Gameplay-Einstellungen,Configurações de jogabilidade,Peliasetukset
+SETTINGS_GRAPHICS_TITLE,그래픽 설정,Graphics Settings,グラフィック設定,图形设置,圖形設定,Ajustes gráficos,Paramètres graphiques,Grafikeinstellungen,Configurações gráficas,Grafiikka-asetukset
+SETTINGS_AUDIO_TITLE,오디오 설정,Audio Settings,オーディオ設定,音频设置,音訊設定,Ajustes de audio,Paramètres audio,Audioeinstellungen,Configurações de áudio,Ääniasetukset
+SETTINGS_CONTROLS_TITLE,조작 설정,Control Settings,操作設定,操作设置,操作設定,Ajustes de controles,Paramètres des commandes,Steuerungseinstellungen,Configurações de controles,Ohjausasetukset
+SETTINGS_MASTER_VOLUME,전체 음량,Master Volume,マスター音量,主音量,主音量,Volumen general,Volume principal,Gesamtlautstärke,Volume geral,Pää-äänenvoimakkuus
+SETTINGS_BGM_VOLUME,배경음,Music,BGM,背景音乐,背景音樂,Música,Musique,Musik,Música,Musiikki
+SETTINGS_SFX_VOLUME,효과음,Sound Effects,効果音,音效,音效,Efectos de sonido,Effets sonores,Soundeffekte,Efeitos sonoros,Äänitehosteet
+SETTINGS_VOICE_VOLUME,음성,Voice,ボイス,语音,語音,Voces,Voix,Sprachausgabe,Voz,Puhe
+MENU_MAIN_MENU,메인 메뉴로,Main Menu,メインメニューへ,返回主菜单,返回主選單,Menú principal,Menu principal,Hauptmenü,Menu principal,Päävalikkoon
+CONTAINER_EMPTY,비어 있는 듯하다.,It appears to be empty.,何も入っていないようだ。,里面似乎是空的。,裡面似乎是空的。,Parece estar vacío.,Il semble vide.,Es scheint leer zu sein.,Parece estar vazio.,Se näyttää olevan tyhjä.
+CONTAINER_STORAGE_CABINET,수납장,Storage Cabinet,収納キャビネット,储物柜,儲物櫃,Armario de almacenamiento,Armoire de rangement,Aufbewahrungsschrank,Armário de armazenamento,Säilytyskaappi
+CONTAINER_DRAWER,서랍,Drawer,引き出し,抽屉,抽屜,Cajón,Tiroir,Schublade,Gaveta,Laatikko
+CONTAINER_DESK_DRAWER,책상 서랍,Desk Drawer,机の引き出し,书桌抽屉,書桌抽屜,Cajón de escritorio,Tiroir de bureau,Schreibtischschublade,Gaveta da escrivaninha,Kirjoituspöydän laatikko
+CONTAINER_FRONT_DESK_DRAWER,프런트 서랍,Front Desk Drawer,フロントの引き出し,前台抽屉,櫃檯抽屜,Cajón de recepción,Tiroir de réception,Rezeptionsschublade,Gaveta da recepção,Vastaanottotiskin laatikko
+CONTAINER_SAFE,금고,Safe,金庫,保险箱,保險箱,Caja fuerte,Coffre-fort,Tresor,Cofre,Kassakaappi
+CONTAINER_TRASH_CAN,쓰레기통,Trash Can,ゴミ箱,垃圾桶,垃圾桶,Papelera,Poubelle,Mülleimer,Lixeira,Roskakori
+CONTAINER_TAKE,꺼내기,Take Out,取り出す,取出,取出,Sacar,Sortir,Herausnehmen,Retirar,Ota esiin
+INVENTORY_TITLE,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
+INVENTORY_EMPTY,소지품이 없다.,No items in inventory.,持ち物は何もない。,没有携带任何物品。,沒有攜帶任何物品。,No llevas ningún objeto.,Vous ne portez aucun objet.,Du hast keine Gegenstände dabei.,Você não possui nenhum item.,Sinulla ei ole esineitä.
+INVENTORY_USE,사용,Use,使う,使用,使用,Usar,Utiliser,Benutzen,Usar,Käytä
+INVENTORY_TAB_CONSUMABLES,소모품,Consumables,消耗品,消耗品,消耗品,Consumibles,Consommables,Verbrauchsgüter,Consumíveis,Kulutustavarat
+INVENTORY_TAB_ITEMS,소지품,Items,持ち物,物品,物品,Objetos,Objets,Gegenstände,Itens,Esineet
+INVENTORY_TAB_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Pruebas,Preuves,Beweise,Provas,Todisteet
+ITEM_TYPE_CONSUMABLE,소모품,Consumable,消耗品,消耗品,消耗品,Consumible,Consommable,Verbrauchsgegenstand,Consumível,Kulutustavara
+ITEM_TYPE_KEYITEM,중요 아이템,Key Item,重要アイテム,关键物品,關鍵物品,Objeto clave,Objet clé,Schlüsselgegenstand,Item-chave,Avainesine
+ITEM_TYPE_EVIDENCE,증거품,Evidence,証拠品,证物,證物,Prueba,Preuve,Beweisstück,Evidência,Todiste
+ITEM_TYPE_PASSIVE,소지 효과,Passive,所持効果,被动物品,被動物品,Pasivo,Passif,Passiv,Passivo,Passiivinen
+ITEM_TYPE_EQUIPMENT,장비,Equipment,装備,装备,裝備,Equipo,Équipement,Ausrüstung,Equipamento,Varuste
+NOTEBOOK_OBJECTIVES,목표,Objectives,目標,目标,目標,Objetivos,Objectifs,Ziele,Objetivos,Tavoitteet
+NOTEBOOK_CLUES,단서,Clues,証拠,线索,線索,Pistas,Indices,Hinweise,Pistas,Vihjeet
+NOTEBOOK_TESTIMONIES,증언,Testimonies,証言,证词,證詞,Testimonios,Témoignages,Aussagen,Depoimentos,Todistukset
+NOTEBOOK_PHOTOS,사진,Photos,写真,照片,照片,Fotos,Photos,Fotos,Fotos,Valokuvat
+NOTEBOOK_EMPTY,아직 기록이 없습니다,No entries yet.,まだ記録がありません。,暂无记录,尚無記錄,Aún no hay registros.,Aucune entrée pour le moment.,Noch keine Einträge vorhanden.,Ainda não há registros.,Ei vielä merkintöjä.
+NOTEBOOK_SEARCH_HINT,태그로 검색,Search by tag,タグで検索,按标签搜索,依標籤搜尋,Buscar por etiqueta,Rechercher par étiquette,Nach Schlagwort suchen,Buscar por tag,Hae tunnisteella
+NOTEBOOK_SEARCH_NO_RESULT,일치하는 기록이 없습니다,No matching entries,一致する記録はありません,没有匹配的记录,沒有符合的記錄,No hay registros coincidentes,Aucune entrée correspondante,Keine passenden Einträge,Nenhum registro correspondente,Ei vastaavia merkintöjä
+NOTEBOOK_DONE_SUFFIX,(완료),(Done),(済),(已完成),(已完成),(Hecho),(Terminé),(Erledigt),(Concluído),(Valmis)
+NOTEBOOK_DEDUCTIONS,추리,Deductions,推理,推理,推理,Deducciones,Déductions,Schlussfolgerungen,Deduções,Päätelmät
+NOTEBOOK_DEDUCTION_COMBINE,연결하기,Connect,つなげる,联系起来,聯繫起來,Conectar,Relier,Verknüpfen,Conectar,Yhdistä
+NOTEBOOK_DEDUCTION_CLEAR,비우기,Clear,クリア,清空,清空,Vaciar,Effacer,Leeren,Limpar,Tyhjennä
+NOTEBOOK_DEDUCTION_EMPTY_SLOT,비어 있음,Empty,空き,空,空,Vacío,Vide,Leer,Vazio,Tyhjä
+NOTEBOOK_DEDUCTION_NOT_ENOUGH,연결할 단서를 두 개 이상 골라야 한다.,I need at least two things to connect.,つなげるには証拠が二つ以上必要だ。,至少需要两条线索才能联系起来。,至少需要兩條線索才能聯繫起來。,Necesito al menos dos cosas para conectar.,Il me faut au moins deux éléments à relier.,Ich brauche mindestens zwei Dinge zum Verknüpfen.,Preciso de pelo menos duas coisas para conectar.,Tarvitsen vähintään kaksi asiaa yhdistettäväksi.
+NOTEBOOK_DEDUCTION_ALREADY,이건 이미 정리한 내용이다.,I've already worked this out.,これはもう整理した。,这个我已经想通了。,這個我已經想通了。,Ya lo he resuelto.,J'ai déjà compris ça.,Das habe ich schon herausgefunden.,Já descobri isso.,Olen jo selvittänyt tämän.
+NOTEBOOK_DEDUCTION_FAIL_01,아니야. 이 둘은 이어지지 않는다.,No... these don't connect.,いや。これらは繋がらない。,不对。这些联系不上。,不對。這些聯繫不上。,No... esto no encaja.,Non... ça ne colle pas.,Nein... das passt nicht zusammen.,Não... isso não se conecta.,Ei... nämä eivät liity toisiinsa.
+NOTEBOOK_DEDUCTION_FAIL_02,뭔가 빠진 것 같다.,Something's missing.,何かが足りない気がする。,好像缺了点什么。,好像缺了點什麼。,Falta algo.,Il manque quelque chose.,Da fehlt noch etwas.,Está faltando algo.,Jotain puuttuu.
+NOTEBOOK_DEDUCTION_FAIL_03,억지로 끼워 맞추는 건 의미 없다.,Forcing it won't get me anywhere.,無理にこじつけても意味がない。,硬凑在一起没有意义。,硬湊在一起沒有意義。,Forzarlo no me llevará a ninguna parte.,Forcer les choses ne mènera à rien.,Es zu erzwingen bringt nichts.,Forçar não vai me levar a lugar nenhum.,Väkisin yhdistäminen ei johda mihinkään.
+NOTEBOOK_DEDUCTION_SUCCESS_01,이 두 가지는 연결된다.,These two are connected.,この二つは繋がっている。,这两者是有关联的。,這兩者是有關聯的。,Estas dos cosas están relacionadas.,Ces deux éléments sont liés.,Diese beiden hängen zusammen.,Essas duas coisas estão ligadas.,Nämä kaksi liittyvät toisiinsa.
+NOTEBOOK_DEDUCTION_SUCCESS_02,맞는 방향이다.,I'm on the right track.,方向は合っている。,方向是对的。,方向是對的。,Voy por buen camino.,Je suis sur la bonne piste.,Ich bin auf der richtigen Spur.,Estou no caminho certo.,Olen oikeilla jäljillä.
+NOTEBOOK_DEDUCTION_SUCCESS_03,하나는 정리됐다.,That's one thing sorted out.,一つは整理できた。,又理清了一件事。,又理清了一件事。,Una cosa menos.,Un point de réglé.,Ein Punkt ist geklärt.,Uma coisa a menos.,Yksi asia on selvitetty.
+LOADING_TIP_001,수집한 증거는 수첩에서 다시 확인할 수 있습니다.,You can review collected evidence in your notebook.,集めた証拠は手帳で再確認できます。,收集到的证据可以在笔记本中再次查看。,收集到的證據可以在筆記本中再次查看。,"Puedes revisar las pruebas recopiladas
+en tu libreta.","Vous pouvez consulter les indices recueillis
+dans votre carnet.","Gesammelte Beweise kannst du
+in deinem Notizbuch erneut ansehen.","Você pode consultar as evidências coletadas
+no seu caderno.","Voit tarkastella keräämiäsi todisteita
+uudelleen muistikirjassasi."
+LOADING_TIP_002,"증거와 증언은 조합해
+추리로 이어질 수 있습니다.","Combining evidence and testimony
+can lead you to new deductions.","証拠と証言を組み合わせることで、
+推理につながることがあります。","将证据与证词结合起来，
+可能会引出新的推理。","將證據與證詞結合起來，
+可能會引出新的推理。","Combinar pruebas y testimonios
+puede llevarte a nuevas deducciones.","Combiner indices et témoignages
+peut vous mener à de nouvelles déductions.","Wenn du Beweise und Aussagen kombinierst,
+kannst du neue Schlüsse ziehen.","Combinar evidências e depoimentos
+pode levar a novas deduções.","Todisteita ja todistajanlausuntoja yhdistämällä
+voit päätyä uusiin päätelmiin."
+LOADING_TIP_003,"같은 인물이라도 새로운 증거를 확보한 뒤에는
+다른 이야기를 들려줄 수 있습니다.","People may have something different to say
+once you find new evidence.","新たな証拠を手に入れると、
+同じ人物から違う話を聞けることがあります。","获得新证据后
+同一个人也可能告诉你不同的事情。","獲得新證據後
+同一個人也可能告訴你不同的事情。","Al encontrar nuevas pruebas,
+puede que una misma persona tenga algo diferente que contar.","Après avoir trouvé de nouveaux indices,
+une même personne pourrait avoir autre chose à raconter.","Mit neuen Beweisen erzählen dir dieselben Personen
+möglicherweise etwas anderes.","Ao encontrar novas evidências,
+a mesma pessoa pode ter algo diferente a contar.","Uusien todisteiden löydyttyä
+sama henkilö saattaa kertoa jotain uutta."
+LOADING_TIP_004,"중요한 선택을 내리기 전에
+놓친 단서가 없는지 확인해 보세요.","Before making an important decision,
+check whether you have missed any clues.","重要な選択をする前に、
+見落とした手がかりがないか確認しましょう。","做出重要选择前
+请确认是否遗漏了线索。","做出重要選擇前
+請確認是否遺漏了線索。","Antes de tomar una decisión importante,
+comprueba si has pasado por alto alguna pista.","Avant de prendre une décision importante,
+vérifiez que vous n'avez manqué aucun indice.","Prüfe vor einer wichtigen Entscheidung,
+ob du Hinweise übersehen hast.","Antes de tomar uma decisão importante,
+verifique se deixou passar alguma pista.","Ennen tärkeää päätöstä
+tarkista, ettet ole jättänyt vihjeitä huomaamatta."
+LOADING_TIP_005,"달리면 스태미나가 줄어듭니다.
+도망칠 힘은 아껴 두세요.","Running drains your stamina.
+Save your strength for when you need to escape.","走るとスタミナが減ります。
+逃げるための体力は温存しておきましょう。","奔跑会消耗体力。
+请为逃跑保留体力。","奔跑會消耗體力。
+請為逃跑保留體力。","Correr consume tu resistencia.
+Guarda fuerzas para cuando tengas que huir.","Courir consomme votre endurance.
+Gardez des forces pour fuir.","Rennen verbraucht Ausdauer.
+Spar dir Kraft für die Flucht auf.","Correr consome sua energia.
+Poupe forças para quando precisar fugir.","Juokseminen kuluttaa kestävyyttä.
+Säästä voimia pakoa varten."
+LOADING_TIP_006,"눈에 띄는 물건은 가까이서 살펴보세요.
+사소한 것이 단서가 되기도 합니다.","Take a closer look at anything that catches your eye.
+Even small details can become clues.","気になる物は近くで調べてみましょう。
+些細なことが手がかりになることもあります。","留意显眼的物品，靠近仔细查看。
+细小的东西也可能成为线索。","留意顯眼的物品，靠近仔細查看。
+細小的東西也可能成為線索。","Examina de cerca todo lo que te llame la atención.
+Hasta los detalles más pequeños pueden ser pistas.","Examinez de près tout ce qui attire votre regard.
+Même un détail peut devenir un indice.","Sieh dir alles genauer an, was dir auffällt.
+Auch Kleinigkeiten können Hinweise sein.","Examine de perto tudo o que chamar sua atenção.
+Até pequenos detalhes podem virar pistas.","Tutki tarkemmin kaikkea, mikä kiinnittää huomiosi.
+Pienetkin yksityiskohdat voivat olla vihjeitä."
+LOADING_TIP_007,지나간 대화는 대화 기록에서 다시 볼 수 있습니다.,You can review past conversations in the dialogue log.,過去の会話は会話ログで見返すことができます。,可以在对话记录中回顾之前的对话。,可以在對話記錄中回顧之前的對話。,"Puedes revisar las conversaciones anteriores
+en el registro de diálogos.","Vous pouvez relire les conversations passées
+dans le journal des dialogues.","Vergangene Gespräche kannst du
+im Gesprächsprotokoll erneut ansehen.","Você pode rever conversas anteriores
+no registro de diálogos.","Voit katsoa aiempia keskusteluja
+uudelleen keskusteluhistoriasta."
+LOADING_TIP_008,"증거와 증언을 다시 읽어 보세요.
+처음엔 놓친 힌트가 숨어 있을지도 모릅니다.","Reread your evidence and testimony.
+There may be hints you missed the first time.","証拠と証言を読み返してみましょう。
+最初は見落としたヒントが隠れているかもしれません。","重新阅读证据和证词吧。
+其中可能藏着你第一次错过的提示。","重新閱讀證據和證詞吧。
+其中可能藏著你第一次錯過的提示。","Vuelve a leer las pruebas y los testimonios.
+Puede que haya pistas que se te escaparon la primera vez.","Relisez les indices et les témoignages.
+Ils cachent peut-être des pistes que vous avez manquées.","Lies Beweise und Aussagen noch einmal.
+Vielleicht verbergen sich darin Hinweise, die du übersehen hast.","Releia as evidências e os depoimentos.
+Pode haver dicas que você deixou passar da primeira vez.","Lue todisteet ja lausunnot uudelleen.
+Niissä voi olla vihjeitä, jotka jäivät ensin huomaamatta."
+CAMERA_FAIL_NO_TARGET,찍을 만한 게 없다,Nothing worth photographing.,撮るものがない,没有值得拍的东西,沒有值得拍的東西,No hay nada que fotografiar.,Rien à photographier.,Nichts zu fotografieren.,Nada para fotografar.,Ei mitään kuvattavaa.
+CAMERA_FAIL_COOLDOWN,필름을 감는 중이다...,Winding the film...,フィルムを巻いている...,正在卷片...,正在捲片...,Rebobinando la película...,J'avance la pellicule...,Film wird transportiert...,Avançando o filme...,Kelataan filmiä...
+CAMERA_FAIL_ALREADY_CAPTURED,이미 찍어둔 곳이다,I've already photographed this.,もう撮ってある,已经拍过了,已經拍過了,Ya lo he fotografiado.,Je l'ai déjà photographié.,Das habe ich schon fotografiert.,Já fotografei isso.,Olen jo kuvannut tämän.
+CAMERA_FAIL_ERROR,제대로 찍히지 않았다,The shot didn't come out.,うまく撮れなかった,没拍好,沒拍好,La foto no salió bien.,La photo est ratée.,Das Foto ist nichts geworden.,A foto não saiu.,Kuva epäonnistui.
+QUICKSLOT_BARE_HAND,맨손,Bare Hands,素手,空手,空手,Manos vacías,Mains nues,Leere Hände,Mãos vazias,Paljain käsin
+QUICKSLOT_BARE_HAND_DESC,손에 든 것을 내려놓는다.,Put down what you're holding.,手に持っている物を下ろす。,放下手中的东西。,放下手中的東西。,Soltar lo que llevas en la mano.,Poser ce que vous tenez.,Ablegen was du in der Hand hältst.,Largar o que está segurando.,Laske kädessä oleva alas.
+QUICKSLOT_GUIDE_SELECT,마우스로 방향 선택,Move the mouse to choose,マウスで方向を選択,用鼠标选择方向,用滑鼠選擇方向,Mueve el ratón para elegir,Bougez la souris pour choisir,Maus bewegen zum Auswählen,Mova o mouse para escolher,Valitse hiirellä suunta
+QUICKSLOT_CAMERA,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
+QUICKSLOT_LIGHT_NORMAL,일반,Normal,通常,普通,普通,Normal,Normale,Normal,Normal,Tavallinen
+QUICKSLOT_LIGHT_UV,UV,UV,UV,UV,UV,UV,UV,UV,UV,UV
+QUICKSLOT_GUIDE_RELEASE,{0}를 떼면 사용,Release {0} to use,{0}を離して使用,松开{0}键使用,放開{0}鍵使用,Suelta {0} para usar,Relâchez {0} pour utiliser,{0} loslassen zum Benutzen,Solte {0} para usar,Päästä {0} käyttääksesi
+QUICKSLOT_GUIDE_UV,마우스 휠로 UV 전환,Mouse wheel: switch UV,マウスホイールでUV切替,鼠标滚轮切换UV,滑鼠滾輪切換UV,Rueda del ratón: cambiar UV,Molette : basculer UV,Mausrad: UV umschalten,Roda do mouse: alternar UV,Hiiren rulla: vaihda UV
+NOTIFICATION_ITEM_ACQUIRED_FORMAT,{0} 획득,Acquired {0},{0}を入手,获得{0},獲得{0},{0} obtenido,{0} obtenu,{0} erhalten,{0} adquirido,{0} saatu
+MONOLOGUE_SENSE_SUCCESS,여기... 뭔가 중요한 단서가 있는 것 같다.,There's something important here...,ここに...何か重要な手がかりがある気がする。,这里...好像有什么重要的线索。,這裡...好像有什麼重要的線索。,Aquí... hay algo importante.,Il y a quelque chose d'important ici...,Hier... ist etwas Wichtiges.,Aqui... há algo importante.,Täällä... on jotain tärkeää.
+MONOLOGUE_SENSE_FAIL,...아무것도 느껴지지 않는다.,...I don't sense anything.,...何も感じない。,...什么也感觉不到。,...什麼也感覺不到。,...No siento nada.,...Je ne ressens rien.,...Ich spüre nichts.,...Não sinto nada.,...En tunne mitään.
+MONOLOGUE_SENSE_NOT_READY,숨부터 고르자.,I need to catch my breath first.,まずは息を整えないと。,先喘口气吧。,先喘口氣吧。,Primero necesito recuperar el aliento.,Je dois d'abord reprendre mon souffle.,Ich muss erst zu Atem kommen.,Preciso recuperar o fôlego primeiro.,Minun täytyy ensin vetää henkeä.
+MONOLOGUE_ITEM_ALREADY_OWNED,...이건 이미 가지고 있다.,...I already have this.,...これはもう持っている。,...这个我已经有了。,...這個我已經有了。,...Ya tengo esto.,...J'ai déjà ça.,...Das habe ich schon.,...Já tenho isso.,...Minulla on jo tämä.
+NOTEBOOK_DEDUCTION_HINT,흠... 뭔가 이어 볼 만한 단서가 있을 것 같은데.,Hmm... I feel like some of these clues connect.,うーん...つなげられそうな証拠がある気がする。,嗯...感觉有些线索可以联系起来。,嗯...感覺有些線索可以聯繫起來。,Mmm... creo que algunas pistas encajan.,Hmm... certains indices pourraient se relier.,Hm... einige Hinweise könnten zusammenpassen.,Hmm... acho que algumas pistas se conectam.,Hmm... jotkin vihjeet saattavat liittyä toisiinsa.
+NOTEBOOK_DEDUCTION_SUCCESS_TITLE,새로운 추리 — {0},New Deduction — {0},新たな推理 — {0},新的推理 — {0},新的推理 — {0},Nueva deducción — {0},Nouvelle déduction — {0},Neue Schlussfolgerung — {0},Nova dedução — {0},Uusi päätelmä — {0}
+NOTEBOOK_DEDUCTION_HEADER_CLUE,증거,Evidence,証拠,证据,證據,Pruebas,Preuves,Beweise,Provas,Todisteet
+NOTEBOOK_DEDUCTION_HEADER_PHOTO,사진,Photos,写真,照片,照片,Fotos,Photos,Fotos,Fotos,Valokuvat
+NOTEBOOK_DEDUCTION_HEADER_TESTIMONY,증언,Testimonies,証言,证词,證詞,Testimonios,Témoignages,Aussagen,Depoimentos,Todistukset
+NOTEBOOK_DEDUCTION_HEADER_DEDUCTION,추리,Deductions,推理,推理,推理,Deducciones,Déductions,Schlussfolgerungen,Deduções,Päätelmät
+NOTEBOOK_GROUP_Professor,대학교수,Professor,大学教授,大学教授,大學教授,Profesor,Professeur,Professor,Professor,Professori
+NOTEBOOK_GROUP_Manager,지배인,Manager,支配人,经理,經理,Gerente,Directeur,Direktor,Gerente,Johtaja
+NOTEBOOK_GROUP_Bellboy,벨보이,Bellboy,ベルボーイ,行李员,行李員,Botones,Groom,Page,Mensageiro,Pikkolo
+NOTEBOOK_GROUP_Caretaker,관리인,Caretaker,管理人,管理员,管理員,Encargado,Gardien,Hausmeister,Zelador,Talonmies
+NOTEBOOK_GROUP_Front,프론트 직원,Front Desk Clerk,フロント係,前台员工,櫃檯人員,Recepcionista,Réceptionniste,Rezeptionistin,Recepcionista,Vastaanottovirkailija
+NOTEBOOK_GROUP_Cleaner,청소부,Cleaner,清掃員,清洁工,清潔工,Personal de limpieza,Agent d'entretien,Reinigungskraft,Auxiliar de limpeza,Siivooja
+NOTEBOOK_GROUP_Lobby,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,Saguão,Aula
+NOTEBOOK_GROUP_Trail,산책로,Walking Trail,遊歩道,步道,步道,Sendero,Sentier,Wanderweg,Trilha,Polku
+NOTEBOOK_GROUP_Office,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
+NOTEBOOK_GROUP_RecordRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
+NOTEBOOK_GROUP_MaintenanceRoom,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
+NOTEBOOK_GROUP_Room205,205호,Room 205,205号室,205号房,205號房,Habitación 205,Chambre 205,Zimmer 205,Quarto 205,Huone 205
+"NOTEBOOK_GROUP_Annex, Room 407",별관 405호,"Annex, Room 405",別館405号室,别馆405号房,別館405號房,"Anexo, habitación 405","Annexe, chambre 405","Nebengebäude, Zimmer 405","Anexo, quarto 405","Sivurakennus, huone 405"
+NOTEBOOK_GROUP_Annex Caretaker's Office,별관 관리인실,Annex Caretaker's Office,別館管理人室,别馆管理员室,別館管理員室,Oficina del encargado del anexo,Loge du gardien de l'annexe,Hausmeisterbüro im Nebengebäude,Sala do zelador do anexo,Sivurakennuksen talonmiehen toimisto
+"NOTEBOOK_GROUP_Annex, 4th Floor Hallway",별관 4층 복도,"Annex, 4th Floor Hallway",別館4階廊下,别馆4楼走廊,別館4樓走廊,"Anexo, pasillo del 4.º piso","Annexe, couloir du 4e étage","Nebengebäude, Flur im 4. Stock","Anexo, corredor do 4º andar","Sivurakennus, 4. kerroksen käytävä"
+NOTEBOOK_GROUP_Annex Janitor's Closet,별관 청소 창고,Annex Cleaning Storeroom,別館清掃倉庫,别馆清洁仓库,別館清潔倉庫,Almacén de limpieza del anexo,Réserve de ménage de l'annexe,Putzkammer im Nebengebäude,Depósito de limpeza do anexo,Sivurakennuksen siivousvarasto
+NOTEBOOK_GROUP_ArchiveRoom,기록실,Records Room,記録室,档案室,檔案室,Sala de archivos,Salle des archives,Archivraum,Sala de arquivos,Arkistohuone
+NOTEBOOK_GROUP_BoilerRoom,보일러실,Boiler Room,ボイラー室,锅炉房,鍋爐房,Sala de calderas,Chaufferie,Heizungsraum,Sala da caldeira,Kattilahuone
+SETTINGS_WINDOW_MODE,화면 모드,Display Mode,画面モード,显示模式,顯示模式,Modo de pantalla,Mode d'affichage,Anzeigemodus,Modo de exibição,Näyttötila
+SETTINGS_WINDOW_FULLSCREEN,전체 화면,Fullscreen,フルスクリーン,全屏,全螢幕,Pantalla completa,Plein écran,Vollbild,Tela cheia,Koko näyttö
+SETTINGS_WINDOW_BORDERLESS,테두리 없는 창,Borderless Window,ボーダーレスウィンドウ,无边框窗口,無邊框視窗,Ventana sin bordes,Fenêtre sans bordure,Rahmenloses Fenster,Janela sem bordas,Reunaton ikkuna
+SETTINGS_WINDOW_WINDOWED,창 모드,Windowed,ウィンドウモード,窗口模式,視窗模式,Modo ventana,Fenêtré,Fenstermodus,Modo janela,Ikkunoitu
+SETTINGS_RESOLUTION,해상도,Resolution,解像度,分辨率,解析度,Resolución,Résolution,Auflösung,Resolução,Resoluutio
+SETTINGS_QUALITY,그래픽 품질,Graphics Quality,グラフィック品質,画质,畫質,Calidad gráfica,Qualité graphique,Grafikqualität,Qualidade gráfica,Grafiikan laatu
+SETTINGS_QUALITY_SUPERLOWEST,저사양 모드,Low-Spec Mode,低スペックモード,低配模式,低規格模式,Modo de bajos requisitos,Mode basse configuration,Low-Spec-Modus,Modo para PCs modestos,Matalien vaatimusten tila
+SETTINGS_QUALITY_LOWEST,매우 낮음,Very Low,最低,极低,極低,Muy bajo,Très bas,Sehr niedrig,Muito baixo,Erittäin matala
+SETTINGS_QUALITY_LOW,낮음,Low,低,低,低,Bajo,Bas,Niedrig,Baixo,Matala
+SETTINGS_QUALITY_MEDIUM,보통,Medium,中,中,中,Medio,Moyen,Mittel,Médio,Keskitaso
+SETTINGS_QUALITY_HIGH,높음,High,高,高,高,Alto,Élevé,Hoch,Alto,Korkea
+SETTINGS_QUALITY_EPIC,매우 높음,Very High,最高,极高,極高,Muy alto,Très élevé,Sehr hoch,Muito alto,Erittäin korkea
+SETTINGS_UPSCALER,업스케일링,Upscaling,アップスケーリング,超分辨率,超解析度,Escalado,Mise à l'échelle,Hochskalierung,Escalonamento,Skaalaus
+SETTINGS_UPSCALER_OFF,끄기,Off,オフ,关闭,關閉,Desactivado,Désactivé,Aus,Desativado,Pois
+SETTINGS_UPSCALER_MODE,업스케일링 품질,Upscaling Quality,アップスケーリング品質,超分辨率质量,超解析度品質,Calidad de escalado,Qualité de mise à l'échelle,Hochskalierungsqualität,Qualidade do escalonamento,Skaalauksen laatu
+SETTINGS_UPSCALER_MODE_QUALITY,품질,Quality,クオリティ,质量,品質,Calidad,Qualité,Qualität,Qualidade,Laatu
+SETTINGS_UPSCALER_MODE_BALANCED,균형,Balanced,バランス,平衡,平衡,Equilibrado,Équilibré,Ausgewogen,Equilibrado,Tasapainoinen
+SETTINGS_UPSCALER_MODE_PERFORMANCE,성능,Performance,パフォーマンス,性能,效能,Rendimiento,Performance,Leistung,Desempenho,Suorituskyky
+SETTINGS_RTX_ONLY,RTX 전용,RTX only,RTX専用,仅限 RTX,僅限 RTX,Solo RTX,RTX uniquement,Nur RTX,Somente RTX,Vain RTX
+SETTINGS_UPSCALER_DRIVER_UPDATE,그래픽 드라이버 업데이트 필요,Graphics driver update required,グラフィックドライバーの更新が必要です,需要更新显卡驱动,需要更新顯示卡驅動程式,Se requiere actualizar el controlador gráfico,Mise à jour du pilote graphique requise,Grafiktreiber-Update erforderlich,É necessário atualizar o driver de vídeo,Näytönohjaimen ajuri on päivitettävä
+SETTINGS_UPSCALER_UNSUPPORTED,이 PC에서 지원되지 않음,Not supported on this PC,このPCでは使用できません,此电脑不支持,此電腦不支援,No compatible con este PC,Non pris en charge sur ce PC,Auf diesem PC nicht unterstützt,Não compatível com este PC,Ei tuettu tällä tietokoneella
+SETTINGS_BRIGHTNESS,밝기,Brightness,明るさ,亮度,亮度,Brillo,Luminosité,Helligkeit,Brilho,Kirkkaus
+SETTINGS_VSYNC,수직 동기화,V-Sync,垂直同期,垂直同步,垂直同步,Sincronización vertical,Synchronisation verticale,V-Sync,Sincronização vertical,Pystytahdistus
+SETTINGS_FRAME_LIMIT,프레임 제한,Frame Rate Limit,フレームレート制限,帧率限制,幀率限制,Límite de FPS,Limite d'images,Bildratenbegrenzung,Limite de quadros,Ruudunpäivitysraja
+SETTINGS_FRAME_UNLIMITED,무제한,Unlimited,無制限,无限制,無限制,Sin límite,Illimité,Unbegrenzt,Ilimitado,Rajoittamaton
+SETTINGS_MOTION_BLUR,모션 블러,Motion Blur,モーションブラー,动态模糊,動態模糊,Desenfoque de movimiento,Flou de mouvement,Bewegungsunschärfe,Desfoque de movimento,Liike-epäterävyys
+SETTINGS_LOOK_SENSITIVITY,마우스 감도,Mouse Sensitivity,マウス感度,鼠标灵敏度,滑鼠靈敏度,Sensibilidad del ratón,Sensibilité de la souris,Mausempfindlichkeit,Sensibilidade do mouse,Hiiren herkkyys
+SETTINGS_INVERT_LOOK_Y,Y축 반전,Invert Y-Axis,Y軸反転,反转Y轴,反轉Y軸,Invertir eje Y,Inverser l'axe Y,Y-Achse invertieren,Inverter eixo Y,Käännä Y-akseli
+SETTINGS_CAMERA_SHAKE,화면 흔들림,Camera Shake,画面の揺れ,画面晃动,畫面晃動,Vibración de cámara,Tremblement de l'écran,Kamerawackeln,Tremor da câmera,Kameran tärinä
+SETTINGS_RESET_DEFAULTS,기본값으로,Reset to Default,初期設定に戻す,恢复默认,恢復預設,Restablecer valores,Réinitialiser,Zurücksetzen,Restaurar padrão,Palauta oletukset
+COMMON_APPLY,적용,Apply,適用,应用,套用,Aplicar,Appliquer,Übernehmen,Aplicar,Ota käyttöön
+COMMON_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
+SETTINGS_GRAPHICS_CONFIRM,이 디스플레이 설정을 유지하시겠습니까?,Keep these display settings?,この画面設定を維持しますか？,是否保留这些显示设置？,是否保留這些顯示設定？,¿Mantener esta configuración de pantalla?,Conserver ces paramètres d'affichage ?,Diese Anzeigeeinstellungen beibehalten?,Manter estas configurações de exibição?,Säilytetäänkö nämä näyttöasetukset?
+SETTINGS_GRAPHICS_CONFIRM_COUNTDOWN,{0}초 후 이전 설정으로 돌아갑니다,Reverting in {0} seconds,{0}秒後に元の設定に戻ります,{0}秒后恢复之前的设置,{0}秒後恢復先前的設定,Se restablecerá en {0} segundos,Retour dans {0} secondes,Zurücksetzen in {0} Sekunden,Revertendo em {0} segundos,Palautetaan {0} sekunnin kuluttua
+SETTINGS_GRAPHICS_KEEP,유지,Keep,維持,保留,保留,Mantener,Conserver,Beibehalten,Manter,Säilytä
+SETTINGS_GRAPHICS_REVERT,되돌리기,Revert,元に戻す,恢复,還原,Revertir,Rétablir,Rückgängig,Reverter,Palauta
+SETTINGS_RESTART_REQUIRED,일부 설정은 게임을 다시 시작해야 적용됩니다.,Some settings will take effect after restarting the game.,一部の設定はゲームの再起動後に反映されます。,部分设置将在重启游戏后生效。,部分設定將在重新啟動遊戲後生效。,Algunos ajustes se aplicarán al reiniciar el juego.,Certains paramètres prendront effet après le redémarrage du jeu.,Einige Einstellungen werden erst nach einem Neustart des Spiels wirksam.,Algumas configurações serão aplicadas após reiniciar o jogo.,"Osa asetuksista tulee voimaan, kun peli käynnistetään uudelleen."
+KEYBIND_MOVE_FORWARD,앞으로 이동,Move Forward,前進,向前移动,向前移動,Avanzar,Avancer,Vorwärts,Mover para frente,Liiku eteenpäin
+KEYBIND_MOVE_BACKWARD,뒤로 이동,Move Backward,後退,向后移动,向後移動,Retroceder,Reculer,Rückwärts,Mover para trás,Liiku taaksepäin
+KEYBIND_MOVE_LEFT,왼쪽 이동,Move Left,左移動,向左移动,向左移動,Mover a la izquierda,Aller à gauche,Nach links,Mover para a esquerda,Liiku vasemmalle
+KEYBIND_MOVE_RIGHT,오른쪽 이동,Move Right,右移動,向右移动,向右移動,Mover a la derecha,Aller à droite,Nach rechts,Mover para a direita,Liiku oikealle
+KEYBIND_MOVE,이동,Move,移動,移动,移動,Moverse,Se déplacer,Bewegen,Mover,Liiku
+KEYBIND_SPRINT,달리기,Sprint,ダッシュ,冲刺,衝刺,Correr,Courir,Sprinten,Correr,Juokse
+KEYBIND_CROUCH,앉기,Crouch,しゃがむ,蹲下,蹲下,Agacharse,S'accroupir,Ducken,Agachar,Kyykisty
+KEYBIND_INTERACT,상호작용,Interact,インタラクト,互动,互動,Interactuar,Interagir,Interagieren,Interagir,Vuorovaikuta
+KEYBIND_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
+KEYBIND_SENSE,감각,Sense,感覚,感知,感知,Sentido,Sens,Sinn,Sentido,Aisti
+KEYBIND_CAPTURE,촬영,Take Photo,撮影,拍照,拍照,Tomar foto,Prendre une photo,Foto aufnehmen,Tirar foto,Ota kuva
+KEYBIND_TOGGLEVIEW,시점 전환,Toggle View,視点切替,切换视角,切換視角,Cambiar vista,Changer de vue,Ansicht wechseln,Alternar visão,Vaihda näkymää
+KEYBIND_INVENTORY,인벤토리,Inventory,インベントリ,物品栏,物品欄,Inventario,Inventaire,Inventar,Inventário,Tavaraluettelo
+KEYBIND_NOTEBOOK,수첩,Notebook,手帳,笔记本,筆記本,Libreta,Carnet,Notizbuch,Caderno,Muistikirja
+KEYBIND_QUICKSLOT,퀵슬롯,Quick Slot,クイックスロット,快捷栏,快捷欄,Ranura rápida,Emplacement rapide,Schnellzugriff,Atalho rápido,Pikapaikka
+KEYBIND_PRESS_KEY,키를 누르세요,Press a key,キーを押してください,请按键,請按鍵,Pulsa una tecla,Appuyez sur une touche,Taste drücken,Pressione uma tecla,Paina näppäintä
+KEYBIND_SWAPPED,{0} 키와 교체되었습니다,Swapped with {0},{0}とキーを入れ替えました,已与{0}交换按键,已與{0}交換按鍵,Intercambiado con {0},Échangé avec {0},Mit {0} getauscht,Trocado com {0},Vaihdettu: {0}
+KEYBIND_BLOCKED,사용할 수 없는 키입니다,This key cannot be used,このキーは使用できません,无法使用此按键,無法使用此按鍵,No se puede usar esta tecla,Cette touche ne peut pas être utilisée,Diese Taste kann nicht verwendet werden,Esta tecla não pode ser usada,Tätä näppäintä ei voi käyttää
+KEYBIND_FAILED,키를 변경하지 못했습니다,Failed to change key,キーを変更できませんでした,无法更改按键,無法變更按鍵,No se pudo cambiar la tecla,Impossible de changer la touche,Taste konnte nicht geändert werden,Não foi possível alterar a tecla,Näppäintä ei voitu vaihtaa
+SETTINGS_RESET_KEYS,키 설정 초기화,Reset Key Bindings,キー設定をリセット,重置按键设置,重設按鍵設定,Restablecer controles,Réinitialiser les touches,Tastenbelegung zurücksetzen,Redefinir teclas,Palauta näppäimet
+CAPTION_ARRIVAL_TITLE,"""호스티아 호텔""","""Hotel Hostia""",「ホテル・ホスティア」,“霍斯蒂亚酒店”,「霍斯蒂亞飯店」,"""Hotel Hostia""","""Hôtel Hostia""","""Hotel Hostia""","""Hotel Hostia""","""Hotel Hostia"""
+CAPTION_ARRIVAL_DATE,1993년 12월 21일,"December 21, 1993",1993年12月21日,1993年12月21日,1993年12月21日,21 de diciembre de 1993,21 décembre 1993,21. Dezember 1993,21 de dezembro de 1993,21. joulukuuta 1993
+CAPTION_ARRIVAL_PERSON,"{PlayerName}, 로열 패스넷 생명보험 조사관","{PlayerName}, Investigator, Royal Pathnet Life Insurance",{PlayerName}、ロイヤル・パスネット生命保険 調査員,{PlayerName}，皇家帕斯内特人寿保险调查员,{PlayerName}，皇家帕斯內特人壽保險調查員,"{PlayerName}, investigador de Royal Pathnet Life Insurance","{PlayerName}, enquêteur chez Royal Pathnet Life Insurance","{PlayerName}, Ermittler bei Royal Pathnet Life Insurance","{PlayerName}, investigador da Royal Pathnet Life Insurance","{PlayerName}, tutkija, Royal Pathnet Life Insurance"
+PLAYER_DEFAULT_NAME,에릭 리드,Eric Read,エリック・リード,埃里克·里德,艾瑞克·里德,Eric Read,Eric Read,Eric Read,Eric Read,Eric Read
+PLAYER_DEFAULT_CALLNAME,에릭,Eric,エリック,埃里克,艾瑞克,Eric,Eric,Eric,Eric,Eric
+PLAYER_UNNAMED,나,Me,私,我,我,Yo,Moi,Ich,Eu,Minä
+NAME_INPUT_TITLE,이름,Name,名前,姓名,姓名,Nombre,Nom,Name,Nome,Nimi
+NAME_INPUT_HINT,이름을 입력하세요 (최대 12자),Enter your name (up to 12 characters),名前を入力してください（最大12文字）,请输入姓名（最多12个字符）,請輸入姓名（最多12個字元）,Introduce tu nombre (máx. 12 caracteres),Saisissez votre nom (12 caractères max.),Namen eingeben (max. 12 Zeichen),Digite seu nome (até 12 caracteres),Kirjoita nimesi (enintään 12 merkkiä)
+NAME_INPUT_CONFIRM,확인,Confirm,決定,确认,確認,Confirmar,Valider,Bestätigen,Confirmar,Vahvista
+NAME_DEFAULT_CONFIRM,기본 이름({0})으로 진행하시겠습니까?,Continue with the default name ({0})?,デフォルトの名前（{0}）で進めますか？,要使用默认姓名（{0}）继续吗？,要使用預設姓名（{0}）繼續嗎？,¿Continuar con el nombre predeterminado ({0})?,Continuer avec le nom par défaut ({0}) ?,Mit dem Standardnamen ({0}) fortfahren?,Continuar com o nome padrão ({0})?,Jatketaanko oletusnimellä ({0})?
+NAME_DEFAULT_YES,예,Yes,はい,是,是,Sí,Oui,Ja,Sim,Kyllä
+NAME_DEFAULT_NO,아니오,No,いいえ,否,否,No,Non,Nein,Não,Ei
+CAPTION_ARRIVAL_PLACE,호스티아 호텔 정문,"Hotel Hostia, Main Entrance",ホテル・ホスティア 正門,霍斯蒂亚酒店 正门,霍斯蒂亞飯店 正門,"Hotel Hostia, entrada principal","Hôtel Hostia, entrée principale","Hotel Hostia, Haupteingang","Hotel Hostia, entrada principal","Hotel Hostia, pääsisäänkäynti"
+PHONE_CALL_SENIOR,선배에게 전화한다,Call my senior colleague,先輩に電話する,给前辈打电话,打電話給前輩,Llamar a mi compañero veterano,Appeler mon collègue expérimenté,Den erfahrenen Kollegen anrufen,Ligar para meu colega mais experiente,Soita vanhemmalle kollegalle
+PHONE_REPORT_COMPANY,회사에 진행 상황을 보고한다,Report my progress to the office,会社に進捗を報告する,向公司汇报调查进展,向公司報告調查進度,Informar a la oficina de mis avances,Faire mon rapport au bureau,Der Firma den Ermittlungsstand melden,Relatar o andamento à empresa,Raportoi edistymisestä toimistolle
+OBJECTIVE_LABEL,목표,Objective,目標,目标,目標,Objetivo,Objectif,Ziel,Objetivo,Tavoite
+OBJECTIVE_C1_TALK_TO_BELLBOY,벨보이에게 말을 걸자,Talk to the bellboy,ベルボーイに話しかけよう,和行李员说话,和行李員說話,Habla con el botones,Parler au groom,Mit dem Hotelpagen sprechen,Fale com o mensageiro,Puhu pikkololle
+OBJECTIVE_C1_ENTER_HOTEL,호텔로 들어가자,Enter the hotel,ホテルに入ろう,进入酒店,進入飯店,Entra en el hotel,Entrer dans l'hôtel,Das Hotel betreten,Entre no hotel,Mene hotelliin
+OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に会おう,去见经理,去見經理,Reúnete con el gerente,Rencontrer le directeur,Den Direktor treffen,Encontre o gerente,Tapaa johtaja
+OBJECTIVE_C1_REPORT_COMPANY,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
+OBJECTIVE_C1_INVESTIGATE_TRAIL,산책로를 조사하자,Investigate the trail,遊歩道を調べよう,调查步道,調查步道,Investiga el sendero,Examiner le sentier,Den Wanderweg untersuchen,Investigue a trilha,Tutki polku
+OBJECTIVE_C1_FIND_TRAIL_SPOT,사고 지점을 찾자,Find the accident site,事故現場を探そう,寻找事故地点,尋找事故地點,Encuentra el lugar del accidente,Trouver le lieu de l'accident,Den Unfallort finden,Encontre o local do acidente,Etsi onnettomuuspaikka
+OBJECTIVE_C1_ASK_WITNESSES,사고 당일 행적을 알아보자,Find out what happened that day,事故当日の足取りを調べよう,调查事故当天的行踪,調查事故當天的行蹤,Averigua qué pasó el día del accidente,Retracer la journée de l'accident,Den Ablauf des Unfalltags herausfinden,Descubra o que aconteceu no dia do acidente,Selvitä onnettomuuspäivän tapahtumat
+OBJECTIVE_C1_RESTORE_BASEMENT_POWER,지하의 전력을 복구하자,Restore power in the basement,地下の電力を復旧しよう,恢复地下室供电,恢復地下室供電,Restablece la electricidad del sótano,Rétablir le courant au sous-sol,Den Strom im Keller wiederherstellen,Restabeleça a energia no porão,Palauta sähköt kellariin
+OBJECTIVE_C1_INVESTIGATE_FALL,실족사를 조사하자,Look into the accidental fall,転落死を調べよう,调查失足坠亡事故,調查失足墜亡事故,Investiga la muerte por caída accidental,Enquêter sur la chute mortelle,Den tödlichen Sturz untersuchen,Investigue a morte por queda acidental,Tutki putoamiskuolemaa
+OBJECTIVE_C1_FIND_WITNESS,피해자를 봤던 다른 증인을 찾자,Find others who saw the victim,被害者を見た他の証人を探そう,寻找其他见过死者的证人,尋找其他見過被害人的證人,Busca a otros testigos que vieran a la víctima,Trouver d'autres témoins qui ont vu la victime,"Weitere Zeugen finden, die das Opfer gesehen haben",Encontre outras testemunhas que viram a vítima,"Etsi muita todistajia, jotka näkivät uhrin"
+OBJECTIVE_C1_RESPONSIBILITY,사고의 책임 소재를 가리자,Determine who was responsible for the accident,事故の責任の所在を明らかにしよう,查明事故的责任归属,查明事故的責任歸屬,Determina de quién fue la responsabilidad del accidente,Établir les responsabilités de l'accident,Die Verantwortung für den Unfall klären,Determine de quem foi a responsabilidade pelo acidente,"Selvitä, kuka on vastuussa onnettomuudesta"
+OBJECTIVE_C1_TOWARD_CLOSURE,조사 종결을 향해,Toward closing the case,調査の終結に向けて,准备结束调查,準備結束調查,Hacia el cierre de la investigación,Vers la clôture de l'enquête,Auf dem Weg zum Abschluss der Ermittlung,Rumo ao encerramento da investigação,Kohti tutkinnan päättämistä
+OBJECTIVE_C1_CLOSE_CASE,조사를 종결하자,Close the investigation,調査を終わらせよう,结束调查,結束調查,Cierra la investigación,Clore l'enquête,Die Ermittlung abschließen,Encerre a investigação,Päätä tutkinta
+OBJECTIVE_C1_ESCAPE_TO_HOTEL,도망쳐서 본관으로 돌아가자,Escape back to the main building,逃げて本館に戻ろう,逃回主楼,逃回主樓,Huye y vuelve al edificio principal,Fuir et regagner le bâtiment principal,Fliehen und zum Hauptgebäude zurückkehren,Fuja e volte ao prédio principal,Pakene takaisin päärakennukseen
+OBJECTIVE_SUB_PHOTO_OUTDOOR,야외 현장을 촬영하자,Photograph the outdoor sites,屋外の現場を撮影しよう,拍摄户外现场,拍攝戶外現場,Fotografía los lugares exteriores,Photographier les lieux extérieurs,Die Orte im Freien fotografieren,Fotografe os locais externos,Kuvaa ulkoalueet
+OBJECTIVE_SUB_PHOTO_MAIN,호텔 안을 촬영하자,Photograph the hotel interior,ホテルの中を撮影しよう,拍摄酒店内部,拍攝飯店內部,Fotografía el interior del hotel,Photographier l'intérieur de l'hôtel,Das Innere des Hotels fotografieren,Fotografe o interior do hotel,Kuvaa hotellin sisätilat
+OBJECTIVE_SUB_PHOTO_REPORT,선배에게 전화하자,Call my senior colleague,先輩に電話しよう,给前辈打电话,給前輩打電話,Llama a mi colega sénior,Appeler mon collègue senior,Meinen Senior-Kollegen anrufen,Ligue para o colega sênior,Soita vanhemmalle kollegalle
+OBJECTIVE_SUB_BARTENDER_LIQUEUR,리큐르를 찾아오자,Fetch the liqueur,リキュールを取ってこよう,去拿利口酒,去拿利口酒,Trae el licor,Rapporter la liqueur,Den Likör holen,Traga o licor,Hae liköri
+OBJECTIVE_SUB_BARTENDER_COFFEE,커피를 찾아오자,Fetch the coffee,コーヒーを取ってこよう,去拿咖啡,去拿咖啡,Trae el café,Rapporter le café,Den Kaffee holen,Traga o café,Hae kahvi
+PHOTO_SPOT_PHOTO_OUT_ANNEX,별관 입구,Annex entrance,別館の入口,别馆入口,別館入口,Entrada del anexo,Entrée de l'annexe,Eingang des Nebengebäudes,Entrada do anexo,Sivurakennuksen sisäänkäynti
+PHOTO_SPOT_PHOTO_OUT_TRAIL,산책로 전경,Trail overview,遊歩道の全景,步道全景,步道全景,Vista del sendero,Vue du sentier,Blick auf den Wanderweg,Vista da trilha,Näkymä polulle
+PHOTO_SPOT_PHOTO_MAIN_LOBBY,메인 로비,Main lobby,メインロビー,主大堂,主大廳,Vestíbulo principal,Hall principal,Hauptlobby,Saguão principal,Pääaula
+PHOTO_SPOT_PHOTO_MAIN_HALL,서브 홀,Side hall,サブホール,副厅,副廳,Sala secundaria,Salle annexe,Nebenhalle,Salão secundário,Sivuhalli
+PHOTO_SPOT_PHOTO_MAIN_GARDEN,정원,Garden,庭園,花园,花園,Jardín,Jardin,Garten,Jardim,Puutarha
+PHOTO_SPOT_PHOTO_MAIN_RESTAURANT,레스토랑,Restaurant,レストラン,餐厅,餐廳,Restaurante,Restaurant,Restaurant,Restaurante,Ravintola
+PHOTO_SPOT_PHOTO_MAIN_BAR,바,Bar,バー,酒吧,酒吧,Bar,Bar,Bar,Bar,Baari
+PHOTO_SPOT_PHOTO_MAIN_BANQUET,연회장,Banquet hall,宴会場,宴会厅,宴會廳,Salón de banquetes,Salle de banquet,Festsaal,Salão de banquetes,Juhlasali
+NOTEBOOK_OBJECTIVE_SUBQUEST_TAG,[의뢰],[Request],[依頼],[委托],[委託],[Encargo],[Demande],[Auftrag],[Pedido],[Pyyntö]
+NOTEBOOK_OBJECTIVE_TRACKING,추적 중,Tracking,追跡中,追踪中,追蹤中,Siguiendo,Suivi,Verfolgt,Acompanhando,Seurannassa
+NOTEBOOK_OBJECTIVE_CAT_MAIN,메인,Main,メイン,主线,主線,Principal,Principal,Haupt,Principal,Pää
+NOTEBOOK_OBJECTIVE_CAT_SUBQUEST,의뢰,Requests,依頼,委托,委託,Encargos,Demandes,Aufträge,Pedidos,Pyynnöt
+DIALOGUE_HINT_NEXT,다음,Next,次へ,继续,繼續,Siguiente,Suivant,Weiter,Próximo,Seuraava
+DIALOGUE_HINT_SKIP_READ,누르고 있으면 읽은 대사 스킵,Hold to skip read lines,長押しで既読スキップ,按住跳过已读对话,按住跳過已讀對話,Mantén pulsado para saltar el diálogo leído,Maintenir pour passer les répliques déjà lues,Gedrückt halten: gelesene Zeilen überspringen,Segure para pular falas já lidas,Pidä pohjassa ohittaaksesi luetut repliikit
+NOTIFICATION_NOTEBOOK_TESTIMONY,증언 기록,Testimony recorded,証言を記録,已记录证词,已記錄證詞,Testimonio registrado,Témoignage noté,Aussage notiert,Depoimento registrado,Todistus kirjattu
+NOTIFICATION_NOTEBOOK_TESTIMONY_MULTI,증언 {0}건 기록,{0} testimonies recorded,証言を{0}件記録,已记录{0}条证词,已記錄{0}條證詞,{0} testimonios registrados,{0} témoignages notés,{0} Aussagen notiert,{0} depoimentos registrados,{0} todistusta kirjattu
+NOTIFICATION_NOTEBOOK_PHOTO,수첩에 기록됨,Recorded in notebook,手帳に記録,已记入笔记本,已記入筆記本,Anotado en la libreta,Noté dans le carnet,Im Notizbuch notiert,Anotado no caderno,Kirjattu muistikirjaan
+CAMERA_AIM_ALREADY_CAPTURED,이미 찍은 곳,Already photographed,撮影済み,已拍摄过,已拍攝過,Ya fotografiado,Déjà photographié,Bereits fotografiert,Já fotografado,Jo kuvattu
+CAMERA_FILM_WINDING,필름 감는 중,Winding film,フィルム巻き上げ中,正在卷片,正在捲片,Avanzando la película,Avance du film,Film wird transportiert,Avançando o filme,Filmiä kelataan
+PHOTO_FAIL_TOO_CLOSE,좀 더 멀리서 찍어야겠다.,I should step back a bit.,もう少し離れて撮らないと。,得站远一点再拍。,得站遠一點再拍。,Debería alejarme un poco.,Je devrais reculer un peu.,Ich sollte etwas zurückgehen.,Preciso me afastar um pouco.,Pitää ottaa vähän kauempaa.
+PHOTO_FAIL_TOO_FAR,좀 더 가까이서 찍어야겠다.,I should get a little closer.,もう少し近づいて撮らないと。,得靠近一点再拍。,得靠近一點再拍。,Debería acercarme un poco.,Je devrais m'approcher un peu.,Ich sollte etwas näher rangehen.,Preciso chegar mais perto.,Pitää mennä vähän lähemmäs.
+PHOTO_FAIL_OUTDOOR_FIRST,밖부터 다 찍고 오자.,Let's finish outside first.,先に外を全部撮ってこよう。,先把外面拍完吧。,先把外面拍完吧。,Primero terminaré fuera.,Finissons d'abord dehors.,Erst draußen fertig machen.,Primeiro termino lá fora.,Hoidetaan ensin ulkona.
+PHOTO_PROGRESS_OUTDOOR,야외 사진: {0}/{1},Outdoor photos: {0}/{1},屋外の写真：{0}/{1},室外照片：{0}/{1},室外照片：{0}/{1},Fotos exteriores: {0}/{1},Photos extérieures : {0}/{1},Außenfotos: {0}/{1},Fotos externas: {0}/{1},Ulkokuvat: {0}/{1}
+PHOTO_PROGRESS_MAIN,본관 사진: {0}/{1},Main building photos: {0}/{1},本館の写真：{0}/{1},主楼照片：{0}/{1},主樓照片：{0}/{1},Fotos del edificio principal: {0}/{1},Photos du bâtiment principal : {0}/{1},Fotos vom Hauptgebäude: {0}/{1},Fotos do prédio principal: {0}/{1},Päärakennuksen kuvat: {0}/{1}
+PHOTO_OUTDOOR_DONE,밖은 다 찍었다. 이제 본관이다.,Done outside. Now the main building.,外は撮り終えた。次は本館だ。,外面拍完了。接下来是主楼。,外面拍完了。接下來是主樓。,"Terminé fuera. Ahora, el edificio principal.","Fini dehors. Maintenant, le bâtiment principal.",Draußen bin ich fertig. Jetzt das Hauptgebäude.,Terminei lá fora. Agora o prédio principal.,Ulkona valmista. Nyt päärakennus.
+PHOTO_ALL_DONE,다 찍었다. 1층 전화기로 보고하자.,That's all of them. I'll report from the phone on the first floor.,全部撮った。1階の電話で報告しよう。,都拍完了。用一楼的电话汇报吧。,都拍完了。用一樓的電話回報吧。,Ya está todo. Informaré desde el teléfono de la planta baja.,C'est bon. Je vais faire mon rapport au téléphone du rez-de-chaussée.,Alles fotografiert. Ich melde mich vom Telefon im Erdgeschoss.,"Pronto, tudo fotografado. Vou reportar pelo telefone do térreo.",Kaikki kuvattu. Raportoin ensimmäisen kerroksen puhelimesta.
+TRAVEL_BLOCKED_NOTHING_TO_DO,여기는 지금 볼 일이 없다.,I've got no business here right now.,ここには今用はない。,这里现在没什么事要办。,這裡現在沒什麼事要辦。,Ahora mismo no tengo nada que hacer aquí.,Je n'ai rien à faire ici pour l'instant.,Hier habe ich gerade nichts zu tun.,Não tenho nada para fazer aqui agora.,Minulla ei ole täällä nyt asiaa.
+KEYHINT_SELECT,선택,Select,選択,选择,選擇,Seleccionar,Sélectionner,Auswählen,Selecionar,Valitse
+KEYHINT_CLOSE,닫기,Close,閉じる,关闭,關閉,Cerrar,Fermer,Schließen,Fechar,Sulje
+KEYHINT_BACK,뒤로,Back,戻る,返回,返回,Atrás,Retour,Zurück,Voltar,Takaisin
+NOTEBOOK_COMBINE,조합,Combine,連結,组合,組合,Combinar,Combiner,Kombinieren,Combinar,Yhdistä
+NOTEBOOK_COMBINE_HINT,단서를 골라 연결해 보자 (최대 2개),Pick clues to connect (up to 2),証拠を選んでつなげてみよう（最大2つ）,选择线索把它们连起来（最多2个）,選擇線索把它們連起來（最多2個）,Elige pistas para conectarlas (máx. 2),Choisis des indices à relier (2 max.),Wähle Hinweise zum Verbinden (max. 2),Escolha pistas para conectar (máx. 2),Valitse yhdistettävät vihjeet (enintään 2)
+NOTEBOOK_PAGE_PREV,이전,Prev,前へ,上一页,上一頁,Anterior,Précédent,Zurück,Anterior,Edellinen
+NOTEBOOK_PAGE_NEXT,다음,Next,次へ,下一页,下一頁,Siguiente,Suivant,Weiter,Próximo,Seuraava
+NOTEBOOK_MAP_CURRENT_LOCATION,현재 위치: {0} {1},Current location: {0} {1},現在地：{0} {1},当前位置：{0} {1},目前位置：{0} {1},Ubicación actual: {0} {1},Position actuelle : {0} {1},Aktueller Standort: {0} {1},Localização atual: {0} {1},Nykyinen sijainti: {0} {1}
+NOTEBOOK_MAP_LOCATION_UNKNOWN,현재 위치: 확인 불가,Current location: Unknown,現在地：不明,当前位置：无法确认,目前位置：無法確認,Ubicación actual: desconocida,Position actuelle : inconnue,Aktueller Standort: unbekannt,Localização atual: desconhecida,Nykyinen sijainti: tuntematon
+NOTEBOOK_MAP_AREA_본관,본관,Main Building,本館,主楼,主樓,Edificio principal,Bâtiment principal,Hauptgebäude,Prédio principal,Päärakennus
+NOTEBOOK_MAP_AREA_별관,별관,Annex,別館,别馆,別館,Anexo,Annexe,Nebengebäude,Anexo,Sivurakennus
+NOTEBOOK_MAP_PLAN_TITLE_본관,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN,HOTEL HOSTIA — {0} PLAN
+NOTEBOOK_MAP_PLAN_TITLE_별관,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN,HOTEL HOSTIA ANNEX — {0} PLAN
+NOTEBOOK_MAP_ROOM_BAR,바,Bar,バー,酒吧,酒吧,Bar,Bar,Bar,Bar,Baari
+NOTEBOOK_MAP_ROOM_ARCHIVE1,문서보관1실,Document Storage Room 1,文書保管1号室,文件保管1室,文件保管1室,Sala de documentos 1,Salle des documents 1,Dokumentenlager 1,Sala de documentos 1,Asiakirjavarasto 1
+NOTEBOOK_MAP_ROOM_ARCHIVE2,문서보관2실,Document Storage Room 2,文書保管2号室,文件保管2室,文件保管2室,Sala de documentos 2,Salle des documents 2,Dokumentenlager 2,Sala de documentos 2,Asiakirjavarasto 2
+NOTEBOOK_MAP_ROOM_OFFICE,사무실,Office,事務室,办公室,辦公室,Oficina,Bureau,Büro,Escritório,Toimisto
+NOTEBOOK_MAP_ROOM_MANAGER,지배인실,Manager's Office,支配人室,经理室,經理室,Despacho del gerente,Bureau du directeur,Büro des Direktors,Sala do gerente,Johtajan toimisto
+NOTEBOOK_MAP_ROOM_MGMT,관리실,Management Office,管理室,管理室,管理室,Oficina de administración,Bureau de gestion,Verwaltungsbüro,Sala de administração,Hallintotoimisto
+NOTEBOOK_MAP_ROOM_RESTROOM,화장실,Restrooms,トイレ,洗手间,洗手間,Aseos,Toilettes,Toiletten,Banheiros,WC
+NOTEBOOK_MAP_ROOM_LOBBY,로비,Lobby,ロビー,大堂,大廳,Vestíbulo,Hall,Lobby,Saguão,Aula
+NOTEBOOK_MAP_ROOM_GARDEN,정원,Garden,庭園,花园,花園,Jardín,Jardin,Garten,Jardim,Puutarha
+NOTEBOOK_MAP_ROOM_GUEST,객실,Guest Rooms,客室,客房,客房,Habitaciones,Chambres,Zimmer,Quartos,Huoneet
+NOTEBOOK_MAP_ROOM_RESTAURANT,레스토랑,Restaurant,レストラン,餐厅,餐廳,Restaurante,Restaurant,Restaurant,Restaurante,Ravintola
+NOTEBOOK_MAP_ROOM_KITCHEN,주방,Kitchen,厨房,厨房,廚房,Cocina,Cuisine,Küche,Cozinha,Keittiö
+NOTEBOOK_MAP_ROOM_FOODSTORAGE,식품창고,Food Storage,食品倉庫,食品仓库,食品倉庫,Almacén de alimentos,Réserve alimentaire,Lebensmittellager,Depósito de alimentos,Ruokavarasto
+NOTEBOOK_MAP_ROOM_SIDEHALL,서브 홀,Side Hall,サブホール,副厅,副廳,Sala secundaria,Salle annexe,Nebenhalle,Salão secundário,Sivuhalli
+NOTEBOOK_MAP_ROOM_LOUNGE,라운지,Lounge,ラウンジ,休息厅,休息廳,Salón,Salon,Lounge,Sala de estar,Oleskelutila
+NOTEBOOK_MAP_ROOM_STORAGE,창고,Storeroom,倉庫,仓库,倉庫,Almacén,Réserve,Lager,Depósito,Varasto
+NOTEBOOK_MAP_ROOM_SUPPLY,비품 창고,Supply Room,備品倉庫,备品仓库,備品倉庫,Almacén de suministros,Réserve de fournitures,Materiallager,Depósito de suprimentos,Tarvikevarasto
+MAP_SCREEN_TITLE,지도,Map,地図,地图,地圖,Mapa,Plan,Karte,Mapa,Kartta
+MAP_SCREEN_AREA,구역,Area,エリア,区域,區域,Zona,Zone,Bereich,Área,Alue
+MAP_SCREEN_FLOOR,층,Floor,フロア,楼层,樓層,Planta,Étage,Etage,Andar,Kerros
+MAP_SCREEN_FIRST_FLOOR,1층,1F,1階,1层,1樓,Planta 1,1er étage,Etage 1,1º andar,1. kerros
+MAP_SCREEN_SECOND_FLOOR,2층,2F,2階,2层,2樓,Planta 2,2e étage,Etage 2,2º andar,2. kerros
+MAP_SCREEN_NO_INFORMATION,정보 없음,No information,情報なし,暂无信息,暫無資訊,Sin información,Aucune information,Keine Informationen,Sem informações,Ei tietoja
+MAP_SCREEN_LEGEND,범례,Legend,凡例,图例,圖例,Leyenda,Légende,Legende,Legenda,Selitteet
+MAP_SCREEN_LEGEND_HERE,현재 위치,You are here,現在地,当前位置,目前位置,Estás aquí,Vous êtes ici,Sie sind hier,Você está aqui,Olet tässä
+MAP_SCREEN_LEGEND_STAIRS,계단,Stairs,階段,楼梯,樓梯,Escaleras,Escalier,Treppe,Escada,Portaat
+MAP_SCREEN_LEGEND_ELEVATOR,엘리베이터,Elevator,エレベーター,电梯,電梯,Ascensor,Ascenseur,Aufzug,Elevador,Hissi
+MAP_SCREEN_LEGEND_GARDEN,정원 (바깥),Garden (outdoors),庭園（屋外）,花园（室外）,花園（室外）,Jardín (exterior),Jardin (extérieur),Garten (draußen),Jardim (área externa),Puutarha (ulkona)
+KEYHINT_TAB_SWITCH,탭 전환,Switch Tab,タブ切替,切换标签,切換分頁,Cambiar pestaña,Changer d'onglet,Tab wechseln,Trocar aba,Vaihda välilehteä
+PHONE_TUT_CALLING,선배와 통화 중,On the phone with my senior,先輩と通話中,正在与前辈通话,正在與前輩通話,Al teléfono con mi veterano,En ligne avec mon collègue,Im Gespräch mit meinem Kollegen,Ao telefone com meu veterano,Puhelu kollegan kanssa
+PHONE_TUT_HOLD_CLOSE,길게 눌러 닫기,Hold to close,長押しで閉じる,长按关闭,長按關閉,Mantén pulsado para cerrar,Maintenir pour fermer,Gedrückt halten zum Schließen,Segure para fechar,Pidä pohjassa sulkeaksesi
+PHONE_TUT_KEY_LMB,좌클릭,LMB,左クリック,左键,左鍵,Clic izq.,Clic gauche,Linksklick,Clique esq.,Vasen klikkaus
+PHONE_TUT_KEY_RMB,우클릭,RMB,右クリック,右键,右鍵,Clic der.,Clic droit,Rechtsklick,Clique dir.,Oikea klikkaus
+PHONE_TUT_TAB_FORMAT,{0} 탭,{0} tab,{0}タブ,{0}页,{0}頁,Pestaña {0},Onglet {0},Reiter {0},Aba {0},{0}-välilehti
+PHONE_TUT_CAMERA_TITLE,카메라,Camera,カメラ,相机,相機,Cámara,Appareil photo,Kamera,Câmera,Kamera
+PHONE_TUT_HOLD,꾹,Hold,長押し,按住,按住,Mantén,Maintenir,Halten,Segure,Pidä
+PHONE_TUT_CAMERA_1_CAP,휠에서 카메라 선택,Pick the camera on the wheel,ホイールでカメラを選択,在轮盘中选择相机,在輪盤中選擇相機,Elige la cámara en la rueda,Choisissez l'appareil sur la roue,Kamera im Rad wählen,Escolha a câmera na roda,Valitse kamera kiekosta
+PHONE_TUT_CAMERA_1_SUB,방향을 고른 뒤 버튼을 떼면 장착,Choose a direction and release to equip,方向を選んでボタンを離すと装備,选择方向后松开即可装备,選擇方向後放開即可裝備,Elige una dirección y suelta el botón para equipar,Choisissez une direction puis relâchez pour équiper,Richtung wählen und zum Ausrüsten loslassen,Escolha a direção e solte para equipar,Valitse suunta ja päästä irti varustaaksesi
+PHONE_TUT_CAMERA_2_KEY,단서에 조준,Aim at a clue,手がかりに向ける,对准线索,對準線索,Apunta a una pista,Visez un indice,Auf einen Hinweis zielen,Mire numa pista,Tähtää vihjeeseen
+PHONE_TUT_CAMERA_2_CAP,초점선이 맞물리면 촬영 가능,Shoot when the focus lines meet,ピント線が揃えば撮影できる,对焦线重合即可拍摄,對焦線重合即可拍攝,Dispara cuando el enfoque coincida,Déclenchez quand la mise au point s'aligne,Auslösen sobald der Fokus stimmt,Fotografe quando o foco se alinhar,Kuvaa kun tarkennus osuu kohdalleen
+PHONE_TUT_CAMERA_2_SUB,찍을 곳이면 프레임이 밝아진다,The frame brightens on something worth a photo,撮れる場所ならフレームが明るくなる,可拍摄时取景框会变亮,可拍攝時取景框會變亮,El marco se ilumina si vale la pena,Le cadre s'éclaire si ça vaut une photo,Der Rahmen leuchtet bei lohnenden Motiven,A moldura acende quando vale a foto,Kehys kirkastuu kun kohde kannattaa kuvata
+PHONE_TUT_CAMERA_3_CAP,촬영하면 수첩 사진에 기록,Photos are saved in your notebook,撮影すると手帳の写真に記録,拍下的照片会记入笔记本,拍下的照片會記入筆記本,Las fotos se guardan en el cuaderno,Les photos vont dans le carnet,Fotos landen im Notizbuch,As fotos vão para o caderno,Kuvat tallentuvat muistikirjaan
+PHONE_TUT_CAMERA_3_SUB,찍은 뒤엔 잠시 필름 감는 중,Then the film winds for a moment,撮影後はしばらくフィルムを巻く,拍摄后需要卷片片刻,拍攝後需要捲片片刻,Luego la película se rebobina un momento,Puis le film s'enroule un instant,Danach wird kurz der Film gespult,Depois o filme rebobina por um instante,Sen jälkeen filmi kelautuu hetken
+PHONE_TUT_SENSE_TITLE,감각 능력,Sense,感覚能力,感知能力,感知能力,Sentido,Sens,Sinn,Sentido,Aisti
+PHONE_TUT_SENSE_1_KEY,1초 홀드,Hold 1 sec,1秒長押し,按住1秒,按住1秒,Mantén 1 s,Maintenir 1 s,1 Sek. halten,Segure 1 s,Pidä 1 s
+PHONE_TUT_SENSE_1_CAP,숨을 고르고 집중,Steady your breath and focus,息を整えて集中,调整呼吸，集中精神,調整呼吸，集中精神,Respira y concéntrate,Reprenez votre souffle et concentrez-vous,Durchatmen und konzentrieren,Respire e concentre-se,Tasaa hengitys ja keskity
+PHONE_TUT_SENSE_1_SUB,체력이 가득할 때만 쓸 수 있다,Only works with full stamina,スタミナが満タンの時だけ使える,体力全满时才能使用,體力全滿時才能使用,Solo con la resistencia al máximo,Seulement avec l'endurance au maximum,Nur mit voller Ausdauer,Só com a energia cheia,Vain täydellä kestävyydellä
+PHONE_TUT_SENSE_2_KEY,감각 발동,Sense activates,感覚発動,感知发动,感知發動,Se activa el sentido,Le sens s'active,Sinn aktiviert,O sentido é ativado,Aisti aktivoituu
+PHONE_TUT_SENSE_2_CAP,파동이 닿은 단서와 소모품이 빛남,The wave highlights clues and consumables,波が届いた手がかりと消耗品が光る,波动会高亮扫到的线索与消耗品,波動會高亮掃到的線索與消耗品,La onda resalta pistas y consumibles,L’onde met en évidence les indices et les consommables,Die Welle hebt Hinweise und Verbrauchsgegenstände hervor,A onda destaca pistas e consumíveis,Aalto korostaa vihjeitä ja kulutustavaroita
+PHONE_TUT_SENSE_2_SUB,가까운 곳부터 10초 동안 표시,Nearby targets light up first and stay visible for 10 sec,近いものから順に10秒間表示,近处物品先亮起，各持续10秒,近處物品先亮起，各持續10秒,Se iluminan primero los más cercanos y duran 10 s,Les cibles proches s’illuminent d’abord pendant 10 s,Nahe Ziele leuchten zuerst auf und bleiben 10 Sek. sichtbar,Os alvos mais próximos acendem primeiro por 10 s,Lähimmät kohteet syttyvät ensin 10 sekunniksi
+PHONE_TUT_SENSE_3_KEY,최대 3회,Up to 3 uses,最大3回,最多3次,最多3次,Hasta 3 usos,3 utilisations max,Bis zu 3-mal,Até 3 usos,Enintään 3 kertaa
+PHONE_TUT_SENSE_3_CAP,쓸 때마다 체력을 모두 소모,Each use drains all your stamina,使うたびにスタミナを使い切る,每次使用都会耗尽体力,每次使用都會耗盡體力,Cada uso agota toda la resistencia,Chaque utilisation vide l'endurance,Jede Nutzung verbraucht alle Ausdauer,Cada uso gasta toda a energia,Jokainen käyttö vie kaiken kestävyyden
+PHONE_TUT_SENSE_3_SUB,90초마다 1회 회복,Regain 1 use every 90 sec,90秒ごとに1回分回復,每90秒恢复1次,每90秒恢復1次,Recuperas 1 uso cada 90 s,Récupérez 1 utilisation toutes les 90 s,Alle 90 Sek. wird 1 Einsatz aufgefüllt,Recupere 1 uso a cada 90 s,Saat 1 käyttökerran takaisin 90 sekunnin välein
+PHONE_TUT_NOTEBOOK_TITLE,수첩 및 추리,Notebook & Deduction,手帳と推理,笔记本与推理,筆記本與推理,Cuaderno y deducción,Carnet et déduction,Notizbuch & Schlussfolgerung,Caderno e dedução,Muistikirja ja päättely
+PHONE_TUT_NOTEBOOK_1_CAP,언제든 수첩 열기,Open your notebook anytime,いつでも手帳を開ける,随时打开笔记本,隨時打開筆記本,Abre el cuaderno cuando quieras,Ouvrez le carnet à tout moment,Notizbuch jederzeit öffnen,Abra o caderno quando quiser,Avaa muistikirja milloin vain
+PHONE_TUT_NOTEBOOK_1_SUB,목표도 여기서 확인,Your objectives are here too,目標もここで確認,也可以在这里查看目标,也可以在這裡查看目標,Aquí también están tus objetivos,Vos objectifs y sont aussi,Auch die Ziele stehen hier,Seus objetivos também estão aqui,Tavoitteet löytyvät myös täältä
+PHONE_TUT_NOTEBOOK_2_CAP,얻은 정보는 자동으로 기록,Everything you find is noted down,得た情報は自動で記録,获得的信息会自动记录,獲得的資訊會自動記錄,Todo lo que encuentres se anota,Tout ce que vous trouvez est noté,Alles Gefundene wird notiert,Tudo o que encontrar é anotado,Kaikki löydetty kirjataan ylös
+PHONE_TUT_NOTEBOOK_2_SUB,탭을 넘기며 다시 살펴보기,Flip through the tabs to review,タブをめくって見返す,翻看各个分页重新查看,翻看各個分頁重新查看,Revisa las pestañas cuando quieras,Feuilletez les onglets pour revoir,In den Reitern nachlesen,Folheie as abas para rever,Selaa välilehtiä uudelleen
+PHONE_TUT_NOTEBOOK_3_CAP,두 단서를 실로 이어 추리,Link two clues to make a deduction,二つの手がかりを糸で結んで推理,用线连起两条线索进行推理,用線連起兩條線索進行推理,Une dos pistas para deducir,Reliez deux indices pour déduire,Verbinde zwei Hinweise zu einem Schluss,Ligue duas pistas para deduzir,Yhdistä kaksi vihjettä päätelläksesi
+MONOLOGUE_B1_BELLBOY_GONE,...분명 이쪽으로 갔는데.,...I was sure he went this way.,...確かにこっちへ行ったはずなのに。,...明明是往这边走的。,...明明是往這邊走的。,...Juraría que se fue por aquí.,...Il est pourtant bien parti par ici.,...Er ist doch eindeutig hier lang gegangen.,...Tenho certeza de que ele veio por aqui.,...Hän meni varmasti tästä.
+ENDING_END3_TEXT,"그렇게 조사는 막을 내렸다.
+사건은 단순 실족사로 정리되었고, 호텔에는 어떤 책임도 묻지 않았다.
+보험사는 피해자의 유족에게 보험금을 지급했다.","And so the investigation came to a close.
+The case was ruled a simple accidental fall, and the hotel was held responsible for nothing.
+The insurance company paid out to the victim's family.","こうして調査は幕を閉じた。
+事件は単なる転落死として処理され、ホテルが責任を問われることはなかった。
+保険会社は被害者の遺族に保険金を支払った。","调查就此落下帷幕。
+事件被认定为单纯的失足坠亡，酒店没有被追究任何责任。
+保险公司向受害者的遗属支付了保险金。","調查就此落下帷幕。
+事件被認定為單純的失足墜亡，飯店沒有被追究任何責任。
+保險公司向受害者的遺屬支付了保險金。","Y así, la investigación llegó a su fin.
+El caso se cerró como una simple caída accidental y no se exigió ninguna responsabilidad al hotel.
+La aseguradora pagó la indemnización a la familia de la víctima.","Ainsi, l’enquête prit fin.
+L’affaire fut classée comme une simple chute accidentelle, et aucune responsabilité ne fut imputée à l’hôtel.
+La compagnie d’assurance versa l’indemnité à la famille de la victime.","So endeten die Ermittlungen.
+Der Fall wurde als einfacher Sturzunfall abgeschlossen, und das Hotel wurde für nichts zur Verantwortung gezogen.
+Die Versicherung zahlte der Familie des Opfers die Versicherungssumme aus.","E assim, a investigação chegou ao fim.
+O caso foi encerrado como uma simples queda acidental, e o hotel não foi responsabilizado por nada.
+A seguradora pagou a indenização à família da vítima.","Näin tutkinta päättyi.
+Tapaus kirjattiin pelkäksi tapaturmaiseksi putoamiseksi, eikä hotellia vaadittu vastuuseen mistään.
+Vakuutusyhtiö maksoi korvauksen uhrin omaisille."
+SAVE_SLOTS_SAVE,저장하기,Save game,セーブ,保存游戏,儲存遊戲,Guardar partida,Sauvegarder,Spiel speichern,Salvar jogo,Tallenna peli
+SAVE_SLOTS_CONTINUE,이어하기,Continue,つづきから,继续游戏,繼續遊戲,Continuar,Continuer,Weiterspielen,Continuar,Jatka
+SAVE_SLOTS_BACK,뒤로,Back,戻る,返回,返回,Atrás,Retour,Zurück,Voltar,Takaisin
+SAVE_SLOTS_AUTO,자동 저장,Autosave,オートセーブ,自动存档,自動存檔,Guardado automático,Sauvegarde auto,Autosave,Salvamento automático,Automaattitallennus
+SAVE_SLOTS_NUMBER,슬롯 {0},Slot {0},スロット {0},存档 {0},存檔 {0},Ranura {0},Emplacement {0},Slot {0},Espaço {0},Paikka {0}
+SAVE_SLOTS_UNREADABLE,읽을 수 없음,Unreadable,読み込み不可,无法读取,無法讀取,No se puede leer,Illisible,Nicht lesbar,Não foi possível ler,Ei voi lukea
+SAVE_SLOTS_EMPTY,비어 있음,Empty,空き,空,空白,Vacía,Vide,Leer,Vazio,Tyhjä
+SAVE_SLOTS_OVERWRITE,덮어쓰기,Overwrite,上書き,覆盖,覆寫,Sobrescribir,Écraser,Überschreiben,Sobrescrever,Korvaa
+SAVE_SLOTS_CONFIRM,슬롯 {0}의 기존 저장을 덮어쓸까요?,Overwrite the save in slot {0}?,スロット {0} のセーブを上書きしますか？,要覆盖存档 {0} 吗？,要覆寫存檔 {0} 嗎？,¿Sobrescribir la partida de la ranura {0}?,Écraser la sauvegarde de l’emplacement {0} ?,Spielstand in Slot {0} überschreiben?,Sobrescrever o jogo salvo no espaço {0}?,Korvataanko tallennus paikassa {0}?
+SAVE_SLOTS_ERROR,작업을 완료하지 못했습니다.,Could not complete the action.,操作を完了できませんでした。,无法完成操作。,無法完成操作。,No se pudo completar la acción.,Impossible de terminer l’action.,Aktion fehlgeschlagen.,Não foi possível concluir a ação.,Toimintoa ei voitu suorittaa.
+SAVE_SLOTS_UNAVAILABLE,지금은 저장할 수 없습니다.,You cannot save right now.,今はセーブできません。,现在无法保存。,現在無法儲存。,No puedes guardar ahora.,Vous ne pouvez pas sauvegarder maintenant.,Speichern ist gerade nicht möglich.,Não é possível salvar agora.,Et voi tallentaa juuri nyt.
+SAVE_SLOTS_CANCEL_PROMPT,저장을 취소하시겠습니까?,Cancel saving?,セーブをキャンセルしますか？,要取消保存吗？,要取消儲存嗎？,¿Cancelar el guardado?,Annuler la sauvegarde ?,Speichern abbrechen?,Cancelar o salvamento?,Peruutetaanko tallennus?
+SAVE_SLOTS_CANCEL_YES,예,Yes,はい,是,是,Sí,Oui,Ja,Sim,Kyllä
+SAVE_SLOTS_CANCEL_NO,아니오,No,いいえ,否,否,No,Non,Nein,Não,Ei
+SAVE_SLOTS_CHAPTER,{0}장,Chapter {0},第{0}章,第{0}章,第{0}章,Capítulo {0},Chapitre {0},Kapitel {0},Capítulo {0},Luku {0}
+SAVE_SLOTS_DELETE,세이브 삭제,Delete save,セーブデータ削除,删除存档,刪除存檔,Eliminar partida,Supprimer la sauvegarde,Spielstand löschen,Excluir jogo salvo,Poista tallennus
+SAVE_SLOTS_DELETE_FIRST,슬롯 {0}의 세이브를 삭제할까요?,Delete the save in slot {0}?,スロット {0} のセーブデータを削除しますか？,要删除存档 {0} 吗？,要刪除存檔 {0} 嗎？,¿Eliminar la partida de la ranura {0}?,Supprimer la sauvegarde de l’emplacement {0} ?,Spielstand in Slot {0} löschen?,Excluir o jogo salvo no espaço {0}?,Poistetaanko tallennus paikasta {0}?
+SAVE_SLOTS_DELETE_FINAL,슬롯 {0}의 세이브를 영구 삭제할까요? 삭제하면 복구할 수 없습니다.,Permanently delete the save in slot {0}? This cannot be undone.,スロット {0} のセーブデータを完全に削除しますか？元に戻せません。,要永久删除存档 {0} 吗？此操作无法撤销。,要永久刪除存檔 {0} 嗎？此操作無法復原。,¿Eliminar definitivamente la partida de la ranura {0}? No se puede deshacer.,Supprimer définitivement la sauvegarde de l’emplacement {0} ? Cette action est irréversible.,Spielstand in Slot {0} endgültig löschen? Das kann nicht rückgängig gemacht werden.,Excluir definitivamente o jogo salvo no espaço {0}? Esta ação não pode ser desfeita.,Poistetaanko tallennus paikasta {0} pysyvästi? Toimintoa ei voi perua.
+SAVE_SLOTS_DELETE_DONE,세이브를 삭제했습니다.,Save deleted.,セーブデータを削除しました。,存档已删除。,存檔已刪除。,Partida eliminada.,Sauvegarde supprimée.,Spielstand gelöscht.,Jogo salvo excluído.,Tallennus poistettu.
+QUICKSLOT_PAD_SELECT,오른쪽 스틱으로 선택,Select with the right stick,右スティックで選択,用右摇杆选择,用右搖桿選擇,Elige con el stick derecho,Choisir avec le stick droit,Mit rechtem Stick auswählen,Selecione com o analógico direito,Valitse oikealla sauvalla
+QUICKSLOT_PAD_RELEASE,{0}을 놓아 확정,Release {0} to confirm,{0}を離して決定,松开 {0} 确认,放開 {0} 確認,Suelta {0} para confirmar,Relâcher {0} pour confirmer,{0} zum Bestätigen loslassen,Solte {0} para confirmar,Vahvista vapauttamalla {0}
+KEYBIND_DEVICE_KEYBOARD,키보드·마우스,Keyboard & Mouse,キーボードとマウス,键盘和鼠标,鍵盤與滑鼠,Teclado y ratón,Clavier et souris,Tastatur und Maus,Teclado e mouse,Näppäimistö ja hiiri
+KEYBIND_DEVICE_GAMEPAD,패드,Controller,コントローラー,手柄,控制器,Mando,Manette,Controller,Controle,Ohjain
+KEYBIND_PADLOOK,시점,Look,視点,视角,視角,Cámara,Caméra,Kamera,Câmera,Kamera
+KEYBIND_PADLIGHT,조명 모드 전환,Switch light mode,ライトモード切替,切换照明模式,切換照明模式,Cambiar modo de luz,Changer le mode d’éclairage,Lichtmodus wechseln,Alternar modo de luz,Vaihda valotilaa
+KEYBIND_PADPAUSE,일시정지,Pause,一時停止,暂停,暫停,Pausa,Pause,Pause,Pausa,Tauko
+KEYBIND_PADCONFIRM,메뉴 확인,Menu confirm,メニューで決定,菜单确认,選單確認,Confirmar en el menú,Confirmer dans le menu,Im Menü bestätigen,Confirmar no menu,Vahvista valikossa
+KEYBIND_PADBACK,메뉴 뒤로,Menu back,メニューで戻る,菜单返回,選單返回,Atrás en el menú,Retour dans le menu,Im Menü zurück,Voltar no menu,Takaisin valikossa
+KEYBIND_PAD_PRESS,패드 버튼을 누르세요,Press a controller button,コントローラーのボタンを押してください,按下手柄按键,按下控制器按鈕,Pulsa un botón del mando,Appuyez sur une touche de la manette,Controller-Taste drücken,Pressione um botão do controle,Paina ohjaimen painiketta
+KEYBIND_PAD_BUTTON_ONLY,지정할 수 있는 패드 버튼을 누르세요.,Choose a mappable controller button.,割り当て可能なボタンを選んでください。,请选择可分配的手柄按键。,請選擇可指派的控制器按鈕。,Elige un botón del mando que se pueda asignar.,Choisissez une touche de manette assignable.,Wähle eine belegbare Controller-Taste.,Escolha um botão do controle que possa ser atribuído.,Valitse määritettävissä oleva ohjaimen painike.
+KEYBIND_PAD_SWAP_PROMPT,‘{0}’과(와) ‘{1}’의 버튼을 맞바꾸시겠습니까?,Swap the buttons for {0} and {1}?,「{0}」と「{1}」のボタンを入れ替えますか？,交换“{0}”和“{1}”的按键？,交換「{0}」與「{1}」的按鈕？,¿Intercambiar los botones de «{0}» y «{1}»?,Échanger les touches de « {0} » et « {1} » ?,Die Tasten für „{0}“ und „{1}“ tauschen?,Trocar os botões de “{0}” e “{1}”?,Vaihdetaanko toimintojen {0} ja {1} painikkeet keskenään?
+KEYBIND_SWAP_CONFIRM,바꾸기,Swap,入れ替える,交换,交換,Intercambiar,Échanger,Tauschen,Trocar,Vaihda
+KEYBIND_SWAP_CANCEL,취소,Cancel,キャンセル,取消,取消,Cancelar,Annuler,Abbrechen,Cancelar,Peruuta
+NOTEBOOK_READER_LIST,목록으로,Back to list,一覧へ戻る,返回列表,返回清單,Volver a la lista,Retour à la liste,Zurück zur Liste,Voltar à lista,Takaisin luetteloon
+LOADING_TIP_009,"우유는 달리기를 멈추고 숨을 고를 때 마시면
+스태미너 회복에 더 도움이 됩니다.","Milk helps you recover stamina most
+when you stop running to catch your breath.","牛乳は走るのをやめて息を整えるときに飲むと、
+スタミナの回復により役立ちます。","停下奔跑喘口气时喝牛奶，
+更有助于恢复体力。","停下奔跑喘口氣時喝牛奶，
+更有助於恢復體力。","La leche ayuda más a recuperar el aguante
+si la bebes al dejar de correr y tomar aliento.","Le lait aide davantage à récupérer de l’endurance
+si vous le buvez après avoir arrêté de courir, le temps de reprendre votre souffle.","Milch hilft am besten bei der Ausdauerregeneration,
+wenn du nach dem Laufen kurz verschnaufst.","O leite ajuda mais a recuperar o fôlego
+quando você para de correr para descansar.","Maito auttaa palauttamaan kestävyyttä parhaiten,
+kun pysähdyt juoksun jälkeen vetämään henkeä."
+LOADING_TIP_010,M 키를 누르면 지도를 열어 현재 위치를 확인할 수 있습니다.,Press M to open the map and check where you are.,Mキーで地図を開き、現在地を確認できます。,按M键可以打开地图，查看当前位置。,按M鍵可以開啟地圖，查看目前位置。,"Pulsa M para abrir el mapa
+y ver dónde te encuentras.","Appuyez sur M pour ouvrir le plan
+et voir où vous vous trouvez.","Drücke M, um die Karte zu öffnen
+und deinen Standort zu sehen.","Pressione M para abrir o mapa
+e ver onde você está.","Paina M avataksesi kartan
+ja nähdäksesi sijaintisi."
+SETTINGS_HIDE_GAMEPLAY_UI,게임 UI 숨기기,Hide gameplay UI,ゲーム中のUIを非表示,隐藏游戏界面,隱藏遊戲介面,Ocultar interfaz de juego,Masquer l’interface en jeu,Spieloberfläche ausblenden,Ocultar interface de jogo,Piilota pelin käyttöliittymä
+SETTINGS_GAMEPAD_CONTROL_MODE,패드 조작 모드,Gamepad Control Mode,ゲームパッド操作モード,手柄操作模式,手把操作模式,Modo de control con mando,Mode manette,Gamepad-Steuerung,Modo de controle com gamepad,Peliohjaintila
+ENDING_ROUTE_TITLE,엔딩 분기,Ending routes,エンディング分岐,结局分支,結局分支,Rutas del final,Embranchements de fin,Endpfade,Rotas do final,Loppuratkaisujen haarat
+ENDING_OPTIONS_TITLE,엔딩 이후,After the ending,エンディング後,结局之后,結局之後,Después del final,Après la fin,Nach dem Ende,Depois do final,Lopun jälkeen
+ENDING_RETRY,엔딩 직전으로,Return to before the ending,エンディング直前に戻る,返回结局前,返回結局前,Volver a antes del final,Revenir juste avant la fin,Vor das Ende zurückkehren,Voltar para antes do final,Palaa hetkeen ennen loppua
+ENDING_VIEW_ROUTE,엔딩 분기 확인,View ending routes,エンディング分岐を見る,查看结局分支,查看結局分支,Ver rutas del final,Voir les embranchements de fin,Endpfade ansehen,Ver rotas do final,Näytä loppuratkaisujen haarat
+ENDING_RETRY_FAILED,엔딩 직전으로 돌아갈 수 없습니다.,Could not restore the point before the ending.,エンディング直前に戻れませんでした。,无法返回结局前。,無法返回結局前。,No se pudo volver al punto anterior al final.,Impossible de revenir au point précédant la fin.,Der Zeitpunkt vor dem Ende konnte nicht geladen werden.,Não foi possível voltar ao ponto anterior ao final.,Loppua edeltävää kohtaa ei voitu palauttaa.
+ENDING_UNVISITED,미확인 분기,Unvisited branch,未到達の分岐,未探索的分支,未探索的分支,Rama sin explorar,Branche inexplorée,Unerkundeter Pfad,Rota inexplorada,Tutkimaton haara
+ENDING_MANAGER_REPORT,지배인에게 보고,Report to the manager,支配人に報告する,向经理报告,向經理報告,Informar al gerente,Faire le rapport au directeur,Dem Direktor Bericht erstatten,Informar o gerente,Raportoi johtajalle
+ENDING_END3_NODE,엔딩 3 · 조사 종결,Ending 3 · Investigation closed,エンディング3 · 調査終結,结局3 · 调查终结,結局3 · 調查終結,Final 3 · Investigación cerrada,Fin 3 · Enquête close,Ende 3 · Ermittlungen abgeschlossen,Final 3 · Investigação encerrada,Loppu 3 · Tutkinta päätetty
+ENDING_ROOM405_REQUEST,405호 조사 요청,Request to investigate Room 405,405号室の調査を要請,申请调查405号房,申請調查405號房,Solicitud para investigar la habitación 405,Demande d'enquête sur la chambre 405,Anfrage zur Untersuchung von Zimmer 405,Pedido para investigar o quarto 405,Pyyntö tutkia huone 405
+ENDING_GAS_ROOM,지하 보일러실,Basement boiler room,地下のボイラー室,地下锅炉房,地下鍋爐房,Sala de calderas del sótano,Chaufferie du sous-sol,Heizungsraum im Keller,Sala da caldeira no porão,Kellarin kattilahuone
+ENDING_GAS_LEAK,가스 누출,Gas leak,ガス漏れ,气体泄漏,氣體洩漏,Fuga de gas,Fuite de gaz,Gasaustritt,Vazamento de gás,Kaasuvuoto
+ENDING_BASEMENT_OUTAGE,지하 정전,Basement blackout,地下の停電,地下室停电,地下室停電,Apagón en el sótano,Coupure de courant au sous-sol,Stromausfall im Keller,Apagão no porão,Sähkökatko kellarissa
+ENDING_GAS_STOPPED,가스 누출 차단,Gas leak stopped,ガス漏れを止めた,已阻止燃气泄漏,已阻止瓦斯外洩,Fuga de gas detenida,Fuite de gaz maîtrisée,Gasaustritt gestoppt,Vazamento de gás contido,Kaasuvuoto pysäytetty
+ENDING_GAS_OUTCOME,배드 엔딩 · 가스 누출,Bad ending · Gas leak,バッドエンド · ガス漏れ,坏结局 · 气体泄漏,壞結局 · 氣體洩漏,Final malo · Fuga de gas,Mauvaise fin · Fuite de gaz,Schlechtes Ende · Gasaustritt,Final ruim · Vazamento de gás,Huono loppu · Kaasuvuoto
+ENDING_OFFICE_BELLBOY,창밖의 벨보이,Bellboy outside the window,窓の外のベルボーイ,窗外的行李员,窗外的行李員,El botones tras la ventana,Le groom derrière la fenêtre,Der Page vor dem Fenster,O mensageiro do lado de fora da janela,Hotellipoika ikkunan takana
+ENDING_OFFICE_OUTCOME,배드 엔딩 · 사무실,Bad ending · Office,バッドエンド · 事務室,坏结局 · 办公室,壞結局 · 辦公室,Final malo · Oficina,Mauvaise fin · Bureau,Schlechtes Ende · Büro,Final ruim · Escritório,Huono loppu · Toimisto
+ENDING_INVESTIGATION_START,호텔 조사 시작,Hotel investigation begins,ホテルの調査開始,酒店调查开始,飯店調查開始,Comienza la investigación del hotel,Début de l’enquête à l’hôtel,Ermittlungen im Hotel beginnen,Início da investigação no hotel,Hotellin tutkinta alkaa
+OUTDOOR_BELLBOY_ARRIVAL_BLOCKED,우선 저 직원에게 말을 걸어 보자.,I should speak to that employee first.,まずはあの従業員に声をかけよう。,先和那位员工说句话吧。,先和那位員工說句話吧。,Primero debería hablar con ese empleado.,Je devrais d’abord parler à cet employé.,Ich sollte zuerst mit dem Angestellten dort sprechen.,É melhor falar com aquele funcionário primeiro.,Minun pitäisi puhua ensin tuolle työntekijälle.
+ENDING_OFFICE_ESCAPE,사무실에서 탈출,Escape the office,事務室から脱出,逃出办公室,逃出辦公室,Escapar de la oficina,S’échapper du bureau,Aus dem Büro entkommen,Escapar do escritório,Pakene toimistosta
+ENDING_RESUME_INVESTIGATION,조사 계속,Continue the investigation,調査を続ける,继续调查,繼續調查,Continuar la investigación,Poursuivre l’enquête,Die Ermittlungen fortsetzen,Continuar a investigação,Jatka tutkintaa
+DEATH_SCREEN_TITLE,사망,You died,死亡,你已死亡,你已死亡,Has muerto,Vous êtes mort,Du bist gestorben,Você morreu,Kuolit
+ENDING_CHANDELIER_HALL,본관 서브 홀,Main building side hall,本館のサブホール,主楼副厅,主樓副廳,Sala secundaria del edificio principal,Salle annexe du bâtiment principal,Nebenhalle des Hauptgebäudes,Salão secundário do prédio principal,Päärakennuksen sivuhalli
+ENDING_CHANDELIER_OUTCOME,배드 엔딩 · 샹들리에 낙하,Bad ending · Chandelier fall,バッドエンド · シャンデリア落下,坏结局 · 吊灯坠落,壞結局 · 吊燈墜落,Final malo · Caída de la lámpara de araña,Mauvaise fin · Chute du lustre,Schlechtes Ende · Sturz des Kronleuchters,Final ruim · Queda do lustre,Huono loppu · Kattokruunun putoaminen

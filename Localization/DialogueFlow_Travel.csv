@@ -1,0 +1,2 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+ANNEX_BLOCKED_01,Line,Protagonist,TRAVEL_ANNEX_BLOCKED_01,,,,,,true,,

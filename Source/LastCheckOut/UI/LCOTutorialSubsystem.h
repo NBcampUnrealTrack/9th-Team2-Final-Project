@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Notebook/LCONotebookTypes.h"
+#include "LCOTutorialSubsystem.generated.h"
+
+class APlayerController;
+class ULCOPhoneOverlayWidget;
+class UInventoryComponent;
+
+/**
+ * 통화 밖에서 뜨는 튜토리얼 카드 (게임 전체에서 종류마다 한 번만)
+ * - Camera  : 촬영 지점(LCOCameraCapturePointComponent) 근처에 처음 들어갔을 때
+ * - Notebook: after acquiring NotebookTutorialTriggerEntry (default E01).
+ * - 감각(Sense)은 선배 통화 카드로만 나옴 (LCODialogueWidget)
+ *
+ * 본 튜토리얼은 Story 상태 플래그 "TUT_SHOWN_<Id>"로 기록 → 세이브에 저장, 새 게임 시 초기화
+ * 대화 중·일시정지 중·UI가 열려 있으면 닫힐 때까지 기다렸다가 띄움
+ * 카드가 떠 있는 동안 게임 일시정지, F 길게 눌러 닫기
+ */
+UCLASS(Config = Game)
+class LASTCHECKOUT_API ULCOTutorialSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static const FName CameraTutorialId;
+	static const FName NotebookTutorialId;
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// 튜토리얼 표시 요청 (이미 봤으면 무시, 지금 못 띄우면 대기열에 넣었다가 가능할 때 표시)
+	UFUNCTION(BlueprintCallable, Category = "LCO|Tutorial")
+	void RequestTutorial(FName TutorialId);
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Tutorial")
+	bool HasShownTutorial(FName TutorialId) const;
+
+	UFUNCTION(BlueprintPure, Category = "LCO|Tutorial")
+	bool IsTutorialOpen() const { return ActiveCard != nullptr; }
+
+	// F를 이 시간만큼 누르고 있으면 닫힘 (통화 카드와 같은 값)
+	UPROPERTY(EditAnywhere, Category = "LCO|Tutorial", meta = (ClampMin = "0.05"))
+	float HoldToCloseSeconds = 0.7f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "LCO|Tutorial")
+	FName NotebookTutorialTriggerEntry = TEXT("E01");
+
+private:
+	UFUNCTION()
+	void HandleNotebookEntryAdded(const FLCONotebookEntry& Entry);
+
+	UFUNCTION()
+	void HandleInventoryItemAdded(FName ItemID, int32 Quantity);
+
+	UFUNCTION()
+	void HandleLoadingFinished(bool bSuccess);
+
+	void HandleWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaTime);
+	void BindInventory(UWorld* World);
+
+	// Existing-save fallback after loading, independent of deduction availability.
+	void CheckNotebookTutorial();
+
+	bool Tick(float DeltaTime);
+	void EnsureTicker();
+	APlayerController* GetReadyPlayerController() const;
+	void ShowCard(APlayerController* PC, FName TutorialId);
+	void HandleCardHoldComplete();
+	void CloseCard(bool bImmediate = false);
+
+	static FName MakeShownFlag(FName TutorialId);
+
+	TArray<FName> PendingTutorials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOPhoneOverlayWidget> ActiveCard;
+
+	TWeakObjectPtr<APlayerController> ActivePlayerController;
+	TWeakObjectPtr<UInventoryComponent> BoundInventory;
+	bool bPausedByCard = false;
+	bool bCloseRequested = false;
+
+	FTSTicker::FDelegateHandle TickerHandle;
+};

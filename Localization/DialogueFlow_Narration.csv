@@ -1,0 +1,3 @@
+﻿NodeID,RowType,SpeakerID,TextKey,NextNodeID,ChoiceID,ChoiceTextKey,ChoiceTargetNodeID,Condition,EndConversation,UnlockFlag,ReportKeyword
+STATUE_LOOK_01,Line,Protagonist,NARRATION_STATUE_LOOK_01,STATUE_LOOK_02,,,,,false,,
+STATUE_LOOK_02,Line,Protagonist,NARRATION_STATUE_LOOK_02,,,,,,true,,

@@ -12,6 +12,8 @@
 #include "Components/BoxComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -338,45 +340,17 @@ void ALCOChandelierDeathEvent::Blackout()
 	OnBlackout();
 
 	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOChandelierDeath] %s: Blackout (%.1fs)"), *GetName(), BlackoutHoldTime);
-
-	if (BlackoutHoldTime > 0.f)
-	{
-		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::ShowEnding, BlackoutHoldTime, false);
-	}
-	else
-	{
-		ShowEnding();
-	}
-}
-
-void ALCOChandelierDeathEvent::ShowEnding()
-{
-	// 입구 자동 저장이 끝나지 않았으면 기다림 (사무실 벨보이와 같은 처리)
-	const UGameInstance* Instance = GetGameInstance();
-	const ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
-	if (Saves && Saves->IsSaving())
-	{
-		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::ShowEnding, 0.2f, false);
-		return;
-	}
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOChandelierDeath] %s: Blackout (death screen minimum %.1fs)"), *GetName(), BlackoutHoldTime);
 
 	Phase = EPhase::Done;
-
 	if (ViewFocus->IsFocusing())
 	{
 		ViewFocus->StopFocus();
 	}
 
-	// Log Test
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOChandelierDeath] %s: Show ending route (%s)"), *GetName(), *LCOStoryIDs::Chandelier.ToString());
-
 	if (ALCOGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ALCOGameMode>() : nullptr)
 	{
-		if (!GameMode->ShowEndingRoute(LCOStoryIDs::Chandelier))
-		{
-			GameMode->ReturnToMainMenu();
-		}
+		GameMode->ShowDeathScreen(LCOStoryIDs::Chandelier, BlackoutHoldTime);
 	}
 }
 

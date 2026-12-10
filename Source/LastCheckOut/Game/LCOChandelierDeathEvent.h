@@ -18,7 +18,7 @@ class ULCOViewFocusComponent;
 // 1) 서브홀 입구(CheckpointBox)에 처음 닿으면 SaveCheckpoint (자동 저장 슬롯) + 그 위치를 다시 시작 위치로 기억
 // 2) 샹들리에 아래(TriggerBox)에 들어가면 플래그를 켜고 CaptureEndingCheckpointAt(입구 위치) → 엔딩 직전으로 돌아가기용
 // 3) 삐걱 소리 + 시점이 샹들리에 쪽으로 고정 → 흔들림 → 카메라 쪽으로 낙하 → 가까워지면 즉시 암전
-// 4) 암전 유지 후 GameMode::ShowEndingRoute(Chandelier) → 엔딩 루트 화면 → 돌아가기를 누르면 서브홀 입구에서 시작
+// 4) 암전과 사망 화면 → 엔딩 루트 화면 → 돌아가기를 누르면 서브홀 입구에서 시작
 // - 플래그가 켜져 있으면 샹들리에는 바닥에 떨어진 채 남고 볼륨은 동작하지 않음 (한 번만 죽음)
 // - 액터 위치 = 샹들리에 위치 (루트가 샹들리에 메시). 두 볼륨과 RespawnPoint는 아래로 옮겨서 배치
 // - 입구를 거치지 않고 샹들리에 아래로 오면 RespawnPoint 위치에서 다시 시작
@@ -84,7 +84,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chandelier|Timing", meta = (ClampMin = "0.5", Units = "s"))
 	float MaxFallTime = 3.f;
 
-	// 암전 유지 시간 (끝나면 엔딩 루트 화면)
+	// 사망 화면 표시 후 다음 입력을 받기까지의 최소 시간
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Chandelier|Timing", meta = (ClampMin = "0.0", Units = "s"))
 	float BlackoutHoldTime = 1.5f;
 
@@ -169,7 +169,6 @@ private:
 	void BeginSway();
 	void BeginFall();
 	void Blackout();
-	void ShowEnding();
 
 	void CaptureRetryCheckpoint();
 	void RemoveVolumes();

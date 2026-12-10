@@ -296,6 +296,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	const bool bOutageSeen = bGasSeen || (Story && (Story->HasStateFlag(LCOStoryIDs::BasementOutageSeen)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone)));
+	const bool bChandelierEnding = EndingID == LCOStoryIDs::Chandelier;
+	const bool bChandelierReached = bChandelierEnding || (Story && Story->HasStateFlag(LCOStoryIDs::ChandelierDeathDone));
 	const bool bOfficeEnding = EndingID == LCOStoryIDs::OfficeBellboy;
 	const bool bOfficeEscaped = !bOfficeEnding && Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboyEscaped);
 	const bool bOfficeSeen = bOfficeEnding || bOfficeEscaped || (Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboySeen));
@@ -324,6 +326,7 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	constexpr float GasStoppedY = 284.f;
 	constexpr float OfficeEscapeY = 460.f;
 	constexpr float OfficeY = 520.f;
+	constexpr float ChandelierY = 22.f;
 	constexpr float MainCenter = MainY + NodeHeight * 0.5f;
 
 	enum ERouteNodeIndex
@@ -335,14 +338,15 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		BuildingHistory, OldTestimony, RoomTestimony, FireQuestions, ProfessorTestimony, ResearchMerge,
 		RoomDeduction, RoomReport, RoomRequest,
 		BasementOutage, GasLeak, GasFork, GasStopped, GasEnding,
-		OfficeBellboy, OfficeOutcomeFork, OfficeEscape, OfficeEnding
+		OfficeBellboy, OfficeOutcomeFork, OfficeEscape, OfficeEnding,
+		ChandelierHall, ChandelierEnding
 	};
 	const TArray<FRouteNode> Nodes = {
 		{IntroPlace(0, MainY), Text(TEXT("ENDING_INVESTIGATION_START"), LOCTEXT("InvestigationStart", "Hotel investigation begins")), true},
 		{IntroPlace(1, MainY), Text(TEXT("OBJECTIVE_C1_MEET_MANAGER"), LOCTEXT("MeetManager", "Meet the manager")), bBriefed},
 		{IntroPlace(2, MainY), Text(InvestigateTrailKey, LOCTEXT("InvestigateTrail", "Investigate the trail")), bInvestigatedTrail},
 		{IntroPlace(IntroLastColumn, MainY), Text(FindTrailSpotKey, LOCTEXT("FindTrailSpot", "Find the accident site")), bFoundTrailSpot},
-		Junction(BranchOffset + 602.f, MainCenter, bReturnedToHotel || bOfficeSeen),
+		Junction(BranchOffset + 602.f, MainCenter, bReturnedToHotel || bOfficeSeen || bChandelierReached),
 		Junction(BranchOffset + 717.f, MainCenter, bReturnedToHotel || bOutageSeen),
 		{Place(7, MainY), Text(TEXT("ENDING_RESUME_INVESTIGATION"), LOCTEXT("ResumeInvestigation", "Continue the investigation")),
 			bReturnedToHotel || bGasStopped || bOfficeEscaped || bResearchSeen || bAccidentSeen},
@@ -388,7 +392,12 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		{Place(5, OfficeEscapeY), bOfficeEscaped
 			? Text(TEXT("ENDING_OFFICE_ESCAPE"), LOCTEXT("OfficeEscape", "Escape the office"))
 			: FText::GetEmpty(), bOfficeEscaped},
-		{Place(5, OfficeY), bOfficeEnding ? CurrentEndingTitle : FText::GetEmpty(), bOfficeEnding, true, bOfficeEnding}
+		{Place(5, OfficeY), bOfficeEnding ? CurrentEndingTitle : FText::GetEmpty(), bOfficeEnding, true, bOfficeEnding},
+		{Place(3, ChandelierY), bChandelierReached
+			? Text(TEXT("ENDING_CHANDELIER_HALL"), LOCTEXT("ChandelierHall", "Main building side hall"))
+			: FText::GetEmpty(), bChandelierReached},
+		{Place(5, ChandelierY), bChandelierReached ? EndingTitle(LCOStoryIDs::Chandelier) : FText::GetEmpty(),
+			bChandelierReached, true, bChandelierEnding}
 	};
 	const TArray<FRouteEdge> Edges = {
 		{InvestigationStart, Briefing}, {Briefing, InvestigateTrail}, {InvestigateTrail, FindTrailSpot},
@@ -405,7 +414,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		{BasementFork, BasementOutage}, {BasementOutage, GasLeak}, {GasLeak, GasFork},
 		{GasFork, GasEnding}, {GasFork, GasStopped}, {GasStopped, ResumeInvestigation},
 		{OfficeFork, OfficeBellboy}, {OfficeBellboy, OfficeOutcomeFork}, {OfficeOutcomeFork, OfficeEnding},
-		{OfficeOutcomeFork, OfficeEscape}, {OfficeEscape, ResumeInvestigation}
+		{OfficeOutcomeFork, OfficeEscape}, {OfficeEscape, ResumeInvestigation},
+		{OfficeFork, ChandelierHall}, {ChandelierHall, ChandelierEnding}
 	};
 
 	static const FSlateRoundedBoxBrush NodeBrush = LCOModalStyle::Outline(FLinearColor(0.045f, 0.060f, 0.075f, 0.94f), VisitedLine.CopyWithNewOpacity(0.42f));
@@ -511,6 +521,10 @@ FText ULCOEndingRouteWidget::EndingTitle(FName ID) const
 	if (ID == LCOStoryIDs::OfficeBellboy)
 	{
 		return Text(TEXT("ENDING_OFFICE_OUTCOME"), LOCTEXT("OfficeEnding", "Bad ending · Office"));
+	}
+	if (ID == LCOStoryIDs::Chandelier)
+	{
+		return Text(TEXT("ENDING_CHANDELIER_OUTCOME"), LOCTEXT("ChandelierEnding", "Bad ending · Chandelier fall"));
 	}
 	return FText::GetEmpty();
 }

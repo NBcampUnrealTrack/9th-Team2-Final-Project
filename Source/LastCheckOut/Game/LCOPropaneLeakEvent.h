@@ -47,6 +47,7 @@ public:
 	void EnableLegacyTrigger();
 	bool HasOutageStarted() const;
 	bool IsSolved() const { return Phase == EPhase::Solved; }
+	void ForEachAvailableTool(TFunctionRef<void(AActor&, ULCOInteractComponent&)> Visit) const;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* Source, AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation(ULCOInteractComponent* Source, AActor* Interactor) const override;
@@ -64,7 +65,9 @@ private:
 		FName ID;
 		TWeakObjectPtr<AActor> Prop;
 		TWeakObjectPtr<ULCOInteractComponent> Hitbox;
+		FTransform ShelfTransform = FTransform::Identity;
 		bool bPickedUp = false;
+		bool bOnFloor = false;
 		bool bInitiallyHidden = false;
 		bool bInitiallyColliding = true;
 	};
@@ -80,6 +83,7 @@ private:
 	void UpdateFloorMist();
 	void StopFloorMist();
 	void SetValveClosed(bool bPlaySound);
+	bool PlaceUsedToolOnFloor(const FTool& Tool, AActor& Prop) const;
 	void RefreshTools();
 	void SetShelfAvailable(bool bAvailable);
 	void ShowTimer();

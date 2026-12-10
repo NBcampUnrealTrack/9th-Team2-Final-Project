@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/LCOPhotoQuestSubsystem.h"
+#include "Game/LCOPropaneLeakEvent.h"
 #include "Interaction/LCOContainer.h"
 #include "Interaction/LCODrawerContainer.h"
 #include "Interaction/LCOInspectSpot.h"
@@ -267,6 +268,9 @@ namespace
 		const FItemData* Item = Inventory && !ItemID.IsNone() ? Inventory->GetItemData(ItemID) : nullptr;
 		if (!Item || !Inventory->CanAddItem(ItemID)) return ELCOSenseOutlineKind::None;
 
+		static const FName FuseItemID(TEXT("Fuse"));
+		if (ItemID == FuseItemID) return ELCOSenseOutlineKind::SpecialItem;
+
 		if (Item->ItemType == EItemType::Evidence)
 		{
 			return Notebook && Notebook->HasEntry(ItemID) ? ELCOSenseOutlineKind::None : ELCOSenseOutlineKind::Evidence;
@@ -311,11 +315,16 @@ namespace
 		return Spot == ELCOPhotoSpotState::NotQuestSpot || Spot == ELCOPhotoSpotState::Allowed;
 	}
 
-	bool IsAboveSenseFloor(const UWorld& World, const AActor& Target, const AActor& Player, double FeetZ)
+	bool IsSenseVolumeAvailable(const TWeakObjectPtr<UPrimitiveComponent>& Volume)
+	{
+		const UPrimitiveComponent* Component = Volume.Get();
+		return Volume.IsExplicitlyNull() || (Component && Component->IsQueryCollisionEnabled());
+	}
+
+	bool IsAboveSenseFloor(const UWorld& World, const AActor& Target, const AActor& Player, double FeetZ, const FVector& Location)
 	{
 		// An upper-floor slab may sit within the 4 m band. Look down for it above normal tabletop height.
 		constexpr double MinFloorSeparation = 220.0;
-		const FVector Location = Target.GetActorLocation();
 		if (Location.Z + 5.0 <= FeetZ + MinFloorSeparation) return false;
 
 		FCollisionQueryParams Query(SCENE_QUERY_STAT(SenseFloor), true, &Player);
@@ -347,15 +356,39 @@ bool ULCOSenseComponent::StartSenseWave()
 	const int32 PreviousTargetCount = PendingSenseTargets.Num();
 
 	const bool bOutdoor = UWorld::RemovePIEPrefix(World->GetMapName()) == TEXT("Test_OutdoorSetting");
-	const double ScanBelowFeet = bOutdoor ? OutdoorScanBelowFeet : 4.0;
-	const double ScanAboveFeet = bOutdoor ? OutdoorScanAboveFeet : 400.0;
+	const auto GetArrival = [&](const FVector& Location) -> TOptional<double>
+	{
+		const double Height = Location.Z - ScanOrigin.Z;
+		const double DistanceSquared = bOutdoor
+			? FVector::DistSquared(Location, ScanOrigin)
+			: FVector::DistSquared2D(Location, ScanOrigin);
+		if (DistanceSquared > RadiusSquared || (!bOutdoor && (Height < -4.0 || Height > 400.0)))
+		{
+			return {};
+		}
+		return Now + SenseScanDuration * FMath::Sqrt(DistanceSquared) / Radius;
+	};
+
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor& Actor = **It;
+		if (const ALCOPropaneLeakEvent* GasEvent = Cast<ALCOPropaneLeakEvent>(&Actor))
+		{
+			GasEvent->ForEachAvailableTool([&](AActor& Tool, ULCOInteractComponent& Volume)
+			{
+				const FVector Location = Volume.GetComponentLocation();
+				const TOptional<double> Arrival = GetArrival(Location);
+				if (Arrival.IsSet() && (bOutdoor || !IsAboveSenseFloor(*World, Tool, *Player, ScanOrigin.Z, Location)))
+				{
+					PendingSenseTargets.Add({ &Tool, nullptr, Arrival.GetValue(), false, &Volume });
+				}
+			});
+			continue;
+		}
+
 		const FVector Location = Actor.GetActorLocation();
-		const double Height = Location.Z - ScanOrigin.Z;
-		const double DistanceSquared = FVector::DistSquared2D(Location, ScanOrigin);
-		if (DistanceSquared > RadiusSquared || Height < -ScanBelowFeet || Height > ScanAboveFeet) continue;
+		const TOptional<double> Arrival = GetArrival(Location);
+		if (!Arrival.IsSet()) continue;
 
 		const bool bActorTarget = GetSenseActorKind(Actor, *Player, Notebook) != ELCOSenseOutlineKind::None;
 		TInlineComponentArray<ULCOCameraCapturePointComponent*> PhotoPoints;
@@ -364,13 +397,12 @@ bool ULCOSenseComponent::StartSenseWave()
 		{
 			return !Story->IsDeductionEvidence(Point->CaptureID) || !IsSensePhotoTarget(*Point, Notebook, Photos, PhotoQuest);
 		});
-		if ((!bActorTarget && PhotoPoints.IsEmpty()) || (!bOutdoor && IsAboveSenseFloor(*World, Actor, *Player, ScanOrigin.Z))) continue;
+		if ((!bActorTarget && PhotoPoints.IsEmpty()) || (!bOutdoor && IsAboveSenseFloor(*World, Actor, *Player, ScanOrigin.Z, Location))) continue;
 
-		const double Arrival = Now + SenseScanDuration * FMath::Sqrt(DistanceSquared) / Radius;
-		if (bActorTarget) PendingSenseTargets.Add({ &Actor, nullptr, Arrival, false });
+		if (bActorTarget) PendingSenseTargets.Add({ &Actor, nullptr, Arrival.GetValue(), false });
 		for (ULCOCameraCapturePointComponent* Point : PhotoPoints)
 		{
-			PendingSenseTargets.Add({ &Actor, Point, Arrival, true });
+			PendingSenseTargets.Add({ &Actor, Point, Arrival.GetValue(), true });
 		}
 	}
 
@@ -421,7 +453,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 		UPrimitiveComponent* Primitive = It.Key().Get();
 		const AActor* Owner = Primitive ? Primitive->GetOwner() : nullptr;
 		const float Opacity = GetRevealOpacity(It.Value().HoldUntil);
-		if (!Primitive || Opacity <= 0.f || (Owner && Owner->IsHidden()))
+		if (!Primitive || Opacity <= 0.f || (Owner && Owner->IsHidden()) || !IsSenseVolumeAvailable(It.Value().RequiredVolume))
 		{
 			ULCOInteractComponent::RemoveSenseOutline(It.Key());
 			It.RemoveCurrent();
@@ -449,8 +481,12 @@ void ULCOSenseComponent::UpdateSenseWave()
 		{
 			const FSenseWaveTarget Target = PendingSenseTargets.Pop(EAllowShrinking::No);
 			AActor* Actor = Target.Actor.Get();
-			if (!Actor) continue;
-			if (Target.bIsPhoto)
+			if (!Actor || !IsSenseVolumeAvailable(Target.RequiredVolume)) continue;
+			if (UPrimitiveComponent* Volume = Target.RequiredVolume.Get())
+			{
+				if (!Actor->IsHidden()) AddSenseOutline(*Actor, HoldUntil, ELCOSenseOutlineKind::InspectSpot, Volume);
+			}
+			else if (Target.bIsPhoto)
 			{
 				ULCOCameraCapturePointComponent* Point = Target.PhotoPoint.Get();
 				if (!Point || !IsSensePhotoTarget(*Point, Notebook, Photos, PhotoQuest)) continue;
@@ -484,7 +520,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 	}
 }
 
-bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind)
+bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind, UPrimitiveComponent* RequiredVolume)
 {
 	const ALCODrawerContainer* Drawer = Cast<ALCODrawerContainer>(&Actor);
 	const TInlineComponentArray<UMeshComponent*> Meshes(&Actor);
@@ -505,11 +541,12 @@ bool ULCOSenseComponent::AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSe
 		{
 			Existing->Kind = FMath::Max(Existing->Kind, Kind);
 			Existing->HoldUntil = HoldUntil;
+			Existing->RequiredVolume = RequiredVolume;
 			Mesh->SetCustomDepthStencilValue(GetSenseStencil(Existing->Kind, 1.f));
 		}
 		else
 		{
-			RevealedPrimitives.Add(Primitive, { HoldUntil, Kind });
+			RevealedPrimitives.Add(Primitive, { HoldUntil, Kind, RequiredVolume });
 			ULCOInteractComponent::AddSenseOutline(Mesh, GetSenseStencil(Kind, 1.f));
 		}
 	}

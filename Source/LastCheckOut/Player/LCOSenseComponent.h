@@ -129,12 +129,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0", Units = "cm"))
 	float SenseScanRadius = 1200.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
-	float OutdoorScanBelowFeet = 200.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
-	float OutdoorScanAboveFeet = 600.f;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
 	float SenseScanDuration = 2.f;
 
@@ -161,7 +155,7 @@ private:
 	void RechargeOneSenseCharge();
 	bool StartSenseWave();
 	void UpdateSenseWave();
-	bool AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind);
+	bool AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind, UPrimitiveComponent* RequiredVolume = nullptr);
 	void ClearSenseHighlights();
 
 	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
@@ -180,6 +174,7 @@ private:
 		TWeakObjectPtr<ULCOCameraCapturePointComponent> PhotoPoint;
 		double RevealTime = 0.0;
 		bool bIsPhoto = false;
+		TWeakObjectPtr<UPrimitiveComponent> RequiredVolume;
 	};
 
 	FVector ScanOrigin = FVector::ZeroVector;
@@ -188,6 +183,7 @@ private:
 	{
 		double HoldUntil = 0.0;
 		ELCOSenseOutlineKind Kind = ELCOSenseOutlineKind::None;
+		TWeakObjectPtr<UPrimitiveComponent> RequiredVolume;
 	};
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FRevealedPrimitive> RevealedPrimitives;
 	TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double> RevealedPhotoPoints;

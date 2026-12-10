@@ -238,6 +238,11 @@ bool ULCODialogueSubsystem::IsDialogueActive() const
 
 bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds)
 {
+	return StartPassiveDialogueWithInputLock(DialogueID, StartNodeID, LineSeconds, ELCOPassiveDialogueInputLock::None);
+}
+
+bool ULCODialogueSubsystem::StartPassiveDialogueWithInputLock(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock)
+{
 	if (ActiveNPC.IsValid())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue ignored: NPC conversation is active (%s)"), *GetNameSafe(ActiveNPC.Get()));
@@ -262,7 +267,7 @@ bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNo
 		return false;
 	}
 
-	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds);
+	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds, InputLock);
 }
 
 void ULCODialogueSubsystem::StopPassiveDialogue()

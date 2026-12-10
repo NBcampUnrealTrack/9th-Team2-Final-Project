@@ -13,6 +13,13 @@ class ULCOPlayerInteractionComponent;
 class UWorld;
 class ULCOStorySubsystem;
 
+enum class ELCOPassiveDialogueInputLock : uint8
+{
+	None,
+	Movement,
+	Gameplay
+};
+
 // 대화창이 닫힐 때 (NPC / NPC 없는 대화 공통). bCompletedNormally: 끝까지 진행했는지 (ESC 등 중단이면 false)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueFinished, FName, DialogueID, bool, bCompletedNormally);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueNodeEvent, FName, DialogueID, FName, NodeID);
@@ -72,6 +79,7 @@ public:
 	// 대사 줄만 지원. 다른 대화 중이면 false. 일반 대화가 시작되면 자동으로 닫힘
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")
 	bool StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds = 2.5f);
+	bool StartPassiveDialogueWithInputLock(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock);
 
 	// 잠금 없는 대화가 떠 있으면 닫음 (중단으로 처리)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")

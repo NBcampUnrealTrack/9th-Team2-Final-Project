@@ -8,6 +8,7 @@
 #include "Game/LCOGameMode.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
@@ -491,6 +492,29 @@ void ULCOSaveManager::CaptureEndingCheckpoint()
 void ULCOSaveManager::QueueEndingPresentation(FName EndingID)
 {
 	PendingEndingPresentation = EndingID;
+	FName DeathSeenFlag = NAME_None;
+	if (EndingID == LCOStoryIDs::OfficeBellboy)
+	{
+		DeathSeenFlag = LCOStoryIDs::OfficeBellboyDeathSeen;
+	}
+	else if (EndingID == LCOStoryIDs::BasementGas)
+	{
+		DeathSeenFlag = LCOStoryIDs::BasementGasDeathSeen;
+	}
+
+	if (!DeathSeenFlag.IsNone())
+	{
+		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		{
+			Story->SetStateFlag(DeathSeenFlag);
+		}
+		if (EndingCheckpoint)
+		{
+			// The checkpoint predates the death, but the branch should stay discovered after retrying.
+			EndingCheckpoint->StateFlags.AddUnique(DeathSeenFlag);
+		}
+	}
+
 	if (EndingCheckpoint)
 	{
 		if (const ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(GetGameInstance()))

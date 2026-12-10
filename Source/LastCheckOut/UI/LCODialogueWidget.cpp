@@ -20,9 +20,11 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/RichTextBlock.h"
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Inventory/InventoryComponent.h"
@@ -808,7 +810,7 @@ bool ULCODialogueWidget::OpenDialogueByID(FName DialogueID, FName StartNodeID, A
 	return OpenDialogueInternal(nullptr, InInteractor, DialogueID, StartNodeID, bPlayFirstConversation);
 }
 
-bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds)
+bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock)
 {
 	if (DialogueID.IsNone() || StartNodeID.IsNone() || IsDialogueActive())
 	{
@@ -822,6 +824,31 @@ bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNo
 	{
 		bPassiveMode = false;
 		return false;
+	}
+
+	if (APlayerController* PC = GetOwningPlayer();
+		InputLock != ELCOPassiveDialogueInputLock::None && IsPassiveDialogue() && PC && PC->IsLocalPlayerController())
+	{
+		InputModePlayerController = PC;
+		PC->SetIgnoreMoveInput(true);
+		bMoveInputBlockedByThisWidget = true;
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			if (UPawnMovementComponent* Movement = Pawn->GetMovementComponent())
+			{
+				Movement->StopMovementImmediately();
+			}
+		}
+		if (InputLock == ELCOPassiveDialogueInputLock::Gameplay)
+		{
+			PC->SetIgnoreLookInput(true);
+			bLookInputBlockedByThisWidget = true;
+			if (ALCOPlayerController* LCOController = Cast<ALCOPlayerController>(PC))
+			{
+				LCOController->SetActionRestricted(true, this);
+				bActionInputBlockedByThisWidget = true;
+			}
+		}
 	}
 
 	// Log Test
@@ -2703,6 +2730,10 @@ void ULCODialogueWidget::RestoreGameInputMode()
 	{
 		if (bMoveInputBlockedByThisWidget) PC->SetIgnoreMoveInput(false);
 		if (bLookInputBlockedByThisWidget) PC->SetIgnoreLookInput(false);
+		if (ALCOPlayerController* LCOController = Cast<ALCOPlayerController>(PC); bActionInputBlockedByThisWidget && LCOController)
+		{
+			LCOController->SetActionRestricted(false, this);
+		}
 
 		// 커서/모드 복구 옵션과 무관하게 위의 이동/시점 차단은 항상 정리한다.
 		if (bDialogueInputModeApplied && bRestoreGameInputOnClose
@@ -2716,6 +2747,7 @@ void ULCODialogueWidget::RestoreGameInputMode()
 
 	bMoveInputBlockedByThisWidget = false;
 	bLookInputBlockedByThisWidget = false;
+	bActionInputBlockedByThisWidget = false;
 	InputModePlayerController.Reset();
 	bDialogueInputModeApplied = false;
 }

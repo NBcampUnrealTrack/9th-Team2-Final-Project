@@ -16,6 +16,7 @@ class UTexture2D;
 class ULCODialogueChoiceWidget;
 class ULCOPhoneOverlayWidget;
 class ULCODialogueLogButtonWidget;
+enum class ELCOPassiveDialogueInputLock : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnLCODialogueWidgetClosed, ALCONPCBase*, NPC, FName, DialogueID, bool, bCompletedNormally, bool, bCompletedFirstConversation);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueWidgetNodeEvent, FName, DialogueID, FName, NodeID);
@@ -104,7 +105,7 @@ public:
 	// 잠금 없는 대화 (추격 중 대사 등): 이동 / 시점 / 입력 모드를 건드리지 않고 LineSeconds마다 자동으로 다음 줄
 	// - 대사 줄만 지원 (선택지 X). 이미 대화 중이면 false
 	// - 일반 대화를 열려고 하면 먼저 닫힘
-	bool OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds);
+	bool OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock);
 
 	bool IsPassiveDialogue() const { return bPassiveMode && IsDialogueActive(); }
 
@@ -465,6 +466,8 @@ private:
 
 	UPROPERTY(Transient)
 	bool bLookInputBlockedByThisWidget = false;
+
+	bool bActionInputBlockedByThisWidget = false;
 
 	UPROPERTY(Transient)
 	bool bClosingFromOptionsRequest = false;

@@ -223,7 +223,7 @@ void ALCOOfficeBellboyEvent::Tick(float DeltaSeconds)
 		break;
 	case EPhase::Waiting:
 		// 10초 안에 방을 나가면 바로 문이 쾅 닫힘 (문짝에 걸리지 않게 문턱을 조금 지난 뒤)
-		if (!IsPlayerInRoom(EscapeClearDistance))
+		if (GetPlayer() && !IsPlayerInRoom(EscapeClearDistance))
 		{
 			PlayerEscaped();
 		}
@@ -457,7 +457,12 @@ void ALCOOfficeBellboyEvent::EndRun()
 
 void ALCOOfficeBellboyEvent::EscapeTimeUp()
 {
-	if (!GetPlayer() || !IsValid(Bellboy) || !IsPlayerInRoom())
+	if (!GetPlayer() || !IsValid(Bellboy))
+	{
+		Finish();
+		return;
+	}
+	if (!IsPlayerInRoom())
 	{
 		PlayerEscaped();
 		return;
@@ -754,8 +759,7 @@ void ALCOOfficeBellboyEvent::SlamDoorOnEscape()
 
 	if (!EscapeNode.IsNone())
 	{
-		FTimerHandle LineTimer;
-		GetWorldTimerManager().SetTimer(LineTimer, this, &ThisClass::SayEscapeLine, FMath::Max(EscapeLineDelay, 0.01f), false);
+		GetWorldTimerManager().SetTimer(EscapeLineTimer, this, &ThisClass::SayEscapeLine, FMath::Max(EscapeLineDelay, 0.01f), false);
 	}
 }
 
@@ -767,9 +771,14 @@ void ALCOOfficeBellboyEvent::PlayEscapeLockSound()
 void ALCOOfficeBellboyEvent::SayEscapeLine()
 {
 	ClearShake();
-	if (ULCODialogueSubsystem* Dialogue = GetDialogue(); Dialogue && !Dialogue->IsDialogueActive())
+	if (ULCODialogueSubsystem* Dialogue = GetDialogue())
 	{
-		Dialogue->StartPassiveDialogue(DialogueID, EscapeNode, EscapeLineSeconds);
+		if (Dialogue->IsDialogueActive())
+		{
+			GetWorldTimerManager().SetTimer(EscapeLineTimer, this, &ThisClass::SayEscapeLine, 0.2f, false);
+			return;
+		}
+		Dialogue->StartPassiveDialogueWithInputLock(DialogueID, EscapeNode, EscapeLineSeconds, ELCOPassiveDialogueInputLock::Gameplay);
 	}
 }
 
@@ -811,13 +820,24 @@ void ALCOOfficeBellboyEvent::ApplyEscapedDoor(bool bBind)
 void ALCOOfficeBellboyEvent::HandleLockedDoorInteracted(ULCOInteractComponent* Component, AActor* Interactor)
 {
 	const ALCOOpenableBase* EntryDoor = ActiveDoor.Get();
-	if (!EntryDoor || !EntryDoor->IsLocked() || DoorLockedNode.IsNone() || !Cast<ALCOPlayerCharacter>(Interactor))
+	if (!bEscaped || !EntryDoor || !EntryDoor->IsLocked() || DoorLockedNode.IsNone()
+		|| !Cast<ALCOPlayerCharacter>(Interactor) || GetWorldTimerManager().IsTimerActive(EscapeLineTimer))
 	{
 		return;
 	}
-	if (ULCODialogueSubsystem* Dialogue = GetDialogue(); Dialogue && !Dialogue->IsDialogueActive())
+
+	UGameInstance* Instance = GetGameInstance();
+	ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	if (!Story || Story->HasStateFlag(LCOStoryIDs::OfficeWrongKeyLineShown))
 	{
-		Dialogue->StartPassiveDialogue(DialogueID, DoorLockedNode, DoorLockedLineSeconds);
+		return;
+	}
+
+	if (ULCODialogueSubsystem* Dialogue = GetDialogue();
+		Dialogue && !Dialogue->IsDialogueActive()
+		&& Dialogue->StartPassiveDialogueWithInputLock(DialogueID, DoorLockedNode, DoorLockedLineSeconds, ELCOPassiveDialogueInputLock::Movement))
+	{
+		Story->SetStateFlag(LCOStoryIDs::OfficeWrongKeyLineShown);
 	}
 }
 

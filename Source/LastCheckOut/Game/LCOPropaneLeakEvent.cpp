@@ -5,11 +5,13 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/TargetPoint.h"
 #include "Engine/World.h"
 #include "Game/LCOGameMode.h"
 #include "Game/LCOPassingFigureScare.h"
@@ -31,6 +33,7 @@
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
@@ -160,6 +163,7 @@ void ALCOPropaneLeakEvent::BeginPlay()
 				FTool& Tool = Tools.AddDefaulted_GetRef();
 				Tool.ID = ToolTag;
 				Tool.Prop = Actor;
+				Tool.ShelfTransform = Actor->GetActorTransform();
 				Tool.Hitbox = CreateHitbox(Actor, BoxName);
 				Tool.bInitiallyHidden = Actor->IsHidden();
 				Tool.bInitiallyColliding = Actor->GetActorEnableCollision();
@@ -538,14 +542,100 @@ void ALCOPropaneLeakEvent::StopCountdownMusic(float FadeDuration)
 	}
 }
 
-void ALCOPropaneLeakEvent::RefreshTools()
+void ALCOPropaneLeakEvent::ForEachAvailableTool(TFunctionRef<void(AActor&, ULCOInteractComponent&)> Visit) const
 {
+	if (Phase != EPhase::Countdown || !HeldToolID.IsNone())
+	{
+		return;
+	}
+
 	for (const FTool& Tool : Tools)
 	{
-		SetHitboxEnabled(Tool.Hitbox.Get(), Phase == EPhase::Countdown && HeldToolID.IsNone() && !Tool.bPickedUp);
+		AActor* Prop = Tool.Prop.Get();
+		ULCOInteractComponent* Hitbox = Tool.Hitbox.Get();
+		if (Prop && !Prop->IsHidden() && Hitbox && Hitbox->IsQueryCollisionEnabled())
+		{
+			Visit(*Prop, *Hitbox);
+		}
+	}
+}
+
+bool ALCOPropaneLeakEvent::PlaceUsedToolOnFloor(const FTool& Tool, AActor& Prop) const
+{
+	UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Prop.GetRootComponent());
+	const ULCOInteractComponent* Valve = ValveHitbox.Get();
+	const ALCOOpenableBase* Entrance = EntranceDoors.IsEmpty() ? nullptr : EntranceDoors[0].Get();
+	UWorld* World = GetWorld();
+	if (!Mesh || !Valve || !Entrance || !World || EntranceDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const bool bSpanner = Tool.ID == SpannerTag;
+	const bool bHammer = Tool.ID == HammerTag;
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, EntranceDirection);
+	const double DistanceFromValve = bSpanner ? 88.0 : (bHammer ? 143.0 : 122.0);
+	const double SideOffset = bSpanner ? 3.0 : (bHammer ? 46.0 : 105.0);
+	FVector FloorSpot = Valve->GetComponentLocation() - EntranceDirection * DistanceFromValve + Across * SideOffset;
+	FloorSpot.Z = Entrance->GetActorLocation().Z;
+
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(PropaneToolFloor), true, this);
+	for (const FTool& Entry : Tools)
+	{
+		if (const AActor* OtherTool = Entry.Prop.Get())
+		{
+			Query.AddIgnoredActor(OtherTool);
+		}
+	}
+	FHitResult FloorHit;
+	if (World->LineTraceSingleByObjectType(FloorHit, FloorSpot + FVector(0.0, 0.0, 30.0),
+		FloorSpot - FVector(0.0, 0.0, 85.0), FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+		&& FloorHit.ImpactNormal.Z > 0.7)
+	{
+		FloorSpot.Z = FloorHit.ImpactPoint.Z;
+	}
+
+	const double YawOffset = bSpanner ? 15.0 : (bHammer ? -38.0 : 68.0);
+	FTransform FloorTransform = Tool.ShelfTransform;
+	FQuat Rotation = FQuat(FVector::UpVector, FMath::DegreesToRadians(YawOffset)) * FloorTransform.GetRotation();
+	const FName DropTag(*(Tool.ID.ToString() + TEXT(".Drop")));
+	for (const AActor* Actor : GetLevel()->Actors)
+	{
+		if (const ATargetPoint* Marker = Cast<ATargetPoint>(Actor); IsValid(Marker) && Marker->ActorHasTag(DropTag))
+		{
+			FloorSpot = Marker->GetActorLocation();
+			Rotation = Marker->GetActorQuat();
+			break;
+		}
+	}
+	FloorTransform.SetRotation(Rotation);
+	FloorTransform.SetLocation(FloorSpot);
+	const FBoxSphereBounds Bounds = Mesh->CalcBounds(FloorTransform);
+	// Center offset pivots at the landing point and lift the bottom of the mesh to the floor.
+	FloorTransform.AddToTranslation(FloorSpot - Bounds.Origin + FVector(0.0, 0.0, Bounds.BoxExtent.Z + 0.4));
+
+	Mesh->SetMobility(EComponentMobility::Movable);
+	return Prop.SetActorTransform(FloorTransform, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ALCOPropaneLeakEvent::RefreshTools()
+{
+	for (FTool& Tool : Tools)
+	{
+		SetHitboxEnabled(Tool.Hitbox.Get(), Phase == EPhase::Countdown && !Tool.bPickedUp);
 		if (AActor* Prop = Tool.Prop.Get())
 		{
-			Prop->SetActorHiddenInGame(Tool.bPickedUp || Tool.bInitiallyHidden);
+			const bool bUsed = Tool.bPickedUp && Tool.ID != HeldToolID;
+			if (bUsed && !Tool.bOnFloor)
+			{
+				Tool.bOnFloor = PlaceUsedToolOnFloor(Tool, *Prop);
+			}
+			else if (!bUsed && Tool.bOnFloor)
+			{
+				Prop->SetActorTransform(Tool.ShelfTransform, false, nullptr, ETeleportType::TeleportPhysics);
+				Tool.bOnFloor = false;
+			}
+			Prop->SetActorHiddenInGame(Tool.bInitiallyHidden || (Tool.bPickedUp && !Tool.bOnFloor));
 			Prop->SetActorEnableCollision(!Tool.bPickedUp && Tool.bInitiallyColliding);
 		}
 	}
@@ -590,13 +680,15 @@ void ALCOPropaneLeakEvent::HandleInteraction_Implementation(ULCOInteractComponen
 
 	if (Source != ValveHitbox.Get())
 	{
-		if (!HeldToolID.IsNone())
-		{
-			return;
-		}
 		if (FTool* Tool = Tools.FindByPredicate([Source](const FTool& Entry)
 			{ return Entry.Hitbox.Get() == Source && !Entry.bPickedUp; }))
 		{
+			if (!HeldToolID.IsNone())
+			{
+				ULCOMonologueSubsystem::ShowMonologueImmediate(this,
+					NSLOCTEXT("LCOPropaneLeak", "OneToolAtATime", "공구는 한 번에 하나만 들 수 있다."), 2.f);
+				return;
+			}
 			Tool->bPickedUp = true;
 			HeldToolID = Tool->ID;
 			RefreshTools();
@@ -922,6 +1014,10 @@ void ALCOPropaneLeakEvent::LoadActorState_Implementation(const FLCOActorSaveStat
 		RefreshOutageGate();
 		SetHitboxEnabled(ValveHitbox.Get(), false);
 		GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::StartCountdown);
+	}
+	else
+	{
+		RefreshTools();
 	}
 }
 

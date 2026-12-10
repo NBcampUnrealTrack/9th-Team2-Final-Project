@@ -437,6 +437,7 @@ private:
 	TWeakObjectPtr<ULCODialogueSubsystem> BoundDialogue;
 	TWeakObjectPtr<ULCOOfficeChargeShake> Shake;
 	FTimerHandle EscapeTimer;
+	FTimerHandle EscapeLineTimer;
 	FTimerHandle StepTimer;
 	FTimerHandle SequenceTimer;
 	TWeakObjectPtr<ALCOOpenableBase> ApproachDoor;

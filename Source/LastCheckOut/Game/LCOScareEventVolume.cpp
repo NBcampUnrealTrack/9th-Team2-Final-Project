@@ -6,6 +6,7 @@
 #include "Sound/SoundBase.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Game/LCOViewFocusComponent.h"
@@ -149,9 +150,38 @@ void ALCOScareEventVolume::ArmVolume(bool bTriggerIfInside)
 	}
 }
 
-void ALCOScareEventVolume::TriggerScare()
+bool ALCOScareEventVolume::HasTriggered() const
 {
 	if (bHasTriggered)
+	{
+		return true;
+	}
+
+	// Volumes with the same ScareGroup.* actor tag share one trigger within this level instance.
+	const FName* GroupTag = Tags.FindByPredicate([](FName Tag)
+	{
+		return Tag.ToString().StartsWith(TEXT("ScareGroup."));
+	});
+	const ULevel* Level = GetLevel();
+	if (!GroupTag || !Level)
+	{
+		return false;
+	}
+
+	for (const AActor* Actor : Level->Actors)
+	{
+		const ALCOScareEventVolume* Peer = Cast<ALCOScareEventVolume>(Actor);
+		if (IsValid(Peer) && Peer->bHasTriggered && Peer->ActorHasTag(*GroupTag))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ALCOScareEventVolume::TriggerScare()
+{
+	if (HasTriggered())
 	{
 		return;
 	}

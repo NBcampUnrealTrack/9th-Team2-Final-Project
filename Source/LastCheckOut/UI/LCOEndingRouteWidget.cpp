@@ -292,7 +292,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	const bool bClosed = EndingID == LCOStoryIDs::End3;
 	const bool bGasEnding = EndingID == LCOStoryIDs::BasementGas;
 	const bool bGasStopped = !bGasEnding && Story && Story->HasStateFlag(LCOStoryIDs::BasementGasStopped);
-	const bool bGasSeen = bGasEnding || bGasStopped || (Story && Story->HasStateFlag(LCOStoryIDs::BasementGasSeen));
+	const bool bGasDeathSeen = bGasEnding || (Story && Story->HasStateFlag(LCOStoryIDs::BasementGasDeathSeen));
+	const bool bGasSeen = bGasDeathSeen || bGasStopped || (Story && Story->HasStateFlag(LCOStoryIDs::BasementGasSeen));
 	const bool bOutageSeen = bGasSeen || (Story && (Story->HasStateFlag(LCOStoryIDs::BasementOutageSeen)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveActive)
 		|| Story->HasStateFlag(LCOStoryIDs::BasementPowerObjectiveDone)));
@@ -300,7 +301,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 	const bool bChandelierReached = bChandelierEnding || (Story && Story->HasStateFlag(LCOStoryIDs::ChandelierDeathDone));
 	const bool bOfficeEnding = EndingID == LCOStoryIDs::OfficeBellboy;
 	const bool bOfficeEscaped = !bOfficeEnding && Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboyEscaped);
-	const bool bOfficeSeen = bOfficeEnding || bOfficeEscaped || (Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboySeen));
+	const bool bOfficeDeathSeen = bOfficeEnding || (Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboyDeathSeen));
+	const bool bOfficeSeen = bOfficeDeathSeen || bOfficeEscaped || (Story && Story->HasStateFlag(LCOStoryIDs::OfficeBellboySeen));
 	const FName Chapter = Story ? Story->GetCurrentChapterID() : NAME_None;
 	const bool bRoomApproved = Chapter == LCOStoryIDs::Chapter2 || Chapter == LCOStoryIDs::Chapter3;
 	const bool bRoomKnown = bRoomApproved || HasEntry(TEXT("K05"));
@@ -384,7 +386,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		{Place(5, GasStoppedY), bGasStopped
 			? Text(TEXT("ENDING_GAS_STOPPED"), LOCTEXT("GasStopped", "Gas leak stopped"))
 			: FText::GetEmpty(), bGasStopped},
-		{Place(5, 364.f), bGasEnding ? CurrentEndingTitle : FText::GetEmpty(), bGasEnding, true, bGasEnding},
+		{Place(5, 364.f), bGasDeathSeen ? EndingTitle(LCOStoryIDs::BasementGas) : FText::GetEmpty(),
+			bGasDeathSeen, true, bGasEnding},
 		{Place(3, OfficeY), bOfficeSeen
 			? Text(TEXT("ENDING_OFFICE_BELLBOY"), LOCTEXT("OfficeBellboy", "Bellboy outside the window"))
 			: FText::GetEmpty(), bOfficeSeen},
@@ -392,7 +395,8 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::BuildRoute(const FSlateFontInfo& Body
 		{Place(5, OfficeEscapeY), bOfficeEscaped
 			? Text(TEXT("ENDING_OFFICE_ESCAPE"), LOCTEXT("OfficeEscape", "Escape the office"))
 			: FText::GetEmpty(), bOfficeEscaped},
-		{Place(5, OfficeY), bOfficeEnding ? CurrentEndingTitle : FText::GetEmpty(), bOfficeEnding, true, bOfficeEnding},
+		{Place(5, OfficeY), bOfficeDeathSeen ? EndingTitle(LCOStoryIDs::OfficeBellboy) : FText::GetEmpty(),
+			bOfficeDeathSeen, true, bOfficeEnding},
 		{Place(3, ChandelierY), bChandelierReached
 			? Text(TEXT("ENDING_CHANDELIER_HALL"), LOCTEXT("ChandelierHall", "Main building side hall"))
 			: FText::GetEmpty(), bChandelierReached},

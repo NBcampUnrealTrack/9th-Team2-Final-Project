@@ -10,6 +10,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "LastCheckOut.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Player/LCOPlayerController.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 #include "UI/LCOPhoneOverlayWidget.h"
@@ -18,6 +20,8 @@
 
 const FName ULCOTutorialSubsystem::CameraTutorialId(TEXT("Camera"));
 const FName ULCOTutorialSubsystem::NotebookTutorialId(TEXT("Notebook"));
+const FName ULCOTutorialSubsystem::FlashlightTutorialId(TEXT("Flashlight"));
+const FName ULCOTutorialSubsystem::UVLightTutorialId(TEXT("UVLight"));
 
 namespace
 {
@@ -90,6 +94,7 @@ void ULCOTutorialSubsystem::HandleInventoryItemAdded(FName ItemID, int32 /*Quant
 {
 	if (!NotebookTutorialTriggerEntry.IsNone() && ItemID == NotebookTutorialTriggerEntry)
 		RequestTutorial(NotebookTutorialId);
+	CheckLightTutorials();
 }
 
 void ULCOTutorialSubsystem::HandleWorldTickStart(UWorld* World, ELevelTick /*TickType*/, float /*DeltaTime*/)
@@ -110,7 +115,11 @@ void ULCOTutorialSubsystem::BindInventory(UWorld* World)
 	{
 		Inventory->OnItemAdded.AddUniqueDynamic(this, &ThisClass::HandleInventoryItemAdded);
 		const ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
-		if (!Loading || !Loading->IsLoading()) CheckNotebookTutorial();
+		if (!Loading || !Loading->IsLoading())
+		{
+			CheckNotebookTutorial();
+			CheckLightTutorials();
+		}
 	}
 }
 
@@ -119,6 +128,7 @@ void ULCOTutorialSubsystem::HandleLoadingFinished(bool bSuccess)
 	if (!bSuccess) return;
 	BindInventory(GetWorld());
 	CheckNotebookTutorial();
+	CheckLightTutorials();
 }
 
 void ULCOTutorialSubsystem::CheckNotebookTutorial()
@@ -133,6 +143,17 @@ void ULCOTutorialSubsystem::CheckNotebookTutorial()
 	{
 		RequestTutorial(NotebookTutorialId);
 	}
+}
+
+void ULCOTutorialSubsystem::CheckLightTutorials()
+{
+	const APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const ULCOQuickSlotComponent* QuickSlot = Pawn ? Pawn->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr;
+	if (!QuickSlot) return;
+
+	if (QuickSlot->HasFlashlight()) RequestTutorial(FlashlightTutorialId);
+	if (QuickSlot->HasUVLight()) RequestTutorial(UVLightTutorialId);
 }
 
 void ULCOTutorialSubsystem::EnsureTicker()
@@ -152,6 +173,10 @@ APlayerController* ULCOTutorialSubsystem::GetReadyPlayerController() const
 
 	// 수첩·인벤토리·메뉴 등 마우스 커서를 쓰는 UI가 열려 있으면 대기
 	if (PC->bShowMouseCursor) return nullptr;
+	if (const ALCOPlayerController* LCOController = Cast<ALCOPlayerController>(PC);
+		LCOController && (LCOController->IsActionRestricted() || LCOController->IsInPuzzleView())) return nullptr;
+	if (const ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
+		Loading && (Loading->IsLoading() || Loading->IsLoadingScreenVisible())) return nullptr;
 
 	// 대화 중이면 대화가 끝난 뒤에
 	if (const ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
@@ -191,12 +216,15 @@ bool ULCOTutorialSubsystem::Tick(float DeltaTime)
 	if (APlayerController* PC = GetReadyPlayerController())
 	{
 		const FName Id = PendingTutorials[0];
-		if (Id == NotebookTutorialId)
-		{
-			const ULCOLoadingSubsystem* Loading = GetGameInstance()->GetSubsystem<ULCOLoadingSubsystem>();
-			if (Loading && Loading->IsLoading()) return true;
-		}
 		PendingTutorials.RemoveAt(0);
+		if (Id == FlashlightTutorialId || Id == UVLightTutorialId)
+		{
+			const ULCOQuickSlotComponent* QuickSlot = PC->GetPawn()->FindComponentByClass<ULCOQuickSlotComponent>();
+			if (!QuickSlot || !(Id == FlashlightTutorialId ? QuickSlot->HasFlashlight() : QuickSlot->HasUVLight()))
+			{
+				return true;
+			}
+		}
 		ShowCard(PC, Id);
 	}
 	return true;

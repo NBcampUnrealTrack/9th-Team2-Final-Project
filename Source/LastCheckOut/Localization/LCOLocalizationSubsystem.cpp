@@ -4,6 +4,7 @@
 
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
@@ -22,11 +23,43 @@ const FName ULCOLocalizationSubsystem::GermanLanguage = TEXT("de");
 const FName ULCOLocalizationSubsystem::BrazilianPortugueseLanguage = TEXT("pt-BR");
 const FName ULCOLocalizationSubsystem::FinnishLanguage = TEXT("fi");
 
+namespace
+{
+	const TCHAR* const LanguageSettingsSection = TEXT("LCO.Accessibility");
+	const TCHAR* const LanguageSettingsKey = TEXT("Language");
+
+	const FLCOLanguageOption LanguageOptions[] =
+	{
+		{ TEXT("한국어"), TEXT("ko") },
+		{ TEXT("English"), TEXT("en") },
+		{ TEXT("日本語"), TEXT("ja") },
+		{ TEXT("简体中文"), TEXT("zh-CN") },
+		{ TEXT("繁體中文"), TEXT("zh-TW") },
+		{ TEXT("Español"), TEXT("es") },
+		{ TEXT("Français"), TEXT("fr") },
+		{ TEXT("Deutsch"), TEXT("de") },
+		{ TEXT("Português (Brasil)"), TEXT("pt-BR") },
+		{ TEXT("Suomi"), TEXT("fi") }
+	};
+}
+
+TConstArrayView<FLCOLanguageOption> ULCOLocalizationSubsystem::GetLanguageOptions()
+{
+	return MakeArrayView(LanguageOptions);
+}
+
 void ULCOLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
 	CurrentLanguage = KoreanLanguage;
+	FString SavedLanguage;
+	if (GConfig && GConfig->GetString(LanguageSettingsSection, LanguageSettingsKey, SavedLanguage, GGameUserSettingsIni)
+		&& IsSupportedLanguage(FName(*SavedLanguage)))
+	{
+		CurrentLanguage = FName(*SavedLanguage);
+		bHasSavedLanguage = true;
+	}
 	LoadLocalizationFiles();
 
 	// 한국어로 시작해도 설정 화면의 언어 이름(日本語, Español 등)이 깨지지 않게 대체 글꼴을 붙여 둠
@@ -360,6 +393,16 @@ void ULCOLocalizationSubsystem::SetLanguage(FName LanguageCode)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Unsupported language: %s"), *LanguageCode.ToString());
 		return;
+	}
+
+	if (!bHasSavedLanguage || CurrentLanguage != LanguageCode)
+	{
+		if (GConfig)
+		{
+			GConfig->SetString(LanguageSettingsSection, LanguageSettingsKey, *LanguageCode.ToString(), GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		bHasSavedLanguage = true;
 	}
 
 	if (CurrentLanguage == LanguageCode)

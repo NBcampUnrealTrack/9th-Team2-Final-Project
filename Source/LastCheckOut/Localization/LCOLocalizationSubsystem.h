@@ -7,6 +7,12 @@
 
 class UFont;
 
+struct FLCOLanguageOption
+{
+	const TCHAR* DisplayName;
+	const TCHAR* LanguageCode;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOLanguageChanged, FName, NewLanguage);
 
 struct FLCOLocalizedTextRow
@@ -89,6 +95,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Localization")
 	FName GetLanguage() const { return CurrentLanguage; }
 
+	static TConstArrayView<FLCOLanguageOption> GetLanguageOptions();
+	bool HasSavedLanguage() const { return bHasSavedLanguage; }
+
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Localization")
 	FOnLCOLanguageChanged OnLanguageChanged;
 
@@ -127,6 +136,8 @@ private:
 
 	UPROPERTY()
 	FName CurrentLanguage = TEXT("ko");
+
+	bool bHasSavedLanguage = false;
 
 	TMap<FName, FLCOLocalizedTextRow> UITextRows;
 	TMap<FName, FLCOLocalizedTextRow> DialogueTextRows;

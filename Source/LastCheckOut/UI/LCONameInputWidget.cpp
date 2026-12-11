@@ -46,15 +46,39 @@ public:
 		return SEditableText::OnKeyChar(Geometry, Event);
 	}
 
+	bool CanConfirmFromKeyboard() const
+	{
+		const FString Current = GetCurrentText().ToString();
+		return !IsComposing() && FPlatformTime::Seconds() >= ConfirmAfterEditTime
+			&& Current == ULCOPlayerNameSubsystem::SanitizeName(Current, false);
+	}
+
 protected:
 	virtual void Tick(const FGeometry& Geometry, double CurrentTime, float DeltaTime) override
 	{
 		SEditableText::Tick(Geometry, CurrentTime, DeltaTime);
-		if (IsComposing()) return;
+		if (IsComposing())
+		{
+			DelayKeyboardConfirmation();
+			return;
+		}
 		const FString Current = GetCurrentText().ToString();
 		const FString Clean = ULCOPlayerNameSubsystem::SanitizeName(Current, false);
-		if (Current != Clean) SetText(FText::FromString(Clean));
+		if (Current != Clean)
+		{
+			DelayKeyboardConfirmation();
+			SetText(FText::FromString(Clean));
+		}
 	}
+
+private:
+	void DelayKeyboardConfirmation()
+	{
+		// An Enter delivered while the IME finalizes or trims the field belongs to editing.
+		ConfirmAfterEditTime = FPlatformTime::Seconds() + 0.15;
+	}
+
+	double ConfirmAfterEditTime = 0.0;
 };
 
 TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
@@ -355,7 +379,11 @@ FReply ULCONameInputWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, co
 	}
 	if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
-		if (!bAskingDefault && NameEditor && NameEditor->IsComposing()) return FReply::Unhandled();
+		if (!bAskingDefault && NameEditor)
+		{
+			if (NameEditor->IsComposing()) return FReply::Unhandled();
+			if (Key == EKeys::Enter && !NameEditor->CanConfirmFromKeyboard()) return FReply::Handled();
+		}
 		if (!Event.IsRepeat())
 		{
 			if (bAskingDefault)

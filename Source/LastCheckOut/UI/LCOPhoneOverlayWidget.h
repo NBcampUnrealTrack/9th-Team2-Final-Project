@@ -22,10 +22,12 @@ enum class ELCOTutorialPicto : uint8
 	CameraShot,		// 촬영 → 폴라로이드
 	SenseHold,		// Tab 홀드: 게이지가 차는 동안 눈이 서서히 뜨임
 	SenseActive,	// 뜬 눈 + 파형
-	SenseCharges,	// 남은 횟수 점 (하나씩 줄어듦) + 체력
+	SenseCharges,	// 사용 횟수 회복 + 스태미나
 	NotebookOpen,	// 닫힌 수첩
 	NotebookRecord,	// 펼친 수첩 + 탭
-	NotebookCombine	// 두 카드를 실로 연결
+	NotebookCombine,	// 두 카드를 실로 연결
+	FlashlightBeam,
+	UVTrace
 };
 
 /**

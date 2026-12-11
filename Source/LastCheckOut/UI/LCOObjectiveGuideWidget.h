@@ -109,19 +109,12 @@ protected:
 	FSlateFontInfo ObjectiveTextFont;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
-	FSlateColor ObjectiveTextColor = FSlateColor(FLinearColor(0.95f, 0.95f, 0.92f, 1.f));
+	FSlateColor ObjectiveTextColor = FSlateColor(FLinearColor(0.88f, 0.84f, 0.76f, 1.f));
 
 	// 처음 나타날 때 페이드 인 시간
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "0.0", Units = "s"))
 	float ObjectiveFadeInTime = 0.6f;
 
-	// 목표 문구 왼쪽 ◆ 크기 (정사각형을 45도 돌려 그림, px)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "1.0"))
-	float ObjectiveDiamondSize = 9.f;
-
-	// ◆와 목표 문구 사이 간격 (px)
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective", meta = (ClampMin = "0.0"))
-	float ObjectiveDiamondSpacing = 10.f;
 
 	// 목표 문구 아래 줄에 목표 지점까지 거리(예: 12m) 표시
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
@@ -135,7 +128,7 @@ protected:
 
 	// 목표 패널 안쪽 여백 (왼, 위, 오른, 아래)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Objective")
-	FMargin ObjectivePanelPadding = FMargin(16.f, 10.f, 22.f, 12.f);
+	FMargin ObjectivePanelPadding = FMargin(14.f, 10.f, 20.f, 11.f);
 
 	// ---------- 목표 갱신 소리 ----------
 
@@ -154,21 +147,21 @@ protected:
 
 	// 패널 배경 (검정 계열 반투명, A = 투명도)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
-	FLinearColor PanelColor = FLinearColor(0.012f, 0.012f, 0.016f, 0.65f);
+	FLinearColor PanelColor = FLinearColor(0.015f, 0.013f, 0.011f, 0.57f);
 
-	// 패널 테두리 색 (금색). A 값은 쓰이지 않고 테두리 투명도는 PanelColor의 A(배경 투명도)를 따름 (위젯을 숨길 때 테두리도 같이 사라지게)
+	// 패널 테두리 색. A 값은 쓰이지 않고 테두리 투명도는 PanelColor의 A(배경 투명도)를 따름 (위젯을 숨길 때 테두리도 같이 사라지게)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
-	FLinearColor PanelBorderColor = FLinearColor(0.78f, 0.62f, 0.3f, 0.85f);
+	FLinearColor PanelBorderColor = FLinearColor(0.36f, 0.33f, 0.28f, 1.f);
 
 	// 패널 테두리 두께 (px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel", meta = (ClampMin = "0.0"))
-	float PanelBorderWidth = 1.5f;
+	float PanelBorderWidth = 1.f;
 
 	// 패널 모서리 둥글기 (px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel", meta = (ClampMin = "0.0"))
-	float PanelCornerRadius = 6.f;
+	float PanelCornerRadius = 2.f;
 
-	// 강조색 (◆, 화면 마커, 가장자리 화살표)
+	// 강조색 (목표 옆 선, 화면 마커, 가장자리 화살표)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Panel")
 	FLinearColor AccentColor = FLinearColor(0.95f, 0.76f, 0.36f, 1.f);
 
@@ -249,30 +242,30 @@ protected:
 
 	// 조작키 패널 안쪽 여백
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
-	FMargin ControlsPanelPadding = FMargin(14.f, 12.f, 18.f, 12.f);
+	FMargin ControlsPanelPadding = FMargin(14.f, 7.f, 14.f, 7.f);
 
 	// 줄 사이 간격 (위아래 각각, px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls", meta = (ClampMin = "0.0"))
-	float ControlsRowSpacing = 3.f;
+	float ControlsRowSpacing = 4.f;
 
 	// 키캡 열과 기능 이름 사이 간격 (px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls", meta = (ClampMin = "0.0"))
-	float KeyLabelSpacing = 12.f;
+	float KeyLabelSpacing = 16.f;
 
 	// ---------- 키캡 ----------
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
-	FLinearColor KeycapColor = FLinearColor(0.06f, 0.06f, 0.07f, 0.9f);
+	FLinearColor KeycapColor = FLinearColor(0.027f, 0.023f, 0.019f, 0.76f);
 
 	// 키캡 테두리 색. A 값은 쓰이지 않고 KeycapColor의 A를 따름
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
-	FLinearColor KeycapBorderColor = FLinearColor(0.78f, 0.68f, 0.48f, 0.75f);
+	FLinearColor KeycapBorderColor = FLinearColor(0.42f, 0.39f, 0.34f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
 	float KeycapBorderWidth = 1.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
-	float KeycapCornerRadius = 4.f;
+	float KeycapCornerRadius = 1.f;
 
 	// 키캡 안쪽 여백 (글자 둘레)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap")
@@ -280,7 +273,7 @@ protected:
 
 	// 키캡 최소 너비 (한 글자 키도 정사각형에 가깝게, px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
-	float KeycapMinWidth = 26.f;
+	float KeycapMinWidth = 22.f;
 
 	// 키캡 사이 간격 (이동 W A S D, px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Keycap", meta = (ClampMin = "0.0"))
@@ -293,7 +286,7 @@ protected:
 	FSlateFontInfo ControlsKeyFont;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
-	FSlateColor ControlsLabelColor = FSlateColor(FLinearColor(0.95f, 0.95f, 0.92f, 1.f));
+	FSlateColor ControlsLabelColor = FSlateColor(FLinearColor(0.88f, 0.84f, 0.76f, 1.f));
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Controls")
 	FSlateColor ControlsKeyColor = FSlateColor(FLinearColor(0.78f, 0.68f, 0.48f, 1.f));
@@ -358,7 +351,7 @@ private:
 	TObjectPtr<UVerticalBox> ObjectiveBox;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> ObjectiveDiamond;
+	TObjectPtr<UImage> ObjectiveAccent;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ObjectiveDistanceText;

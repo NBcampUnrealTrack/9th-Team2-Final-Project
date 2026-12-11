@@ -57,6 +57,9 @@ public:
 	FVector GetScanOrigin() const { return ScanOrigin; }
 	float GetScanRadius() const { return SenseScanRadius; }
 	float GetScanDuration() const { return SenseScanDuration; }
+	float GetSenseHoldTime() const { return SenseHoldTime; }
+	float GetSenseRevealDuration() const { return SenseRevealDuration; }
+	float GetSenseRechargeInterval() const { return SenseRechargeInterval; }
 	bool HasRevealedTargets() const { return !RevealedPrimitives.IsEmpty() || !RevealedPhotoPoints.IsEmpty(); }
 	bool HasRevealedTargetsInHold() const;
 	float GetRevealFadeDuration() const { return FMath::Max(SenseRevealFadeDuration, 0.1f); }

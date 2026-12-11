@@ -778,7 +778,7 @@ void ALCOOfficeBellboyEvent::SayEscapeLine()
 			GetWorldTimerManager().SetTimer(EscapeLineTimer, this, &ThisClass::SayEscapeLine, 0.2f, false);
 			return;
 		}
-		Dialogue->StartPassiveDialogueWithInputLock(DialogueID, EscapeNode, EscapeLineSeconds, ELCOPassiveDialogueInputLock::Gameplay);
+		Dialogue->StartDialogue(DialogueID, EscapeNode, GetPlayer());
 	}
 }
 

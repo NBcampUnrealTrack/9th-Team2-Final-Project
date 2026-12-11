@@ -56,6 +56,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Switch")
 	bool IsOn() const { return bIsOn; }
 
+	// Synchronize a scripted state change without playing an interaction or applying puzzle targets.
+	void SyncState(bool bOn);
+
 	// 실제로 켜지거나 꺼질 때 (복원 시에는 호출되지 않음)
 	UPROPERTY(BlueprintAssignable, Category = "Switch")
 	FOnSwitchChanged OnSwitchChanged;

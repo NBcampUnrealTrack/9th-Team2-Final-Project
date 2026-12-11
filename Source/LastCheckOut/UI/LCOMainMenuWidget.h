@@ -251,6 +251,11 @@ private:
 
 	UFUNCTION()
 	void OnTeamIntroFinished();
+	bool ShowFirstLanguageSelection();
+	void RemoveFirstLanguageSelection();
+	void FinishStartupMenu();
+	TSharedPtr<SWidget> FirstLanguageOverlay;
+	TSharedPtr<SWidget> FirstLanguageFocus;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOTeamIntroWidget> TeamIntroWidget;

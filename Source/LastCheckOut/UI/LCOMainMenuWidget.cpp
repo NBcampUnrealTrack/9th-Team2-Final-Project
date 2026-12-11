@@ -3,6 +3,7 @@
 #include "UI/LCOEndingRouteWidget.h"
 #include "UI/LCOSaveSlotsWidget.h"
 #include "UI/LCOTeamIntroWidget.h"
+#include "Engine/Font.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Engine/AssetManager.h"
@@ -12,6 +13,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/LCOLoadingSubsystem.h"
+#include "UI/LCOModalStyle.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include "Animation/WidgetAnimation.h"
 #include "Components/Button.h"
@@ -69,7 +77,7 @@ private:
 	{
 		ULCOMainMenuWidget* Widget = Menu.Get();
 		return IsInGameThread() && Widget && Widget->IsInViewport() && Widget->bRestoreMenuInputAfterIntro
-			&& (Widget->bInTitle || Widget->bTitleTransitioning) && !Widget->IsSettingsWidgetOpen()
+			&& (Widget->bInTitle || Widget->bTitleTransitioning) && !Widget->IsSettingsWidgetOpen() && !Widget->FirstLanguageOverlay.IsValid()
 			&& IsMainMenuWindowActive(Widget) ? Widget : nullptr;
 	}
 	TWeakObjectPtr<ULCOMainMenuWidget> Menu;
@@ -184,7 +192,10 @@ void ULCOMainMenuWidget::NativeConstruct()
 		}
 		UE_LOG(LogTemp, Warning, TEXT("[LCOTeamIntro] Could not create intro widget"));
 	}
-	StartMenuBGM();
+	if (!ShowFirstLanguageSelection())
+	{
+		StartMenuBGM();
+	}
 }
 
 bool ULCOMainMenuWidget::ShowPendingEndingPresentation()
@@ -251,13 +262,133 @@ void ULCOMainMenuWidget::OnTeamIntroFinished()
 {
 	if (!bTeamIntroActive) return;
 	bTeamIntroActive = false;
-	bRestoreMenuInputAfterIntro = true;
 	if (TeamIntroWidget)
 	{
 		MenuBGMNotBefore = TeamIntroWidget->GetLogoSoundEndTime();
 		TeamIntroWidget->OnIntroFinished.RemoveDynamic(this, &ThisClass::OnTeamIntroFinished);
 		// Keep the overlay available for NativeDestruct while it reveals the menu.
 	}
+	if (!ShowFirstLanguageSelection())
+	{
+		FinishStartupMenu();
+	}
+}
+
+bool ULCOMainMenuWidget::ShowFirstLanguageSelection()
+{
+	UGameInstance* Instance = GetGameInstance();
+	ULCOLocalizationSubsystem* Localization = Instance ? Instance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
+	UGameViewportClient* Viewport = Instance ? Instance->GetGameViewportClient() : nullptr;
+	if (!Viewport || !Localization || Localization->HasSavedLanguage())
+	{
+		return false;
+	}
+
+	const UFont* MenuFont = LoadObject<UFont>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"));
+	const FSlateFontInfo ButtonFont = MenuFont ? FSlateFontInfo(MenuFont, 19) : FCoreStyle::GetDefaultFontStyle("Regular", 19);
+	FSlateFontInfo HeadingFont = ButtonFont;
+	HeadingFont.Size = 32;
+
+	const TSharedRef<SGridPanel> Grid = SNew(SGridPanel).FillColumn(0, 1.f).FillColumn(1, 1.f);
+	int32 Index = 0;
+	for (const FLCOLanguageOption& Option : ULCOLocalizationSubsystem::GetLanguageOptions())
+	{
+		const FName LanguageCode(Option.LanguageCode);
+		const TWeakObjectPtr<ULCOMainMenuWidget> WeakThis(this);
+		const TSharedRef<SLCOModalButton> Button = SNew(SLCOModalButton)
+			.HAlign(HAlign_Left).VAlign(VAlign_Center).ContentPadding(FMargin(13.f, 0.f))
+			.OnClicked_Lambda([WeakThis, LanguageCode]
+			{
+				if (ULCOMainMenuWidget* Menu = WeakThis.Get())
+				{
+					if (UGameInstance* GI = Menu->GetGameInstance())
+					{
+						if (ULCOLocalizationSubsystem* Subsystem = GI->GetSubsystem<ULCOLocalizationSubsystem>())
+						{
+							Subsystem->SetLanguage(LanguageCode);
+						}
+					}
+					Menu->RemoveFirstLanguageSelection();
+					Menu->FinishStartupMenu();
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock).Text(FText::AsCultureInvariant(Option.DisplayName))
+				.Font(ButtonFont).ColorAndOpacity(LCOModalStyle::Text)
+			];
+		Button->UseUnboxedIdle();
+		const int32 Column = Index % 2;
+		const int32 Row = Index / 2;
+		if (Column == 0)
+		{
+			Grid->AddSlot(0, Row * 2).ColumnSpan(2)
+			[
+				SNew(SBox).HeightOverride(1.f)
+				[
+					SNew(SBorder).BorderImage(LCOModalStyle::Solid())
+					.BorderBackgroundColor(LCOModalStyle::Line).Padding(0.f)
+				]
+			];
+		}
+		Grid->AddSlot(Column, Row * 2 + 1).Padding(FMargin(Column == 1 ? 10.f : 0.f, 3.f, Column == 0 ? 10.f : 0.f, 3.f))
+		[
+			SNew(SBox).MinDesiredHeight(44.f)[Button]
+		];
+		if (Index == 0)
+		{
+			FirstLanguageFocus = Button;
+		}
+		++Index;
+	}
+
+	static const FSlateRoundedBoxBrush LanguagePanel = LCOModalStyle::Outline(FLinearColor(0.015f, 0.012f, 0.010f, 1.f), LCOModalStyle::Line);
+	FirstLanguageOverlay = SNew(SBorder).BorderImage(LCOModalStyle::Solid())
+		.BorderBackgroundColor(FLinearColor(0.006f, 0.005f, 0.004f, 1.f))
+		.Padding(FMargin(32.f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			[
+				SNew(SBox).WidthOverride(640.f)
+				[
+					SNew(SBorder).BorderImage(&LanguagePanel).Padding(FMargin(30.f, 24.f, 30.f, 20.f))
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0.f, 0.f, 0.f, 18.f)
+						[
+							SNew(STextBlock).Text(FText::AsCultureInvariant(TEXT("Language")))
+							.Font(HeadingFont).ColorAndOpacity(LCOModalStyle::Text)
+						]
+						+ SVerticalBox::Slot().AutoHeight()[Grid]
+					]
+				]
+			]
+		];
+	Viewport->AddViewportWidgetContent(FirstLanguageOverlay.ToSharedRef(), 900);
+	ApplyStateFocus();
+	ApplyStateFocusNextTick();
+	return true;
+}
+
+void ULCOMainMenuWidget::RemoveFirstLanguageSelection()
+{
+	if (FirstLanguageOverlay.IsValid())
+	{
+		if (UGameInstance* Instance = GetGameInstance())
+		{
+			if (UGameViewportClient* Viewport = Instance->GetGameViewportClient())
+			{
+				Viewport->RemoveViewportWidgetContent(FirstLanguageOverlay.ToSharedRef());
+			}
+		}
+	}
+	FirstLanguageOverlay.Reset();
+	FirstLanguageFocus.Reset();
+}
+
+void ULCOMainMenuWidget::FinishStartupMenu()
+{
+	bRestoreMenuInputAfterIntro = true;
 	SetIsEnabled(true);
 	TitleInputBlockedUntil = FPlatformTime::Seconds() + 0.2;
 	if (FSlateApplication::IsInitialized()) FSlateApplication::Get().ReleaseAllPointerCapture();
@@ -285,6 +416,7 @@ void ULCOMainMenuWidget::UnregisterTitleInput()
 
 void ULCOMainMenuWidget::NativeDestruct()
 {
+	RemoveFirstLanguageSelection();
 	if (EndingRouteWidget) EndingRouteWidget->RemoveFromParent();
 	EndingRouteWidget = nullptr;
 	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
@@ -466,7 +598,7 @@ void ULCOMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		OnTeamIntroFinished();
 	}
 	// Focus can be overwritten by the level BP or deferred Slate work after enabling a widget.
-	if (bRestoreMenuInputAfterIntro && bInTitle && !IsSettingsWidgetOpen() && IsMainMenuWindowActive(this)
+	if (bRestoreMenuInputAfterIntro && !FirstLanguageOverlay.IsValid() && bInTitle && !IsSettingsWidgetOpen() && IsMainMenuWindowActive(this)
 		&& !HasKeyboardFocus() && (!GetOwningPlayer() || !HasUserFocus(GetOwningPlayer())))
 	{
 		LogTitleInputRejected(TEXT("NoFocus: restoring title input"));
@@ -538,7 +670,7 @@ void ULCOMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 void ULCOMainMenuWidget::BeginTitleToMenu()
 {
-	if (bTeamIntroActive)
+	if (bTeamIntroActive || FirstLanguageOverlay.IsValid())
 	{
 		LogTitleInputRejected(TEXT("IntroIncomplete"));
 		return;
@@ -652,6 +784,22 @@ void ULCOMainMenuWidget::LogTitleInputRejected(const TCHAR* Reason)
 
 void ULCOMainMenuWidget::ApplyStateFocus()
 {
+	if (FirstLanguageFocus.IsValid())
+	{
+		if (APlayerController* PC = GetOwningPlayer())
+		{
+			FInputModeUIOnly InputMode;
+			InputMode.SetWidgetToFocus(FirstLanguageFocus);
+			InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(InputMode);
+			PC->bShowMouseCursor = true;
+		}
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(FirstLanguageFocus, EFocusCause::SetDirectly);
+		}
+		return;
+	}
 	if (bTeamIntroActive && IsValid(TeamIntroWidget))
 	{
 		if (GetOwningPlayer()) TeamIntroWidget->SetUserFocus(GetOwningPlayer());

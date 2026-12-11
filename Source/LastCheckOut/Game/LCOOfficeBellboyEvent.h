@@ -320,12 +320,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Dialogue", meta = (ClampMin = "0.5", Units = "s"))
 	float CaughtLineSeconds = 2.2f;
 
-	// 탈출 후 주인공 대사 (화면 아래 자막, 이동 가능). 행이 없으면 대사 없이 끝
+	// 탈출 후 문이 닫히면 일반 대화로 표시 (상호작용 키로 진행).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Dialogue")
 	FName EscapeNode = TEXT("OFFICE_BELLBOY_ESCAPE_01");
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Dialogue", meta = (ClampMin = "0.5", Units = "s"))
-	float EscapeLineSeconds = 3.f;
 
 	// 탈출 후 잠긴 문을 열려고 할 때 나레이션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|OfficeBellboy|Dialogue")

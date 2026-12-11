@@ -46,6 +46,14 @@ public:
 		SButton::Construct(Args);
 	}
 
+	void UseUnboxedIdle()
+	{
+		static const FButtonStyle Unboxed = FButtonStyle(LCOModalStyle::ButtonStyle(false))
+			.SetNormal(LCOModalStyle::Outline(FLinearColor::Transparent, FLinearColor::Transparent));
+		IdleStyle = &Unboxed;
+		if (!HasKeyboardFocus()) SetButtonStyle(IdleStyle);
+	}
+
 	virtual FReply OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override
 	{
 		SetButtonStyle(&LCOModalStyle::ButtonStyle(true));
@@ -54,7 +62,10 @@ public:
 
 	virtual void OnFocusLost(const FFocusEvent& Event) override
 	{
-		SetButtonStyle(&LCOModalStyle::ButtonStyle(false));
+		SetButtonStyle(IdleStyle);
 		SButton::OnFocusLost(Event);
 	}
+
+private:
+	const FButtonStyle* IdleStyle = &LCOModalStyle::ButtonStyle(false);
 };

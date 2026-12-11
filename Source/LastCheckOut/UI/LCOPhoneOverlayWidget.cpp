@@ -1,5 +1,6 @@
 #include "UI/LCOPhoneOverlayWidget.h"
 #include "UI/LCOControlHints.h"
+#include "UI/LCOModalStyle.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -17,6 +18,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Player/LCOSenseComponent.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
@@ -371,6 +376,26 @@ namespace
 		}
 
 		// ---------------- 감각 ----------------
+		case ELCOTutorialPicto::FlashlightBeam:
+		case ELCOTutorialPicto::UVTrace:
+		{
+			const bool bUV = Picto == ELCOTutorialPicto::UVTrace;
+			const float Beam = 0.66f + 0.34f * Smooth(Phase(Time, 1.8f));
+			Pen.Loop({ {25.f, 53.f}, {48.f, 53.f}, {59.f, 46.f}, {65.f, 46.f}, {65.f, 74.f},
+				{59.f, 74.f}, {48.f, 67.f}, {25.f, 67.f} }, 1.f, LineMain);
+			Pen.Line(32.f, 53.f, 32.f, 67.f, AlphaThin, LineThin);
+			Pen.Line(70.f, 49.f, 96.f, 36.f, Beam, LineThin);
+			Pen.Line(70.f, 71.f, 96.f, 84.f, Beam, LineThin);
+			if (bUV)
+			{
+				Pen.Lines({ {78.f, 62.f}, {85.f, 54.f}, {91.f, 66.f}, {98.f, 57.f} }, Beam, LineMain);
+			}
+			else
+			{
+				Pen.Line(72.f, 60.f, 97.f, 60.f, Beam, LineThin);
+			}
+			break;
+		}
 		case ELCOTutorialPicto::SenseHold:
 		{
 			// 누르는 동안 감은 눈 → 서서히 뜬 눈 (원 게이지 없음)
@@ -406,13 +431,12 @@ namespace
 		}
 		case ELCOTutorialPicto::SenseCharges:
 		{
-			// 남은 횟수 점 3개 → 하나 줄어듦, 체력은 바닥
+			// Illustrate one charge recovering without implying a fixed maximum.
 			const float T = Phase(Time, 2.4f);
 			const float Drain = Smooth((T - 0.4f) / 0.2f);
-			Pen.DiskWhite(40.f, 50.f, 7.f, 1.f);
-			Pen.DiskWhite(60.f, 50.f, 7.f, 1.f);
-			Pen.Circle(80.f, 50.f, 7.f, 1.f, 2.f);
-			Pen.DiskWhite(80.f, 50.f, 7.f * FMath::Lerp(1.f, 0.4f, Drain), 1.f - Drain);
+			Pen.Circle(60.f, 49.f, 17.f, AlphaThin, LineThin);
+			Pen.Arc(60.f, 49.f, 17.f, -90.f, 360.f * FMath::Lerp(0.12f, 1.f, T), 1.f, LineMain);
+			Pen.DiskWhite(60.f, 49.f, 5.f, FMath::Lerp(AlphaThin, 1.f, T));
 			Pen.Loop(FPicPen::RoundRectPts(24.f, 72.f, 72.f, 9.f, 4.5f), AlphaThin, LineThin);
 			Pen.FillWhite(FPicPen::RoundRectPts(26.f, 74.f, FMath::Lerp(68.f, 16.f, Drain), 5.f, 2.5f), 1.f);
 			TArray<FVector2D> Wave = FPicPen::QuadPts(FVector2D(52.f, 90.f), FVector2D(56.f, 86.f), FVector2D(60.f, 90.f), 1.f, 8);
@@ -580,7 +604,9 @@ FText ULCOPhoneOverlayWidget::ResolveKeyText(FName MappingName, const FKey& Defa
 UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* FontObject, float Size, float Alpha)
 {
 	UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>();
-	Block->SetText(Text);
+	FString Display = Text.ToString();
+	// Tutorial CSV rows may contain explicit line breaks without spanning physical rows.
+	Block->SetText(Display.ReplaceInline(TEXT("\\n"), TEXT("\n")) > 0 ? FText::FromString(Display) : Text);
 	FSlateFontInfo Font = Block->GetFont();
 	if (FontObject)
 	{
@@ -600,9 +626,9 @@ UWidget* ULCOPhoneOverlayWidget::MakeKeyCap(const FText& Label)
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 	Brush.TintColor = FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.05f));
-	Brush.OutlineSettings.CornerRadii = FVector4(6.f, 6.f, 6.f, 6.f);
-	Brush.OutlineSettings.Color = FSlateColor(FLinearColor::White);
-	Brush.OutlineSettings.Width = 1.5f;
+	Brush.OutlineSettings.CornerRadii = FVector4(2.f, 2.f, 2.f, 2.f);
+	Brush.OutlineSettings.Color = FSlateColor(LCOModalStyle::Line);
+	Brush.OutlineSettings.Width = 1.f;
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 	Cap->SetBrush(Brush);
 	Cap->SetPadding(FMargin(10.f, 1.f));
@@ -672,7 +698,7 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 		RowSlot->SetPadding(FMargin(0.f, 18.f, 0.f, 6.f));
 	}
 
-	UTextBlock* CaptionText = MakeText(Caption, FontTitle, 14.f, 1.f);
+	UTextBlock* CaptionText = MakeText(Caption, FontTitle, 17.f, 1.f);
 	CaptionText->SetAutoWrapText(true);
 	if (UVerticalBoxSlot* CapSlot = Step->AddChildToVerticalBox(CaptionText))
 	{
@@ -681,7 +707,7 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 
 	if (!Sub.IsEmpty())
 	{
-		UTextBlock* SubText = MakeText(Sub, FontPen, 18.f, 0.55f);
+		UTextBlock* SubText = MakeText(Sub, FontBody, 15.f, 0.75f);
 		SubText->SetAutoWrapText(true);
 		if (UVerticalBoxSlot* SubSlot = Step->AddChildToVerticalBox(SubText))
 		{
@@ -717,7 +743,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		FText Caption;
 		FText Sub;
 	};
-	auto Label = [this](const FText& Text) -> UWidget* { return MakeText(Text, FontPen, 18.f, 0.55f); };
+	auto Label = [this](const FText& Text) -> UWidget* { return MakeText(Text, FontBody, 14.f, 0.68f); };
 	auto Text = [this](const TCHAR* Key, const FText& Fallback) { return ResolveUIText(Key, Fallback); };
 
 	int32 PageIndex = 0;
@@ -726,19 +752,30 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 	if (TutorialId == FName(TEXT("Sense")))
 	{
 		PageIndex = 1;
-		Title = Text(TEXT("PHONE_TUT_SENSE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Sense", "감각 능력"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		const ULCOSenseComponent* Sense = Player ? Player->GetSenseComponent() : nullptr;
+		if (!Sense)
+		{
+			Sense = GetDefault<ULCOSenseComponent>();
+		}
+
+		Title = Text(TEXT("PHONE_TUT_SENSE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Sense", "직감"));
 		Steps.Add({ ELCOTutorialPicto::SenseHold,
-			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "1초 홀드"))) },
-			Text(TEXT("PHONE_TUT_SENSE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Cap", "숨을 고르고 집중")),
-			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "체력이 가득할 때만 쓸 수 있다")) });
+			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "{0}\u2060초간 누르기")),
+				FText::AsNumber(Sense->GetSenseHoldTime()))) },
+			Text(TEXT("PHONE_TUT_SENSE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Cap", "직감 사용하기")),
+			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "스태미나가 충분할 때\n사용할 수 있습니다.")) });
 		Steps.Add({ ELCOTutorialPicto::SenseActive,
-			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "감각 발동"))) },
-			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "파동이 닿은 단서와 소모품이 빛남")),
-			Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 곳부터 10초 동안 표시")) });
+			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "주변 탐색"))) },
+			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "단서와 아이템 찾기")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 대상부터 표시됩니다.\n{0}\u2060초 뒤 서서히 사라집니다.")),
+				FText::AsNumber(Sense->GetSenseRevealDuration())) });
 		Steps.Add({ ELCOTutorialPicto::SenseCharges,
-			{ Label(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 3회"))) },
-			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "쓸 때마다 체력을 모두 소모")),
-			Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "90초마다 1회 회복")) });
+			{ Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 {0}\u2060회")),
+				FText::AsNumber(Sense->GetMaxSenseCharges()))) },
+			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "사용 횟수 회복")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "쓸 때마다 스태미나를 소모합니다.\n{0}\u2060초마다 1\u2060회 회복됩니다.")),
+				FText::AsNumber(Sense->GetSenseRechargeInterval())) });
 	}
 	else if (TutorialId == FName(TEXT("Notebook")))
 	{
@@ -753,16 +790,50 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			Text(TEXT("NOTEBOOK_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "Combine", "조합")));
 		Steps.Add({ ELCOTutorialPicto::NotebookOpen,
 			{ MakeKeyCap(ResolveKeyText(TEXT("Notebook"), EKeys::J)) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Cap", "언제든 수첩 열기")),
-			Text(TEXT("PHONE_TUT_NOTEBOOK_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Sub", "목표도 여기서 확인")) });
+			Text(TEXT("PHONE_TUT_NOTEBOOK_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Cap", "수첩 열기")),
+			Text(TEXT("PHONE_TUT_NOTEBOOK_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Sub", "목표 탭에서 현재 조사 목표를\n확인하세요.")) });
 		Steps.Add({ ELCOTutorialPicto::NotebookRecord,
 			{ Label(Kinds) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Cap", "얻은 정보는 자동으로 기록")),
-			Text(TEXT("PHONE_TUT_NOTEBOOK_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Sub", "탭을 넘기며 다시 살펴보기")) });
+			Text(TEXT("PHONE_TUT_NOTEBOOK_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Cap", "조사 기록 다시 보기")),
+			Text(TEXT("PHONE_TUT_NOTEBOOK_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Sub", "모은 단서와 증언·사진이\n각 탭에 기록됩니다.")) });
 		Steps.Add({ ELCOTutorialPicto::NotebookCombine,
 			{ Label(CombineTab) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Cap", "두 단서를 실로 이어 추리")),
-			FText::GetEmpty() });
+			Text(TEXT("PHONE_TUT_NOTEBOOK_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Cap", "관련 있는 단서 연결")),
+			Text(TEXT("PHONE_TUT_NOTEBOOK_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Sub", "단서 두 개를 이어\n새 추리를 만드세요.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::FlashlightTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_FLASHLIGHT_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Flashlight", "손전등"));
+		Steps.Add({ ELCOTutorialPicto::FlashlightBeam,
+			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)),
+				Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "꾹"))) },
+			Text(TEXT("PHONE_TUT_FLASHLIGHT_CAP"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightCap", "손전등 켜기")),
+			Text(TEXT("PHONE_TUT_FLASHLIGHT_SUB"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightSub",
+				"퀵슬롯에서 손전등을 고르고\n키를 놓아 켜세요.\n같은 조작으로 끌 수 있습니다.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::UVLightTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_UV_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "UV", "자외선 손전등"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		const ULCOQuickSlotComponent* QuickSlot = Player ? Player->GetQuickSlot() : nullptr;
+		const bool bHasNormalLight = QuickSlot && QuickSlot->HasFlashlight();
+		const FText QuickSlotKey = ResolveKeyText(TEXT("QuickSlot"), EKeys::Q);
+		const FText ModeKey = LCOControlHints::UsesGamepad(this)
+			? LCOControlHints::GetGamepadActionLabel(this, TEXT("PadLight"))
+			: Text(TEXT("PHONE_TUT_UV_MOUSE_WHEEL"), NSLOCTEXT("LCOPhoneTutorial", "UVMouseWheel", "마우스 휠"));
+		Steps.Add({ ELCOTutorialPicto::FlashlightBeam,
+			{ MakeKeyCap(bHasNormalLight ? ModeKey : QuickSlotKey) },
+			Text(TEXT("PHONE_TUT_UV_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "UV1Cap", "자외선 켜기")),
+			bHasNormalLight
+				? Text(TEXT("PHONE_TUT_UV_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "UV1Sub",
+					"퀵슬롯에서 손전등을 켠 뒤\n조명 모드를 UV로 전환하세요."))
+				: Text(TEXT("PHONE_TUT_UV_1_SUB_ONLY"), NSLOCTEXT("LCOPhoneTutorial", "UV1SubOnly",
+					"퀵슬롯을 길게 눌러 손전등을\n고른 뒤 키를 놓으세요.")) });
+		Steps.Add({ ELCOTutorialPicto::UVTrace,
+			{ Label(Text(TEXT("PHONE_TUT_UV_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "UV2Key", "빛 비추기"))) },
+			Text(TEXT("PHONE_TUT_UV_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "UV2Cap", "숨은 흔적 찾기")),
+			Text(TEXT("PHONE_TUT_UV_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "UV2Sub",
+				"의심스러운 곳에 자외선을 비춰\n숨은 글씨나 흔적을 찾아보세요.")) });
 	}
 	else	// Camera (기본)
 	{
@@ -770,23 +841,23 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		Title = Text(TEXT("PHONE_TUT_CAMERA_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Camera", "카메라"));
 		Steps.Add({ ELCOTutorialPicto::CameraWheel,
 			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)), Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "꾹"))) },
-			Text(TEXT("PHONE_TUT_CAMERA_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Cap", "휠에서 카메라 선택")),
-			Text(TEXT("PHONE_TUT_CAMERA_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Sub", "방향을 고르고 떼면 장착")) });
+			Text(TEXT("PHONE_TUT_CAMERA_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Cap", "카메라 장착")),
+			Text(TEXT("PHONE_TUT_CAMERA_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Sub", "퀵슬롯에서 카메라를 고르고\n키를 놓아 장착하세요.")) });
 		Steps.Add({ ELCOTutorialPicto::CameraAim,
 			{ Label(Text(TEXT("PHONE_TUT_CAMERA_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Key", "단서에 조준"))) },
-			Text(TEXT("PHONE_TUT_CAMERA_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Cap", "초점선이 맞물리면 촬영 가능")),
-			Text(TEXT("PHONE_TUT_CAMERA_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Sub", "찍을 곳이면 프레임이 밝아진다")) });
+			Text(TEXT("PHONE_TUT_CAMERA_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Cap", "촬영할 단서 찾기")),
+			Text(TEXT("PHONE_TUT_CAMERA_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Sub", "프레임이 밝아지면\n촬영할 수 있습니다.")) });
 		Steps.Add({ ELCOTutorialPicto::CameraShot,
 			{ MakeKeyCap(ResolveKeyText(TEXT("Capture"), EKeys::LeftMouseButton)) },
-			Text(TEXT("PHONE_TUT_CAMERA_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Cap", "촬영하면 수첩 사진에 기록")),
-			Text(TEXT("PHONE_TUT_CAMERA_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Sub", "찍은 뒤엔 잠시 필름 감는 중")) });
+			Text(TEXT("PHONE_TUT_CAMERA_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Cap", "증거 사진 찍기")),
+			Text(TEXT("PHONE_TUT_CAMERA_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Sub", "찍은 증거는 수첩의\n사진 탭에 기록됩니다.")) });
 	}
 	// 통화 카드는 감각 1장, 카메라·수첩은 단독 팝업이라 페이지 표시 없음
 	constexpr int32 PageCount = 1;
 
 	// ---- 카드 ----
 	USizeBox* Card = WidgetTree->ConstructWidget<USizeBox>();
-	Card->SetWidthOverride(1040.f);
+	Card->SetWidthOverride(320.f * Steps.Num() + 80.f);
 	Background->SetContent(Card);
 	UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
 	Card->SetContent(Content);

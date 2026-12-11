@@ -355,9 +355,21 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		|| InputKey == EKeys::O
 #endif
 		;
+	if (bOptionsKey && IsInViewport() && IsDialogueActive())
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			if (ALCOPlayerController* PC = Cast<ALCOPlayerController>(GetOwningPlayer()))
+			{
+				StopFastForward();
+				PC->RequestOptions();
+			}
+		}
+		return FReply::Handled();
+	}
 	const bool bAdvanceKey = GetAdvanceKeys().Contains(InputKey);
-	if (IsInViewport() && ((ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
-		&& (!bAdvanceKey || AreChoicesVisible())) || (InputKey == EKeys::Escape && AreChoicesVisible())))
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
+		&& (!bAdvanceKey || AreChoicesVisible()))
 	{
 		if (!InKeyEvent.IsRepeat()) TryCancelChoice();
 		return FReply::Handled();

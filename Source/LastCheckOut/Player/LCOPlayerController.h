@@ -67,6 +67,8 @@ public:
 	// 옵션 키(O, 추후 ESC) 입력 시
 	UPROPERTY(BlueprintAssignable, Category = "LCO|UI")
 	FOnLCOMenuRequested OnOptionsRequested;
+
+	void RequestOptions();
 	
 	// ---------- 퍼즐 보기 ----------
 
@@ -123,7 +125,6 @@ protected:
 
 	void RequestInventory();
 	void RequestNotebook();
-	void RequestOptions();
 	void HandleCancel();
 
 	// 기본 입력 매핑 (BP에서 IMC 지정)

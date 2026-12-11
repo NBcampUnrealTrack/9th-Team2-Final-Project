@@ -14,6 +14,7 @@ class UInventoryComponent;
  * 통화 밖에서 뜨는 튜토리얼 카드 (게임 전체에서 종류마다 한 번만)
  * - Camera  : 촬영 지점(LCOCameraCapturePointComponent) 근처에 처음 들어갔을 때
  * - Notebook: after acquiring NotebookTutorialTriggerEntry (default E01).
+ * - Flashlight / UVLight: on acquiring each light.
  * - 감각(Sense)은 선배 통화 카드로만 나옴 (LCODialogueWidget)
  *
  * 본 튜토리얼은 Story 상태 플래그 "TUT_SHOWN_<Id>"로 기록 → 세이브에 저장, 새 게임 시 초기화
@@ -28,6 +29,8 @@ class LASTCHECKOUT_API ULCOTutorialSubsystem : public UGameInstanceSubsystem
 public:
 	static const FName CameraTutorialId;
 	static const FName NotebookTutorialId;
+	static const FName FlashlightTutorialId;
+	static const FName UVLightTutorialId;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -64,6 +67,7 @@ private:
 
 	// Existing-save fallback after loading, independent of deduction availability.
 	void CheckNotebookTutorial();
+	void CheckLightTutorials();
 
 	bool Tick(float DeltaTime);
 	void EnsureTicker();

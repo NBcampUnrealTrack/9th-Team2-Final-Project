@@ -145,20 +145,20 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 						]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetDefaultVisibility)
+							SNew(SVerticalBox).Visibility_UObject(this, &ThisClass::GetConfirmationVisibility)
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 20.f)
-							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetDefaultQuestion).Font(BodyFont).ColorAndOpacity(Paper).AutoWrapText(true) ]
+							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetConfirmationQuestion).Font(BodyFont).ColorAndOpacity(Paper).AutoWrapText(true) ]
 							+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
 							[
 								SNew(SHorizontalBox)
 								+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
 								[
-									SAssignNew(DefaultYesButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::UseDefaultName)
+									SAssignNew(ConfirmYesButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::AcceptName)
 									[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_YES"))).Font(BodyFont).ColorAndOpacity(Paper) ]
 								]
 								+ SHorizontalBox::Slot().AutoWidth()
 								[
-									SAssignNew(DefaultNoButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ReturnToInput)
+									SAssignNew(ConfirmNoButton, SLCOModalButton).ContentPadding(FMargin(18.f, 8.f)).OnClicked_UObject(this, &ThisClass::ReturnToInput)
 									[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("NAME_DEFAULT_NO"))).Font(BodyFont).ColorAndOpacity(Paper) ]
 								]
 							]
@@ -186,8 +186,8 @@ void ULCONameInputWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	NameEditor.Reset();
-	DefaultYesButton.Reset();
-	DefaultNoButton.Reset();
+	ConfirmYesButton.Reset();
+	ConfirmNoButton.Reset();
 }
 
 void ULCONameInputWidget::NativeConstruct()
@@ -197,7 +197,8 @@ void ULCONameInputWidget::NativeConstruct()
 	bCompleted = false;
 	InputAcceptTime = FPlatformTime::Seconds() + 0.25;
 	bInitialFocusPending = true;
-	bAskingDefault = false;
+	bAskingConfirmation = false;
+	PendingName.Reset();
 	if (ULCOPlayerNameSubsystem* Names = GetGameInstance()->GetSubsystem<ULCOPlayerNameSubsystem>(); Names && NameEditor)
 	{
 		NameEditor->InputAcceptTime = InputAcceptTime;
@@ -232,7 +233,7 @@ void ULCONameInputWidget::RestoreModalFocus()
 	if (bCompleted) return;
 	const TSharedPtr<SWidget> Root = GetCachedWidget();
 	if (Root && Root->HasFocusedDescendants()) return;
-	if (bAskingDefault) FocusDefaultChoice();
+	if (bAskingConfirmation) FocusConfirmationChoice();
 	else FocusNameInput();
 }
 
@@ -291,9 +292,13 @@ FText ULCONameInputWidget::GetUIText(FName Key) const
 	return Localization ? Localization->GetUIText(Key) : FText::FromName(Key);
 }
 
-FText ULCONameInputWidget::GetDefaultQuestion() const
+FText ULCONameInputWidget::GetConfirmationQuestion() const
 {
-	return FText::Format(GetUIText(TEXT("NAME_DEFAULT_CONFIRM")), GetUIText(TEXT("PLAYER_DEFAULT_NAME")));
+	if (PendingName.IsEmpty())
+	{
+		return FText::Format(GetUIText(TEXT("NAME_DEFAULT_CONFIRM")), GetUIText(TEXT("PLAYER_DEFAULT_NAME")));
+	}
+	return FText::Format(GetUIText(TEXT("NAME_CUSTOM_CONFIRM")), FText::AsCultureInvariant(PendingName));
 }
 
 FText ULCONameInputWidget::GetCancelKeycap() const
@@ -301,48 +306,49 @@ FText ULCONameInputWidget::GetCancelKeycap() const
 	return LCOControlHints::GetBackKeyDisplayText(this);
 }
 
-EVisibility ULCONameInputWidget::GetInputVisibility() const { return bAskingDefault ? EVisibility::Collapsed : EVisibility::Visible; }
-EVisibility ULCONameInputWidget::GetDefaultVisibility() const { return bAskingDefault ? EVisibility::Visible : EVisibility::Collapsed; }
+EVisibility ULCONameInputWidget::GetInputVisibility() const { return bAskingConfirmation ? EVisibility::Collapsed : EVisibility::Visible; }
+EVisibility ULCONameInputWidget::GetConfirmationVisibility() const { return bAskingConfirmation ? EVisibility::Visible : EVisibility::Collapsed; }
 
 FReply ULCONameInputWidget::ConfirmName()
 {
-	if (IsOpeningInputBlocked() || bCompleted || !NameEditor) return FReply::Handled();
+	if (IsOpeningInputBlocked() || bCompleted || bAskingConfirmation || !NameEditor) return FReply::Handled();
 	if (NameEditor->IsComposing()) return FReply::Handled();
 	const FString Clean = ULCOPlayerNameSubsystem::SanitizeName(NameEditor->GetCurrentText().ToString());
-	if (Clean.IsEmpty()) ShowDefaultConfirmation();
-	else FinishName(Clean);
+	ShowNameConfirmation(Clean);
 	return FReply::Handled();
 }
 
-FReply ULCONameInputWidget::UseDefaultName()
+FReply ULCONameInputWidget::AcceptName()
 {
-	if (IsOpeningInputBlocked()) return FReply::Handled();
-	FinishName(FString());
+	if (IsOpeningInputBlocked() || !bAskingConfirmation) return FReply::Handled();
+	FinishName(PendingName);
 	return FReply::Handled();
 }
 
 FReply ULCONameInputWidget::ReturnToInput()
 {
 	if (IsOpeningInputBlocked()) return FReply::Handled();
-	bAskingDefault = false;
+	bAskingConfirmation = false;
+	PendingName.Reset();
 	FocusNameInput();
 	return FReply::Handled();
 }
 
-void ULCONameInputWidget::ShowDefaultConfirmation()
+void ULCONameInputWidget::ShowNameConfirmation(const FString& Name)
 {
-	if (IsOpeningInputBlocked()) return;
-	bAskingDefault = true;
-	bDefaultYesSelected = true;
-	FocusDefaultChoice();
+	if (IsOpeningInputBlocked() || bCompleted) return;
+	PendingName = Name;
+	bAskingConfirmation = true;
+	bConfirmYesSelected = true;
+	FocusConfirmationChoice();
 }
 
-void ULCONameInputWidget::FocusDefaultChoice()
+void ULCONameInputWidget::FocusConfirmationChoice()
 {
 	if (APlayerController* PC = GetOwningPlayer())
 	{
 		FInputModeUIOnly Mode;
-		Mode.SetWidgetToFocus(bDefaultYesSelected ? DefaultYesButton : DefaultNoButton);
+		Mode.SetWidgetToFocus(bConfirmYesSelected ? ConfirmYesButton : ConfirmNoButton);
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PC->SetInputMode(Mode);
 	}
@@ -368,39 +374,39 @@ FReply ULCONameInputWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, co
 	const FKey Key = Event.GetKey();
 	const bool bMappedCancel = ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Key);
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right
-		|| (bMappedCancel && (bAskingDefault || Key.IsMouseButton())))
+		|| (bMappedCancel && (bAskingConfirmation || Key.IsMouseButton())))
 	{
 		if (!Event.IsRepeat())
 		{
-			if (bAskingDefault) ReturnToInput();
-			else ShowDefaultConfirmation();
+			if (bAskingConfirmation) ReturnToInput();
+			else ShowNameConfirmation();
 		}
 		return FReply::Handled();
 	}
 	if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
-		if (!bAskingDefault && NameEditor)
+		if (!bAskingConfirmation && NameEditor)
 		{
 			if (NameEditor->IsComposing()) return FReply::Unhandled();
 			if (Key == EKeys::Enter && !NameEditor->CanConfirmFromKeyboard()) return FReply::Handled();
 		}
 		if (!Event.IsRepeat())
 		{
-			if (bAskingDefault)
+			if (bAskingConfirmation)
 			{
-				if (DefaultNoButton && DefaultNoButton->HasKeyboardFocus()) ReturnToInput();
-				else if (DefaultYesButton && DefaultYesButton->HasKeyboardFocus()) UseDefaultName();
-				else if (bDefaultYesSelected) UseDefaultName();
+				if (ConfirmNoButton && ConfirmNoButton->HasKeyboardFocus()) ReturnToInput();
+				else if (ConfirmYesButton && ConfirmYesButton->HasKeyboardFocus()) AcceptName();
+				else if (bConfirmYesSelected) AcceptName();
 				else ReturnToInput();
 			}
 			else ConfirmName();
 		}
 		return FReply::Handled();
 	}
-	if (bAskingDefault && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down
+	if (bAskingConfirmation && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down
 		|| Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right))
 	{
-		if (!Event.IsRepeat()) { bDefaultYesSelected = !bDefaultYesSelected; FocusDefaultChoice(); }
+		if (!Event.IsRepeat()) { bConfirmYesSelected = !bConfirmYesSelected; FocusConfirmationChoice(); }
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(Geometry, Event);
@@ -417,8 +423,8 @@ FReply ULCONameInputWidget::NativeOnPreviewMouseButtonDown(const FGeometry& Geom
 	RestoreModalFocus();
 	if (Event.GetEffectingButton() == EKeys::RightMouseButton || ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Event.GetEffectingButton()))
 	{
-		if (bAskingDefault) ReturnToInput();
-		else ShowDefaultConfirmation();
+		if (bAskingConfirmation) ReturnToInput();
+		else ShowNameConfirmation();
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewMouseButtonDown(Geometry, Event);
@@ -426,7 +432,7 @@ FReply ULCONameInputWidget::NativeOnPreviewMouseButtonDown(const FGeometry& Geom
 
 FReply ULCONameInputWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (bAskingDefault) FocusDefaultChoice();
+	if (bAskingConfirmation) FocusConfirmationChoice();
 	else FocusNameInput();
 	return FReply::Handled();
 }

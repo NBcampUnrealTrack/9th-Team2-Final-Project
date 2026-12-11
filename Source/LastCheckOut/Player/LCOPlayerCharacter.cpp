@@ -234,7 +234,7 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	
-	UpdateSprint();
+	UpdateSprint(DeltaSeconds);
 	UpdateBuffEffects(DeltaSeconds);
 	UpdateConversationTarget();
 	UpdateConversationFocus(DeltaSeconds);
@@ -692,17 +692,32 @@ void ALCOPlayerCharacter::StopSprint()
 	bWantsToSprint = false;
 }
 
-void ALCOPlayerCharacter::UpdateSprint()
+void ALCOPlayerCharacter::UpdateSprint(float DeltaSeconds)
 {
-	const bool bMoving = GetVelocity().SizeSquared2D() > FMath::Square(MinSprintVelocity);
+	const float HorizontalSpeed = GetVelocity().Size2D();
 	const bool bOnGround = GetCharacterMovement()->IsMovingOnGround();
-
-	const bool bCanSprint = !bIsCrouched && StaminaComponent->CanSprint();
-	if (!bCanSprint || IsMoveInputIgnored())
+	const bool bCanSprint = !bIsCrouched && !IsMoveInputIgnored() && StaminaComponent->CanSprint();
+	if (!bCanSprint)
 	{
 		bGamepadSprint = false;
 	}
-	SetSprinting((bWantsToSprint || bGamepadSprint) && bMoving && bOnGround && bCanSprint);
+	SetSprinting((bWantsToSprint || bGamepadSprint) && HorizontalSpeed > MinSprintVelocity && bOnGround && bCanSprint);
+	if (!bIsSprinting)
+	{
+		return;
+	}
+
+	const float EffectiveWalkSpeed = GetModifiedMoveSpeed(WalkSpeed);
+	const float SprintSpeedGain = GetModifiedMoveSpeed(SprintSpeed) - EffectiveWalkSpeed;
+	// Allow for small velocity fluctuations at walking speed and ramp up the cost as the player accelerates.
+	constexpr float DrainStartFraction = 0.04f;
+	constexpr float FullDrainFraction = 0.85f;
+	const float SpeedGainFraction = SprintSpeedGain > UE_SMALL_NUMBER
+		? (HorizontalSpeed - EffectiveWalkSpeed) / SprintSpeedGain
+		: 0.f;
+	const float DrainScale = FMath::GetMappedRangeValueClamped(
+		FVector2f(DrainStartFraction, FullDrainFraction), FVector2f(0.f, 1.f), SpeedGainFraction);
+	StaminaComponent->UpdateSprintDrain(DrainScale, DeltaSeconds);
 }
 
 void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
@@ -715,7 +730,10 @@ void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
 	bIsSprinting = bNewSprinting;
 
 	UpdateMoveSpeed();
-	StaminaComponent->SetConsuming(bIsSprinting);
+	if (!bIsSprinting)
+	{
+		StaminaComponent->UpdateSprintDrain(0.f, 0.f);
+	}
 
 	OnSprintStateChanged.Broadcast(bIsSprinting);
 
@@ -925,13 +943,13 @@ int32 ALCOPlayerCharacter::GetStaminaPercentInt() const
 
 void ALCOPlayerCharacter::UpdateMoveSpeed()
 {
-	const float BaseSpeed = bIsSprinting ? SprintSpeed : WalkSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = GetModifiedMoveSpeed(bIsSprinting ? SprintSpeed : WalkSpeed);
+	GetCharacterMovement()->MaxWalkSpeedCrouched = GetModifiedMoveSpeed(CrouchSpeed);
+}
 
-	GetCharacterMovement()->MaxWalkSpeed =
-		BaseSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
-
-	GetCharacterMovement()->MaxWalkSpeedCrouched =
-		CrouchSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
+float ALCOPlayerCharacter::GetModifiedMoveSpeed(float BaseSpeed) const
+{
+	return BaseSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
 }
 
 void ALCOPlayerCharacter::SetPermanentMoveSpeedMultiplier(float Multiplier)

@@ -479,10 +479,11 @@ protected:
 	// 대화 중이면 시점을 대화 상대 얼굴 쪽으로 부드럽게 돌림
 	void UpdateConversationFocus(float DeltaSeconds);
 	// 달리기 조건(Shift, 이동 중, 지면, 스태미나)을 확인해서 상태 갱신
-	void UpdateSprint();
+	void UpdateSprint(float DeltaSeconds);
 	void SetSprinting(bool bNewSprinting);
 	// 현재 상태(걷기 / 달리기 + 이동속도 버프)에 맞게 MaxWalkSpeed 갱신
 	void UpdateMoveSpeed();
+	float GetModifiedMoveSpeed(float BaseSpeed) const;
 	void EndMoveSpeedBuff();
 	void EndMaxStaminaBuff();
 	// 달리기 상태에 맞춰 시야각을 부드럽게 변경

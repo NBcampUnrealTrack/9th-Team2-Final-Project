@@ -288,6 +288,7 @@ PLAYER_UNNAMED,나,Me,私,我,我,Yo,Moi,Ich,Eu,Minä
 NAME_INPUT_TITLE,이름,Name,名前,姓名,姓名,Nombre,Nom,Name,Nome,Nimi
 NAME_INPUT_HINT,이름을 입력하세요 (최대 12자),Enter your name (up to 12 characters),名前を入力してください（最大12文字）,请输入姓名（最多12个字符）,請輸入姓名（最多12個字元）,Introduce tu nombre (máx. 12 caracteres),Saisissez votre nom (12 caractères max.),Namen eingeben (max. 12 Zeichen),Digite seu nome (até 12 caracteres),Kirjoita nimesi (enintään 12 merkkiä)
 NAME_INPUT_CONFIRM,확인,Confirm,決定,确认,確認,Confirmar,Valider,Bestätigen,Confirmar,Vahvista
+NAME_CUSTOM_CONFIRM,이 이름으로 진행하시겠습니까? ({0}),Continue with this name ({0})?,この名前（{0}）で進めますか？,要使用这个姓名（{0}）继续吗？,要使用這個姓名（{0}）繼續嗎？,¿Continuar con este nombre ({0})?,Continuer avec ce nom ({0}) ?,Mit diesem Namen ({0}) fortfahren?,Continuar com este nome ({0})?,Jatketaanko tällä nimellä ({0})?
 NAME_DEFAULT_CONFIRM,기본 이름({0})으로 진행하시겠습니까?,Continue with the default name ({0})?,デフォルトの名前（{0}）で進めますか？,要使用默认姓名（{0}）继续吗？,要使用預設姓名（{0}）繼續嗎？,¿Continuar con el nombre predeterminado ({0})?,Continuer avec le nom par défaut ({0}) ?,Mit dem Standardnamen ({0}) fortfahren?,Continuar com o nome padrão ({0})?,Jatketaanko oletusnimellä ({0})?
 NAME_DEFAULT_YES,예,Yes,はい,是,是,Sí,Oui,Ja,Sim,Kyllä
 NAME_DEFAULT_NO,아니오,No,いいえ,否,否,No,Non,Nein,Não,Ei

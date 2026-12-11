@@ -37,16 +37,16 @@ protected:
 
 private:
 	FText GetUIText(FName Key) const;
-	FText GetDefaultQuestion() const;
+	FText GetConfirmationQuestion() const;
 	FText GetCancelKeycap() const;
 	EVisibility GetInputVisibility() const;
-	EVisibility GetDefaultVisibility() const;
+	EVisibility GetConfirmationVisibility() const;
 	FReply ConfirmName();
-	FReply UseDefaultName();
+	FReply AcceptName();
 	FReply ReturnToInput();
-	void ShowDefaultConfirmation();
+	void ShowNameConfirmation(const FString& Name = FString());
 	void FinishName(const FString& Name);
-	void FocusDefaultChoice();
+	void FocusConfirmationChoice();
 	void RestoreModalFocus();
 	bool IsOpeningInputBlocked() const;
 
@@ -54,16 +54,17 @@ private:
 	TObjectPtr<UFont> NameFont;
 
 	TSharedPtr<SLCONameEditableText> NameEditor;
-	TSharedPtr<SButton> DefaultYesButton;
-	TSharedPtr<SButton> DefaultNoButton;
+	TSharedPtr<SButton> ConfirmYesButton;
+	TSharedPtr<SButton> ConfirmNoButton;
 	TWeakPtr<SWidget> PreviousFocus;
 	FSlateBrush InputBrush;
 	FSlateBrush KeycapBrush;
 	FEditableTextStyle NameEditorStyle;
+	FString PendingName;
 	double InputAcceptTime = 0.0;
 	bool bInitialFocusPending = false;
-	bool bAskingDefault = false;
-	bool bDefaultYesSelected = true;
+	bool bAskingConfirmation = false;
+	bool bConfirmYesSelected = true;
 	bool bCompleted = false;
 	bool bModalInputApplied = false;
 	bool bPreviousCursor = false;

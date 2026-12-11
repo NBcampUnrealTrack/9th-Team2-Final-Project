@@ -186,7 +186,9 @@ void ULCOStaminaBarWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	ExhaustedColorAlpha = BlendState(ExhaustedColorAlpha, bExhausted, ColorBlendSeconds);
 	const bool bRegenBuff = PlayerCharacter && PlayerCharacter->IsStaminaRegenBuffActive();
 	const bool bSprintRecovery = Stamina && Stamina->HasSprintRecoveryBonus();
-	RegenBuffAlpha = BlendState(RegenBuffAlpha, bRegenBuff || bSprintRecovery, RegenBuffBlendSeconds);
+	const bool bEnhancedRecovery = bRegenBuff || bSprintRecovery;
+	if (bEnhancedRecovery && RegenBuffAlpha <= 0.f) FullElapsed = 0.f;
+	RegenBuffAlpha = BlendState(RegenBuffAlpha, bEnhancedRecovery, RegenBuffBlendSeconds);
 	PulsePhase = FMath::Fmod(PulsePhase + DeltaTime * FMath::Max(0.f, PulseFrequencyHz), 1.f);
 
 	const bool bFull = TargetPercent >= 1.f;
@@ -293,6 +295,7 @@ int32 ULCOStaminaBarWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 	DrawSegment((Width + FillWidth) * 0.5f, TrailSideWidth, TrailColor, BaseLayer + 3, false, true);
 
 	FLinearColor CurrentFillColor = FMath::Lerp(FillColor, LowStaminaColor, LowColorAlpha);
+	CurrentFillColor = FMath::Lerp(CurrentFillColor, RegenBuffColor, RegenBuffAlpha);
 	CurrentFillColor = FMath::Lerp(CurrentFillColor, ExhaustedColor, ExhaustedColorAlpha);
 	const float Brightness = 1.f + RegenBuffBrightnessBoost * RegenBuffAlpha;
 	CurrentFillColor.R = FMath::Min(1.f, CurrentFillColor.R * Brightness);

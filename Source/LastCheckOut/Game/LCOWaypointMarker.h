@@ -74,9 +74,18 @@ public:
 	bool ShouldCompleteOnLeaveMap() const { return CompleteCondition == ELCOWaypointCompleteCondition::None && bCompleteOnLeaveMap; }
 	bool ShouldShowControlHints() const { return bShowControlHints; }
 	bool IsMarkerEnabled() const { return bMarkerEnabled; }
+	bool ShouldFadeWhenNear() const { return bFadeWhenNear; }
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Waypoint")
 	void SetMarkerEnabled(bool bEnabled) { bMarkerEnabled = bEnabled; }
+
+	void SetTemporaryTarget(AActor* Actor, FVector Offset)
+	{
+		TargetActor = Actor;
+		MarkerOffset = Offset;
+		bShowControlHints = false;
+		bFadeWhenNear = false;
+	}
 
 protected:
 	// 좌측 상단에 표시할 목표 문구 (UI.csv 키). 달성 기록 / 수첩 목표 항목 ID로도 쓰임
@@ -133,6 +142,8 @@ protected:
 	// 꺼 두면 화면 마커만 숨김 (목표 문구는 유지)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|Waypoint")
 	bool bMarkerEnabled = true;
+
+	bool bFadeWhenNear = true;
 
 #if WITH_EDITORONLY_DATA
 	// 에디터에서 위치를 알아보기 위한 아이콘 (게임에서는 안 보임)

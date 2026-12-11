@@ -689,7 +689,9 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	const FVector TargetLocation = CurrentMarker->GetMarkerWorldLocation();
 
 	// 가까워지면 서서히 사라짐
-	const float Opacity = FMath::Clamp((Distance - MarkerHideDistance) / FMath::Max(MarkerFadeRange, 1.f), 0.f, 1.f);
+	const float Opacity = CurrentMarker->ShouldFadeWhenNear()
+		? FMath::Clamp((Distance - MarkerHideDistance) / FMath::Max(MarkerFadeRange, 1.f), 0.f, 1.f)
+		: 1.f;
 	if (Opacity <= 0.f)
 	{
 		SetMarkerMode(false, FVector2D::ZeroVector, 0.f, 0.f, 0.f);

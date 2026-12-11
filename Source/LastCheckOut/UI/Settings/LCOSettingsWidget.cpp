@@ -612,7 +612,17 @@ void ULCOSettingsWidget::HandleLanguageSelectionChanged(FString SelectedItem, ES
 	{
 		if (SelectedItem == Option.DisplayName)
 		{
-			LocalizationSubsystem->SetLanguage(FName(Option.LanguageCode));
+			const FName LanguageCode(Option.LanguageCode);
+			const TWeakObjectPtr<ULCOLocalizationSubsystem> WeakLocalization(LocalizationSubsystem);
+			// Let Slate finish handling the combo box input before rebuilding localized layouts.
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakLocalization, LanguageCode](float)
+			{
+				if (ULCOLocalizationSubsystem* Localization = WeakLocalization.Get())
+				{
+					Localization->SetLanguage(LanguageCode);
+				}
+				return false;
+			}));
 			break;
 		}
 	}

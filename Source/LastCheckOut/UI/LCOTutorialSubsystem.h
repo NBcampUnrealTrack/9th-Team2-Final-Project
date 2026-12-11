@@ -7,6 +7,11 @@
 #include "LCOTutorialSubsystem.generated.h"
 
 class APlayerController;
+class APawn;
+class ALCOFieldItem;
+class ALCOPhone;
+class ALCOWaypointMarker;
+class ULCOSenseComponent;
 class ULCOPhoneOverlayWidget;
 class UInventoryComponent;
 
@@ -15,7 +20,7 @@ class UInventoryComponent;
  * - Camera  : 촬영 지점(LCOCameraCapturePointComponent) 근처에 처음 들어갔을 때
  * - Notebook: after acquiring NotebookTutorialTriggerEntry (default E01).
  * - Flashlight / UVLight: on acquiring each light.
- * - 감각(Sense)은 선배 통화 카드로만 나옴 (LCODialogueWidget)
+ * - Sense: after the first call with the senior colleague, followed by a pickup exercise.
  *
  * 본 튜토리얼은 Story 상태 플래그 "TUT_SHOWN_<Id>"로 기록 → 세이브에 저장, 새 게임 시 초기화
  * 대화 중·일시정지 중·UI가 열려 있으면 닫힐 때까지 기다렸다가 띄움
@@ -31,6 +36,7 @@ public:
 	static const FName NotebookTutorialId;
 	static const FName FlashlightTutorialId;
 	static const FName UVLightTutorialId;
+	static const FName PhoneSaveTutorialId;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -38,6 +44,7 @@ public:
 	// 튜토리얼 표시 요청 (이미 봤으면 무시, 지금 못 띄우면 대기열에 넣었다가 가능할 때 표시)
 	UFUNCTION(BlueprintCallable, Category = "LCO|Tutorial")
 	void RequestTutorial(FName TutorialId);
+	void StartSensePractice(ALCOPhone* Phone, APawn* Pawn);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Tutorial")
 	bool HasShownTutorial(FName TutorialId) const;
@@ -62,12 +69,22 @@ private:
 	UFUNCTION()
 	void HandleLoadingFinished(bool bSuccess);
 
+	UFUNCTION()
+	void HandlePracticeSenseUsed(bool bSuccess);
+	UFUNCTION()
+	void HandlePracticeItemPickedUp(ALCOFieldItem* Item, AActor* Interactor, FName ItemID, int32 Quantity);
+	void SpawnSensePracticeItem(APlayerController* PC);
+	void UpdateSensePracticeObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker = nullptr);
+	void ResumeSensePractice();
+	void CleanupSensePractice(bool bDestroyItem, bool bClearObjective = true);
+	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void HandleWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaTime);
 	void BindInventory(UWorld* World);
 
 	// Existing-save fallback after loading, independent of deduction availability.
 	void CheckNotebookTutorial();
 	void CheckLightTutorials();
+	bool IsNearReportPhone(APlayerController* PC) const;
 
 	bool Tick(float DeltaTime);
 	void EnsureTicker();
@@ -85,6 +102,14 @@ private:
 
 	TWeakObjectPtr<APlayerController> ActivePlayerController;
 	TWeakObjectPtr<UInventoryComponent> BoundInventory;
+	TWeakObjectPtr<ALCOPhone> PracticePhone;
+	TWeakObjectPtr<UWorld> PracticeWorld;
+	TWeakObjectPtr<APawn> PracticePawn;
+	TWeakObjectPtr<ULCOSenseComponent> PracticeSense;
+	TWeakObjectPtr<ALCOFieldItem> PracticeItem;
+	TWeakObjectPtr<ALCOWaypointMarker> PracticeMarker;
+	bool bPracticeSenseUsed = false;
+	FName ActiveTutorialId;
 	bool bPausedByCard = false;
 	bool bCloseRequested = false;
 

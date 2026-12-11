@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Engine/Font.h"
+#include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
 
@@ -134,6 +135,36 @@ namespace
 		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x1E00, 0x1EFF));
 	}
 
+	FSlateRenderer* WaitForSlateRendering()
+	{
+		FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+		if (Renderer) Renderer->FlushCommands();
+		return Renderer;
+	}
+
+	void ReplaceCompositeFont(UFont& Font, const FCompositeFont& Replacement, const FSlateRenderer* Renderer)
+	{
+		FCompositeFont& Current = Font.GetMutableInternalCompositeFont();
+		if (Renderer)
+		{
+			const TSharedRef<FSlateFontServices> FontServices = Renderer->GetFontServices();
+			const TSharedRef<FSlateFontCache> GameCache = FontServices->GetGameThreadFontCache();
+			const TSharedRef<FSlateFontCache> RenderCache = FontServices->GetRenderThreadFontCache();
+			// Composite caches store pointers into the typeface arrays. Evict them before replacing those arrays.
+			GameCache->FlushCompositeFont(Current);
+			if (RenderCache != GameCache) RenderCache->FlushCompositeFont(Current);
+		}
+
+#if WITH_EDITORONLY_DATA
+		const int32 PreviousRevision = Current.HistoryRevision;
+#endif
+		Current = Replacement;
+#if WITH_EDITORONLY_DATA
+		Current.HistoryRevision = PreviousRevision;
+		Current.MakeDirty();
+#endif
+	}
+
 	void FlushFontsAndRedraw()
 	{
 		if (FSlateApplication::IsInitialized())
@@ -181,6 +212,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		|| CurrentLanguage == BrazilianPortugueseLanguage
 		|| CurrentLanguage == FinnishLanguage;
 
+	const FSlateRenderer* Renderer = WaitForSlateRendering();
 	for (const FLCOProjectFontInfo& Info : LCOProjectFonts)
 	{
 		UFont* Font = LoadObject<UFont>(nullptr, Info.Path);
@@ -252,7 +284,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 			Composite.SubTypefaces.Add(AllSubFont);
 			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
 		}
-		Font->GetMutableInternalCompositeFont() = Composite;
+		ReplaceCompositeFont(*Font, Composite, Renderer);
 	}
 	FlushFontsAndRedraw();
 }
@@ -264,11 +296,12 @@ void ULCOLocalizationSubsystem::RestoreProjectFonts()
 		return;
 	}
 
+	const FSlateRenderer* Renderer = WaitForSlateRendering();
 	for (const TPair<TObjectPtr<UFont>, FCompositeFont>& Pair : OriginalProjectFonts)
 	{
 		if (UFont* Font = Pair.Key.Get())
 		{
-			Font->GetMutableInternalCompositeFont() = Pair.Value;
+			ReplaceCompositeFont(*Font, Pair.Value, Renderer);
 		}
 	}
 	OriginalProjectFonts.Empty();

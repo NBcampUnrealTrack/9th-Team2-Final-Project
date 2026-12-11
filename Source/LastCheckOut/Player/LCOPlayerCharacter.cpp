@@ -217,7 +217,6 @@ void ALCOPlayerCharacter::BeginPlay()
 
 	// 버프 포스트 프로세스 등록 (강도 0으로 시작)
 	MoveSpeedBuffPostProcessMID = CreateBuffPostProcess(MoveSpeedBuffPostProcessMaterial);
-	MaxStaminaBuffPostProcessMID = CreateBuffPostProcess(MaxStaminaBuffPostProcessMaterial);
 	// 숨을 때 진행 중이던 행동 정리
 	HidingComponent->OnHidingChanged.AddUniqueDynamic(this, &ALCOPlayerCharacter::HandleHidingChanged);
 	// BP에서 바꾼 위치 반영, 시작은 꺼짐
@@ -1092,12 +1091,20 @@ int32 ALCOPlayerCharacter::GetBaseMaxStamina() const
 	return IsMaxStaminaBuffActive() ? BaseMaxStamina : StaminaComponent->GetMaxStamina();
 }
 
+bool ALCOPlayerCharacter::IsMovingAtSprintSpeed() const
+{
+	constexpr float SpeedTolerance = 5.f;
+	return bIsSprinting && GetVelocity().Size2D() > GetModifiedMoveSpeed(WalkSpeed) + SpeedTolerance;
+}
+
 void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 {
 	RefreshTimedBuffs();
 	const float BlendSpeed = 1.f / BuffEffectBlendTime;
 
-	const float NewMoveSpeedAlpha = FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed);
+	const float NewMoveSpeedAlpha = IsMovingAtSprintSpeed()
+		? FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed)
+		: 0.f;
 	if (NewMoveSpeedAlpha != MoveSpeedBuffAlpha)
 	{
 		MoveSpeedBuffAlpha = NewMoveSpeedAlpha;
@@ -1108,7 +1115,6 @@ void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 	if (NewMaxStaminaAlpha != MaxStaminaBuffAlpha)
 	{
 		MaxStaminaBuffAlpha = NewMaxStaminaAlpha;
-		ApplyBuffPostProcess(MaxStaminaBuffPostProcessMID, MaxStaminaBuffAlpha * MaxStaminaBuffPostProcessIntensity);
 	}
 }
 

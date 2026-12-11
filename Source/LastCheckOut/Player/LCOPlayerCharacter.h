@@ -209,6 +209,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Movement")
 	bool IsSprinting() const { return bIsSprinting; }
+	bool IsMovingAtSprintSpeed() const;
 	
 	UFUNCTION(BlueprintPure, Category = "LCO|Movement")
 	bool IsCrouching() const { return bIsCrouched; }
@@ -989,13 +990,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|BuffEffect", meta = (ClampMin = "0"))
 	float MoveSpeedBuffPostProcessIntensity = 1.f;
 
-	// 최대 스태미나 버프 포스트 프로세스. 비워두면 효과 없음
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|BuffEffect")
-	TObjectPtr<UMaterialInterface> MaxStaminaBuffPostProcessMaterial;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|BuffEffect", meta = (ClampMin = "0"))
-	float MaxStaminaBuffPostProcessIntensity = 1.f;
-
 	// ---------- 이동 설정 ----------
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement")
 	float WalkSpeed = 300.f;
@@ -1251,8 +1245,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MoveSpeedBuffPostProcessMID;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> MaxStaminaBuffPostProcessMID;
 };
 
 // 제자리 회전 값을 ABP_LCOPlayer AnimGraph에서 노드 하나로 바로 읽는 함수 (입력 핀 없음)

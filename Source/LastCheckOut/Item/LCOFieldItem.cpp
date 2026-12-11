@@ -39,6 +39,7 @@ ALCOFieldItem::ALCOFieldItem()
 void ALCOFieldItem::BeginPlay()
 {
 	Super::BeginPlay();
+	if (IsSensePracticeItem()) SetSensePracticeState(false, false);
 	if (!HasPickupCondition()) return;
 
 	UGameInstance* GameInstance = GetGameInstance();
@@ -64,6 +65,20 @@ void ALCOFieldItem::BeginPlay()
 		|| (!Notebook && (!PickupCondition.RequiredNotebookEntries.IsEmpty()
 			|| !PickupCondition.ForbiddenNotebookEntries.IsEmpty()));
 	RefreshPickupCondition();
+}
+
+bool ALCOFieldItem::IsSensePracticeItem() const
+{
+	static const FName SensePracticeItemTag(TEXT("SensePracticeItem"));
+	return ActorHasTag(SensePracticeItemTag);
+}
+
+void ALCOFieldItem::SetSensePracticeState(bool bVisible, bool bPickupEnabled)
+{
+	bSensePracticePickupEnabled = bPickupEnabled;
+	SetActorHiddenInGame(!bVisible || bPickedUp);
+	SetActorEnableCollision(bVisible && !bPickedUp);
+	if (InteractComponent) InteractComponent->SetInteractionEnabled(bPickupEnabled && !bPickedUp);
 }
 
 void ALCOFieldItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -98,7 +113,7 @@ bool ALCOFieldItem::HasPickupCondition() const
 void ALCOFieldItem::RefreshPickupCondition()
 {
 	if (!HasPickupCondition()) return;
-	const bool bCanPickUp = !bPickedUp && PickupCondition.IsMet(this);
+	const bool bCanPickUp = !IsInteractionLocked_Implementation(nullptr, nullptr);
 	if (InteractComponent)
 	{
 		if (!bCanPickUp)
@@ -160,7 +175,8 @@ void ALCOFieldItem::HandleInteraction_Implementation(ULCOInteractComponent* Sour
 bool ALCOFieldItem::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	// 이미 주웠으면 상호작용 불가 (숨김 + 충돌 해제 전 한 프레임 사이의 중복 입력 방지)
-	return bPickedUp || (HasPickupCondition() && !PickupCondition.IsMet(this));
+	return bPickedUp || (IsSensePracticeItem() && !bSensePracticePickupEnabled)
+		|| (HasPickupCondition() && !PickupCondition.IsMet(this));
 }
 
 FText ALCOFieldItem::GetInteractionPrompt_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
@@ -225,7 +241,7 @@ FText ALCOFieldItem::GetItemDisplayName() const
 
 bool ALCOFieldItem::TryPickUp(AActor* Interactor)
 {
-	if (bPickedUp || (HasPickupCondition() && !PickupCondition.IsMet(this))
+	if (IsInteractionLocked_Implementation(nullptr, Interactor)
 		|| !IsValid(Interactor) || ItemID.IsNone() || Quantity <= 0)
 	{
 		return false;

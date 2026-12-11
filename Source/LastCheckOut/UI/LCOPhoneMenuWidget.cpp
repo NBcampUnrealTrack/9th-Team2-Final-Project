@@ -1,6 +1,8 @@
 #include "UI/LCOPhoneMenuWidget.h"
 #include "UI/LCOControlHints.h"
 #include "UI/LCOSaveSlotsWidget.h"
+#include "UI/LCOPhoneOverlayWidget.h"
+#include "Game/LCOPhotoQuestSubsystem.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -42,8 +44,13 @@ void ULCOPhoneMenuWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 	SetIsFocusable(true);
 
+	// The legacy save option has a fixed-height wrapper in the phone Blueprint.
+	// Collapse the wrapper so the hang-up option takes its place.
+	for (const FName RowName : { FName(TEXT("RowStack_Save")), FName(TEXT("Row_Save")) })
+	{
+		if (UWidget* Row = GetWidgetFromName(RowName)) Row->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (Btn_Call) Btn_Call->OnClicked.AddDynamic(this, &ThisClass::HandleCallClicked);
-	if (Btn_Save) Btn_Save->OnClicked.AddDynamic(this, &ThisClass::HandleReportClicked);
 	if (Btn_Cancel) Btn_Cancel->OnClicked.AddDynamic(this, &ThisClass::HandleCancelClicked);
 }
 
@@ -80,10 +87,9 @@ void ULCOPhoneMenuWidget::RefreshMenuTexts()
 		Txt_MenuTitle->SetText(ResolveFeedbackText(TEXT("PHONE_TITLE"),
 			NSLOCTEXT("LCOPhoneMenu", "Title", "전화기")));
 	}
-	SetPhoneButtonText(Btn_Call, ResolveFeedbackText(TEXT("PHONE_CALL_SENIOR"),
-		NSLOCTEXT("LCOPhoneMenu", "CallSenior", "선배에게 전화한다.")));
-	SetPhoneButtonText(Btn_Save, ResolveFeedbackText(TEXT("PHONE_REPORT_COMPANY"),
-		NSLOCTEXT("LCOPhoneMenu", "ReportCompany", "진행 상황을 회사에 보고한다.")));
+	SetPhoneButtonText(Btn_Call, ResolveFeedbackText(TEXT("PHONE_CALL_OFFICE"),
+		NSLOCTEXT("LCOPhoneMenu", "CallOffice", "회사에 전화한다")));
+	if (Btn_Save) Btn_Save->SetVisibility(ESlateVisibility::Collapsed);
 	SetPhoneButtonText(Btn_Cancel, ResolveFeedbackText(TEXT("PHONE_HANG_UP"),
 		NSLOCTEXT("LCOPhoneMenu", "HangUp", "수화기 내려놓기")));
 	OriginalDescription = ResolveFeedbackText(TEXT("PHONE_DESCRIPTION"),
@@ -93,7 +99,6 @@ void ULCOPhoneMenuWidget::RefreshMenuTexts()
 	{
 		Txt_Description->SetText(OriginalDescription);
 	}
-	if (Btn_Save && !IsSaveFeedbackActive()) Btn_Save->SetVisibility(ESlateVisibility::Visible);
 }
 
 bool ULCOPhoneMenuWidget::OpenPhoneMenu(ALCOPhone* InPhone)
@@ -194,7 +199,7 @@ void ULCOPhoneMenuWidget::ClearFocusTicker()
 
 void ULCOPhoneMenuWidget::FocusFirstAvailableButton()
 {
-	UButton* Candidates[] = { Btn_Call, Btn_Save, Btn_Cancel };
+	UButton* Candidates[] = { Btn_Call, Btn_Cancel };
 	for (UButton* Candidate : Candidates)
 	{
 		if (Candidate && Candidate->IsVisible() && Candidate->GetIsEnabled())
@@ -248,6 +253,7 @@ void ULCOPhoneMenuWidget::DismissPhoneMenu()
 
 void ULCOPhoneMenuWidget::ClosePhoneMenu()
 {
+	const bool bWasReporting = bWaitingForReport || (!bSaveBeforeFirstCall && IsSaveFeedbackActive());
 	const TWeakObjectPtr<ULCODialogueSubsystem> WaitingDialogue(SaveSlotsWidget ? ReportDialogueSubsystem.Get() : nullptr);
 	if (SaveSlotsWidget) SaveSlotsWidget->RemoveFromParent();
 	SaveSlotsWidget = nullptr;
@@ -259,7 +265,11 @@ void ULCOPhoneMenuWidget::ClosePhoneMenu()
 	{
 		PhoneActor->CloseMenu();
 	}
-	if (ULCODialogueSubsystem* Dialogue = WaitingDialogue.Get()) Dialogue->ResumeExternalInput(this);
+	if (ULCODialogueSubsystem* Dialogue = WaitingDialogue.Get()) Dialogue->ResumeExternalInput(this, true);
+	if (bWasReporting)
+	{
+		if (ULCOPhotoQuestSubsystem* Photos = ULCOPhotoQuestSubsystem::Get(this)) Photos->SetReportRewardDeferred(false);
+	}
 }
 
 void ULCOPhoneMenuWidget::NativeDestruct()
@@ -335,23 +345,54 @@ FReply ULCOPhoneMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGe
 void ULCOPhoneMenuWidget::RefreshButtonStates()
 {
 	const ALCOPhone* PhoneActor = Phone.Get();
-	const bool bAvailable = bMenuActive && !IsSaveFeedbackActive() && PhoneActor && PhoneActor->IsMenuOpen() && !PhoneActor->IsInCall();
-	if (Btn_Call) Btn_Call->SetIsEnabled(bAvailable && PhoneActor->CanCall());
-	if (Btn_Save)
-	{
-		const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-		const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
-		Btn_Save->SetIsEnabled(bAvailable && Dialogue && Dialogue->HasCompletedWorkSeniorCall() && PhoneActor->CanSave());
-		Btn_Save->SetVisibility(IsSaveFeedbackActive() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	}
+	const bool bAvailable = bMenuActive && !bSaveBeforeFirstCall && !SaveSlotsWidget && !IsSaveFeedbackActive() && PhoneActor && PhoneActor->IsMenuOpen() && !PhoneActor->IsInCall();
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	const bool bFirstCall = Dialogue && !Dialogue->HasCompletedWorkSeniorCall();
+	if (Btn_Call) Btn_Call->SetIsEnabled(bAvailable && Dialogue && PhoneActor->CanSave() && (!bFirstCall || PhoneActor->CanCall()));
 	if (Btn_Cancel) Btn_Cancel->SetIsEnabled(bMenuActive && !IsSaveFeedbackActive());
 }
 
 void ULCOPhoneMenuWidget::HandleCallClicked()
 {
-	TWeakObjectPtr<ALCOPhone> PhoneToCall = Phone;
-	if (!bMenuActive || bWaitingForCall || IsSaveFeedbackActive() || !PhoneToCall.IsValid() || !PhoneToCall->IsMenuOpen())
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ULCODialogueSubsystem* Dialogue = LocalPlayer ? LocalPlayer->GetSubsystem<ULCODialogueSubsystem>() : nullptr;
+	if (Dialogue && Dialogue->HasCompletedWorkSeniorCall())
 	{
+		HandleReportClicked();
+		return;
+	}
+	if (!Dialogue || !bMenuActive || bWaitingForCall || bSaveBeforeFirstCall || SaveSlotsWidget || IsSaveFeedbackActive()
+		|| !Phone.IsValid() || !Phone->IsMenuOpen() || !Phone->CanCall() || !Phone->CanSave())
+	{
+		return;
+	}
+	bSaveBeforeFirstCall = true;
+	SetVisibility(ESlateVisibility::Collapsed);
+	constexpr float FirstCallFadeSeconds = 0.4f;
+	OpenSavePresentation(FirstCallFadeSeconds);
+	if (UWorld* World = GetWorld(); SavePresentationOverlay && World)
+	{
+		World->GetTimerManager().SetTimer(FirstCallFadeTimerHandle, this, &ThisClass::FinishFirstCallFade, FirstCallFadeSeconds, false);
+	}
+	else
+	{
+		FinishFirstCallFade();
+	}
+}
+
+void ULCOPhoneMenuWidget::FinishFirstCallFade()
+{
+	if (SavePresentationOverlay) SavePresentationOverlay->BeginFadeToBlack(0.f);
+	if (!bMenuActive || !Phone.IsValid() || !Phone->IsMenuOpen() || !OpenSaveSlots()) ClosePhoneMenu();
+}
+
+void ULCOPhoneMenuWidget::BeginFirstCall()
+{
+	TWeakObjectPtr<ALCOPhone> PhoneToCall = Phone;
+	if (!bMenuActive || bWaitingForCall || !PhoneToCall.IsValid() || !PhoneToCall->IsMenuOpen())
+	{
+		ClosePhoneMenu();
 		return;
 	}
 	// Keep this instance alive but invisible until its own call finishes.
@@ -366,7 +407,7 @@ void ULCOPhoneMenuWidget::HandleCallClicked()
 
 void ULCOPhoneMenuWidget::HandleCallFinished(ALCOPhone* InPhone, AActor* Caller, bool bCompletedNormally)
 {
-	// General calls retain phone/story completion, but never start a report or save.
+	// The first call completes its story progression after the pre-call save.
 	if (bWaitingForCall && !bWaitingForReport && Phone.Get() == InPhone) ClosePhoneMenu();
 }
 
@@ -380,6 +421,7 @@ void ULCOPhoneMenuWidget::HandleReportClicked()
 	bWaitingForCall = true;
 	bWaitingForReport = true;
 	ReportDialogueSubsystem = Dialogue;
+	if (ULCOPhotoQuestSubsystem* Photos = ULCOPhotoQuestSubsystem::Get(this)) Photos->SetReportRewardDeferred(true);
 	ReportSaveSlot = INDEX_NONE;
 	Dialogue->OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandleReportNodeConfirmed);
 	Dialogue->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleReportFinished);
@@ -393,13 +435,28 @@ void ULCOPhoneMenuWidget::HandleReportClicked()
 void ULCOPhoneMenuWidget::HandleReportFinished(FName DialogueID, bool bCompletedNormally)
 {
 	if (!bWaitingForReport || bReportQueued || DialogueID != FName(TEXT("WorkSenior"))) return;
-	if (!bCompletedNormally || !GetWorld() || UGameplayStatics::IsGamePaused(this))
+	if (!bCompletedNormally || ReportSaveSlot == INDEX_NONE || !GetWorld() || UGameplayStatics::IsGamePaused(this))
 	{
 		ClosePhoneMenu();
 		return;
 	}
+	OpenSavePresentation();
 	bReportQueued = true;
 	CompletedCallTimerHandle = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::HandleCompletedCall);
+}
+
+void ULCOPhoneMenuWidget::OpenSavePresentation(float FadeInSeconds)
+{
+	APlayerController* PC = GetOwningPlayer();
+	if (PC) PC->SetShowMouseCursor(false);
+	if (SavePresentationOverlay) return;
+	SavePresentationOverlay = CreateWidget<ULCOPhoneOverlayWidget>(PC);
+	if (SavePresentationOverlay)
+	{
+		SavePresentationOverlay->ConfigureFade();
+		SavePresentationOverlay->BeginFadeToBlack(FadeInSeconds);
+		SavePresentationOverlay->AddToViewport(80);
+	}
 }
 
 void ULCOPhoneMenuWidget::ClearCallTracking()
@@ -436,10 +493,10 @@ void ULCOPhoneMenuWidget::HandleCompletedCall()
 		ClosePhoneMenu();
 		return;
 	}
-	CommitReportSave(SelectedSlot);
+	CommitPhoneSave(SelectedSlot);
 }
 
-void ULCOPhoneMenuWidget::CommitReportSave(int32 SlotIndex)
+void ULCOPhoneMenuWidget::CommitPhoneSave(int32 SlotIndex)
 {
 	bWaitingForSaveResult = true;
 	bHasReceivedSaveResult = false;
@@ -466,24 +523,29 @@ void ULCOPhoneMenuWidget::CommitReportSave(int32 SlotIndex)
 	}
 	ObservedSaveManager = SaveManager;
 	SaveManager->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleExistingSaveFinished);
-	if (!Phone->SaveAtPhoneInSlot(SlotIndex)) HandleExistingSaveFinished(false);
+	const bool bRequested = bSaveBeforeFirstCall ? Phone->SaveBeforeCallInSlot(SlotIndex) : Phone->SaveAtPhoneInSlot(SlotIndex);
+	if (!bRequested && !bHasReceivedSaveResult) HandleExistingSaveFinished(false);
 }
 
 void ULCOPhoneMenuWidget::HandleReportNodeConfirmed(FName DialogueID, FName NodeID)
 {
 	if (!bWaitingForReport || SaveSlotsWidget || DialogueID != FName(TEXT("WorkSenior"))
-		|| NodeID != FName(TEXT("REPORT_002")) || !Phone.IsValid()) return;
+		|| (NodeID != FName(TEXT("REPORT_002")) && NodeID != FName(TEXT("REPORT_002_PHOTOS"))) || !Phone.IsValid()) return;
 	ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get();
-	APlayerController* PC = GetOwningPlayer();
-	if (!Dialogue || !PC) return;
-	SaveSlotsWidget = CreateWidget<ULCOSaveSlotsWidget>(PC, ULCOSaveSlotsWidget::StaticClass());
-	if (!SaveSlotsWidget || !Dialogue->WaitForExternalInput(this, DialogueID, NodeID))
+	if (Dialogue && Dialogue->WaitForExternalInput(this, DialogueID, NodeID) && !OpenSaveSlots())
 	{
-		SaveSlotsWidget = nullptr;
-		return;
+		Dialogue->ResumeExternalInput(this, true);
 	}
-	SaveSlotsWidget->OnClosed.BindUObject(this, &ThisClass::CancelReportSaveSelection);
-	SaveSlotsWidget->OnSlotChosen.BindUObject(this, &ThisClass::SelectReportSaveSlot);
+}
+
+bool ULCOPhoneMenuWidget::OpenSaveSlots()
+{
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC) return false;
+	SaveSlotsWidget = CreateWidget<ULCOSaveSlotsWidget>(PC, ULCOSaveSlotsWidget::StaticClass());
+	if (!SaveSlotsWidget) return false;
+	SaveSlotsWidget->OnClosed.BindUObject(this, &ThisClass::CancelPhoneSaveSelection);
+	SaveSlotsWidget->OnSlotChosen.BindUObject(this, &ThisClass::SelectPhoneSaveSlot);
 	SaveSlotsWidget->CanWrite.BindWeakLambda(this, [this]() { return Phone.IsValid() && Phone->CanSave(); });
 	NotifyPromptVisibility(true);
 	SaveSlotsWidget->Open(true, 90);
@@ -492,25 +554,36 @@ void ULCOPhoneMenuWidget::HandleReportNodeConfirmed(FName DialogueID, FName Node
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	PC->SetInputMode(InputMode);
 	PC->SetShowMouseCursor(true);
-}
-
-bool ULCOPhoneMenuWidget::SelectReportSaveSlot(int32 SlotIndex)
-{
-	if (!SaveSlotsWidget || !Phone.IsValid() || !Phone->CanSave()) return false;
-	ReportSaveSlot = SlotIndex;
-	SaveSlotsWidget->RemoveFromParent();
-	SaveSlotsWidget = nullptr;
-	NotifyPromptVisibility(false);
-	if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this);
 	return true;
 }
 
-void ULCOPhoneMenuWidget::CancelReportSaveSelection()
+bool ULCOPhoneMenuWidget::SelectPhoneSaveSlot(int32 SlotIndex)
+{
+	if (!SaveSlotsWidget || !Phone.IsValid() || !Phone->CanSave()) return false;
+	SaveSlotsWidget->RemoveFromParent();
+	SaveSlotsWidget = nullptr;
+	NotifyPromptVisibility(false);
+	if (bSaveBeforeFirstCall)
+	{
+		SetVisibility(ESlateVisibility::Collapsed);
+		OpenSavePresentation();
+		CommitPhoneSave(SlotIndex);
+	}
+	else
+	{
+		ReportSaveSlot = SlotIndex;
+		if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this);
+	}
+	return true;
+}
+
+void ULCOPhoneMenuWidget::CancelPhoneSaveSelection()
 {
 	ReportSaveSlot = INDEX_NONE;
 	SaveSlotsWidget = nullptr;
 	NotifyPromptVisibility(false);
-	if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this);
+	if (bSaveBeforeFirstCall) ClosePhoneMenu();
+	else if (ULCODialogueSubsystem* Dialogue = ReportDialogueSubsystem.Get()) Dialogue->ResumeExternalInput(this, true);
 }
 
 void ULCOPhoneMenuWidget::HandleExistingSaveFinished(bool bSuccess)
@@ -549,18 +622,26 @@ void ULCOPhoneMenuWidget::TryShowSaveResult()
 		|| !Phone.IsValid() || !IsInViewport()) return;
 	if (bPendingSaveSuccess)
 	{
-		// The async save finished successfully: release UI/input without another message.
-		ClosePhoneMenu();
+		if (UWorld* World = GetWorld(); SavePresentationOverlay && World)
+		{
+			SavePresentationOverlay->ShowSaveSuccess(bSaveBeforeFirstCall);
+			World->GetTimerManager().SetTimer(SaveReturnTimerHandle, this, &ThisClass::FinishSuccessfulSave,
+				ULCOPhoneOverlayWidget::SaveSuccessDuration, false);
+		}
+		else FinishSuccessfulSave();
 		return;
 	}
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(SavePendingAnimationTimerHandle);
 	bWaitingForSaveResult = false;
 	bShowingSaveResult = true;
+	if (SavePresentationOverlay) SavePresentationOverlay->RemoveFromParent();
+	SavePresentationOverlay = nullptr;
 	if (Txt_Description)
 	{
 		Txt_Description->SetVisibility(ESlateVisibility::Visible);
-		Txt_Description->SetText(ResolveFeedbackText(TEXT("PHONE_SAVE_FAILED"),
-			NSLOCTEXT("LCOPhoneMenu", "SaveFailed", "회사에 보고하지 못했다. 다시 시도해야겠다.")));
+		Txt_Description->SetText(bSaveBeforeFirstCall
+			? ResolveFeedbackText(TEXT("PHONE_SAVE_BEFORE_CALL_FAILED"), NSLOCTEXT("LCOPhoneMenu", "SaveBeforeCallFailed", "저장하지 못했다. 다시 시도해야겠다."))
+			: ResolveFeedbackText(TEXT("PHONE_SAVE_FAILED"), NSLOCTEXT("LCOPhoneMenu", "SaveFailed", "회사에 보고하지 못했다. 다시 시도해야겠다.")));
 	}
 	// Only failure is allowed to reveal the phone UI and acquire UI focus again.
 	ApplySaveFeedbackLayout();
@@ -582,6 +663,17 @@ void ULCOPhoneMenuWidget::FinishSaveFeedback()
 	if (bMenuActive && bShowingSaveResult) ClosePhoneMenu();
 }
 
+void ULCOPhoneMenuWidget::FinishSuccessfulSave()
+{
+	if (!bSaveBeforeFirstCall)
+	{
+		ClosePhoneMenu();
+		return;
+	}
+	ResetSaveFeedback();
+	BeginFirstCall();
+}
+
 void ULCOPhoneMenuWidget::ResetSaveFeedback()
 {
 	if (ULCOSaveManager* SaveManager = ObservedSaveManager.Get())
@@ -589,9 +681,13 @@ void ULCOPhoneMenuWidget::ResetSaveFeedback()
 		SaveManager->OnSaveFinished.RemoveDynamic(this, &ThisClass::HandleExistingSaveFinished);
 	}
 	ObservedSaveManager.Reset();
+	if (SavePresentationOverlay) SavePresentationOverlay->RemoveFromParent();
+	SavePresentationOverlay = nullptr;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(SavePendingAnimationTimerHandle);
+		World->GetTimerManager().ClearTimer(SaveReturnTimerHandle);
+		World->GetTimerManager().ClearTimer(FirstCallFadeTimerHandle);
 	}
 	if (Border_ReportFade)
 	{
@@ -606,6 +702,7 @@ void ULCOPhoneMenuWidget::ResetSaveFeedback()
 			if (UWidget* Widget = Entry.Key.Get()) Widget->SetVisibility(Entry.Value);
 		}
 	}
+	bSaveBeforeFirstCall = false;
 	bWaitingForSaveResult = false;
 	bShowingSaveResult = false;
 	bHasReceivedSaveResult = false;

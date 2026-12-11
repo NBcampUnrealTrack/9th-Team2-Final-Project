@@ -164,7 +164,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Dialogue")
 	bool IsDialogueActive() const;
 	bool WaitForExternalInput(UObject* Owner, FName DialogueID, FName NodeID);
-	void ResumeExternalInput(UObject* Owner);
+	void ResumeExternalInput(UObject* Owner, bool bCancelDialogue = false);
 	bool IsWaitingForExternalInput() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Dialogue")

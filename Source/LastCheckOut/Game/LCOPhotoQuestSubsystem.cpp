@@ -140,13 +140,23 @@ void ULCOPhotoQuestSubsystem::HandleDialogueNodeEntered(FName DialogueID, FName 
 
 void ULCOPhotoQuestSubsystem::HandleDialogueFinished(FName DialogueID, bool bCompletedNormally)
 {
-	if (DialogueID != SeniorDialogueID || !bRewardPending)
-	{
-		return;
-	}
+	if (DialogueID == SeniorDialogueID) ScheduleRewardPresentation();
+}
+
+void ULCOPhotoQuestSubsystem::SetReportRewardDeferred(bool bDeferred)
+{
+	bReportRewardDeferred = bDeferred;
+	if (!bDeferred) ScheduleRewardPresentation();
+}
+
+void ULCOPhotoQuestSubsystem::ScheduleRewardPresentation()
+{
+	if (!bRewardPending || bReportRewardDeferred) return;
+	const ULCODialogueSubsystem* Dialogue = GetLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>();
+	if (Dialogue && Dialogue->IsDialogueActive()) return;
 	bRewardPending = false;
 
-	// 통화가 끝나고 잠시 뒤 보상 + 주인공 대사
+	// Show the reward dialogue after the call and save feedback.
 	SetPlayerInteractionBlocked(true);
 
 	const float RewardDelay = ULCOPhotoQuestSettings::Get()->RewardDelay;
@@ -196,7 +206,9 @@ void ULCOPhotoQuestSubsystem::MarkReported()
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reported (YouthPhoto = %s)"), HasYouthPhoto() ? TEXT("true") : TEXT("false"));
 
-	// 보상은 통화가 끝난 뒤 (HandleDialogueFinished). 통화 밖에서 호출되면 바로
+	// Apply persistent rewards before the phone takes its save snapshot.
+	ApplyReportReward();
+	// Present the reward once the report and its save feedback have closed.
 	const ULCODialogueSubsystem* Dialogue = GetLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>();
 	if (Dialogue && Dialogue->IsDialogueActive())
 	{
@@ -208,7 +220,7 @@ void ULCOPhotoQuestSubsystem::MarkReported()
 	}
 }
 
-void ULCOPhotoQuestSubsystem::GiveReward()
+void ULCOPhotoQuestSubsystem::ApplyReportReward()
 {
 	if (ULCOAchievementSubsystem* Achievements = GetGameInstanceSafe()->GetSubsystem<ULCOAchievementSubsystem>())
 	{
@@ -226,7 +238,11 @@ void ULCOPhotoQuestSubsystem::GiveReward()
 		// Log Test
 		UE_LOG(LogLCOCore, Log, TEXT("[LCOPhotoQuest] Reward: move speed x%.3f (Bonus = %.2f)"), NewMultiplier, SpeedBonus);
 	}
+}
 
+void ULCOPhotoQuestSubsystem::GiveReward()
+{
+	APawn* Player = UGameplayStatics::GetPlayerPawn(GetLocalPlayer()->GetWorld(), 0);
 	if (!RewardDialogueID.IsNone())
 	{
 		ULCODialogueSubsystem* Dialogue = GetLocalPlayer()->GetSubsystem<ULCODialogueSubsystem>();

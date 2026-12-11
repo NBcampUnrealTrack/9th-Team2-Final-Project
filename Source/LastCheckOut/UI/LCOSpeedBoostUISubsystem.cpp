@@ -6,12 +6,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
-#include "Inventory/InventoryComponent.h"
-#include "Item/ItemData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/LCOPlayerCharacter.h"
-#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace
@@ -116,103 +113,31 @@ void ULCOSpeedBoostUISubsystem::BindToPawn(APawn* Pawn)
 	ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(Pawn);
 	if (BoundCharacter.Get() == Character)
 	{
-		BindToQuickSlot(Character ? Character->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr);
 		return;
 	}
 
 	UnbindFromCharacter();
 	BoundCharacter = Character;
-	BindToQuickSlot(Character ? Character->FindComponentByClass<ULCOQuickSlotComponent>() : nullptr);
 	CleanupSpeedBoostPostProcess();
 }
 
 void ULCOSpeedBoostUISubsystem::UnbindFromCharacter()
 {
-	UnbindFromQuickSlot();
 	BoundCharacter.Reset();
-}
-
-void ULCOSpeedBoostUISubsystem::BindToQuickSlot(ULCOQuickSlotComponent* QuickSlot)
-{
-	if (BoundQuickSlot.Get() == QuickSlot)
-	{
-		return;
-	}
-
-	UnbindFromQuickSlot();
-	BoundQuickSlot = QuickSlot;
-
-	if (QuickSlot)
-	{
-		QuickSlot->OnQuickSlotItemUsed.RemoveDynamic(this, &ThisClass::HandleQuickSlotItemUsed);
-		QuickSlot->OnQuickSlotItemUsed.AddDynamic(this, &ThisClass::HandleQuickSlotItemUsed);
-	}
-}
-
-void ULCOSpeedBoostUISubsystem::UnbindFromQuickSlot()
-{
-	if (ULCOQuickSlotComponent* QuickSlot = BoundQuickSlot.Get())
-	{
-		QuickSlot->OnQuickSlotItemUsed.RemoveDynamic(this, &ThisClass::HandleQuickSlotItemUsed);
-	}
-
-	BoundQuickSlot.Reset();
 }
 
 void ULCOSpeedBoostUISubsystem::ResetBuffTracking()
 {
 	RecordedMoveSpeedAmount = 0.f;
-	RecordedStaminaRegenAmount = 0.f;
 	CurrentEdgeBrightness = 0.f;
 	CurrentBrightnessAlpha = 0.f;
 	BrightnessTransitionStartAlpha = 0.f;
 	BrightnessTransitionTargetAlpha = 0.f;
 	BrightnessTransitionElapsed = 0.f;
 	CurrentMoveSpeedContribution = 0.f;
-	CurrentStaminaRegenContribution = 0.f;
 	CurrentGlowColor = FLinearColor::Black;
 	bWasMoveSpeedBuffActive = false;
-	bWasStaminaRegenBuffActive = false;
 	bMoveSpeedFadingOutAfterBuffEnd = false;
-	bStaminaRegenFadingOutAfterBuffEnd = false;
-}
-
-void ULCOSpeedBoostUISubsystem::HandleQuickSlotItemUsed(int32 SlotIndex, FName ItemID)
-{
-	(void)SlotIndex;
-
-	ULCOQuickSlotComponent* QuickSlot = BoundQuickSlot.Get();
-	if (!QuickSlot || ItemID.IsNone())
-	{
-		return;
-	}
-
-	const UInventoryComponent* Inventory = QuickSlot->GetInventory();
-	const FItemData* ItemData = Inventory ? Inventory->GetItemData(ItemID) : nullptr;
-	if (!ItemData)
-	{
-		return;
-	}
-
-	for (const FItemBuffEffect& Effect : ItemData->BuffEffects)
-	{
-		switch (Effect.BuffType)
-		{
-		case EBuffType::MoveSpeed:
-			RecordedMoveSpeedAmount = FMath::Max(0.f, Effect.BuffAmount);
-			bMoveSpeedFadingOutAfterBuffEnd = false;
-			break;
-
-		case EBuffType::StaminaRegenBoost:
-			RecordedStaminaRegenAmount = FMath::Max(0.f, Effect.BuffAmount);
-			bStaminaRegenFadingOutAfterBuffEnd = false;
-			break;
-
-		case EBuffType::None:
-		default:
-			break;
-		}
-	}
 }
 
 void ULCOSpeedBoostUISubsystem::Tick(float DeltaTime)
@@ -249,43 +174,34 @@ bool ULCOSpeedBoostUISubsystem::IsTickable() const
 
 ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::ResolveBuffPostProcessState(float DeltaTime, const ALCOPlayerCharacter* Character)
 {
-	if (!Character)
+	if (!Character || !Character->IsMovingAtSprintSpeed())
 	{
 		ResetBuffTracking();
 		return FBuffPostProcessState();
 	}
 
 	const bool bMoveSpeedBuffActive = Character->IsMoveSpeedBuffActive();
-	const bool bStaminaRegenBuffActive = Character->IsStaminaRegenBuffActive();
 	const float CharacterAlpha = FMath::Clamp(Character->GetMoveSpeedBuffEffectAlpha(), 0.f, 1.f);
-	const float StaminaRegenAlpha = FMath::Clamp(Character->GetStaminaRegenBuffEffectAlpha(), 0.f, 1.f);
 
 	const float MoveSpeedContribution = ResolveMoveSpeedContribution(DeltaTime, Character, bMoveSpeedBuffActive, CharacterAlpha);
-	const float StaminaRegenContribution = ResolveStaminaRegenContribution(DeltaTime, Character, bStaminaRegenBuffActive, StaminaRegenAlpha);
-	const float TargetBrightness = FMath::Clamp(MoveSpeedContribution + StaminaRegenContribution, 0.f, 1.f);
 
 	const bool bMoveSpeedVisible = bMoveSpeedBuffActive || MoveSpeedContribution > KINDA_SMALL_NUMBER;
-	const bool bStaminaRegenVisible = bStaminaRegenBuffActive || StaminaRegenContribution > KINDA_SMALL_NUMBER;
-	const bool bAnyBuffActive = bMoveSpeedBuffActive || bStaminaRegenBuffActive;
-	const FLinearColor TargetGlowColor = ResolveTargetGlowColor(bMoveSpeedVisible, bStaminaRegenVisible);
 	const float ColorInterpSpeed = 1.f / FMath::Max(ColorInterpTime, KINDA_SMALL_NUMBER);
 
-	CurrentEdgeBrightness = TargetBrightness;
-	const float BrightnessAlpha = UpdateBrightnessAlpha(DeltaTime, bAnyBuffActive);
+	CurrentEdgeBrightness = MoveSpeedContribution;
+	const float BrightnessAlpha = UpdateBrightnessAlpha(DeltaTime, bMoveSpeedBuffActive);
+	const FLinearColor TargetGlowColor = bMoveSpeedVisible ? MoveSpeedGlowColor : FLinearColor::Black;
 	CurrentGlowColor = FMath::CInterpTo(CurrentGlowColor, TargetGlowColor, DeltaTime, ColorInterpSpeed);
 
 	bWasMoveSpeedBuffActive = bMoveSpeedBuffActive;
-	bWasStaminaRegenBuffActive = bStaminaRegenBuffActive;
 
 	FBuffPostProcessState State;
 	State.EdgeBrightness = CurrentEdgeBrightness;
 	State.BrightnessAlpha = BrightnessAlpha;
 	State.GlowColor = CurrentGlowColor;
 	State.bHasVisibleBuff = bMoveSpeedVisible
-		|| bStaminaRegenVisible
 		|| CurrentEdgeBrightness > KINDA_SMALL_NUMBER
 		|| BrightnessAlpha > KINDA_SMALL_NUMBER;
-	State.bAnyBuffActive = bAnyBuffActive;
 	return State;
 }
 
@@ -321,45 +237,6 @@ float ULCOSpeedBoostUISubsystem::ResolveMoveSpeedContribution(float DeltaTime, c
 	return FMath::Clamp(CurrentMoveSpeedContribution, 0.f, 1.f);
 }
 
-float ULCOSpeedBoostUISubsystem::ResolveStaminaRegenContribution(float DeltaTime, const ALCOPlayerCharacter* Character, bool bStaminaRegenBuffActive, float StaminaRegenAlpha)
-{
-	float StaminaRegenContribution = CurrentStaminaRegenContribution;
-
-	if (Character && bStaminaRegenBuffActive)
-	{
-		RecordedStaminaRegenAmount = Character->GetStaminaRegenBuffMultiplier();
-		StaminaRegenContribution = FMath::Clamp((RecordedStaminaRegenAmount - 1.f) / FMath::Max(MaxRegenFullBrightnessMultiplier - 1.f, KINDA_SMALL_NUMBER), 0.f, 1.f) * StaminaRegenAlpha;
-		bStaminaRegenFadingOutAfterBuffEnd = false;
-	}
-	else
-	{
-		if (bWasStaminaRegenBuffActive)
-		{
-			bStaminaRegenFadingOutAfterBuffEnd = true;
-		}
-
-		if (bStaminaRegenFadingOutAfterBuffEnd)
-		{
-			const float FadeSpeed = 1.f / SpeedBoostFallbackFadeOutTime;
-			StaminaRegenContribution = FMath::FInterpConstantTo(StaminaRegenContribution, 0.f, DeltaTime, FadeSpeed);
-		}
-		else
-		{
-			StaminaRegenContribution = 0.f;
-		}
-	}
-
-	if (!bStaminaRegenBuffActive && StaminaRegenContribution <= KINDA_SMALL_NUMBER)
-	{
-		StaminaRegenContribution = 0.f;
-		RecordedStaminaRegenAmount = 0.f;
-		bStaminaRegenFadingOutAfterBuffEnd = false;
-	}
-
-	CurrentStaminaRegenContribution = FMath::Clamp(StaminaRegenContribution, 0.f, 1.f);
-	return CurrentStaminaRegenContribution;
-}
-
 float ULCOSpeedBoostUISubsystem::UpdateBrightnessAlpha(float DeltaTime, bool bAnyBuffActive)
 {
 	const float DesiredTargetAlpha = bAnyBuffActive ? 1.f : 0.f;
@@ -387,26 +264,6 @@ float ULCOSpeedBoostUISubsystem::UpdateBrightnessAlpha(float DeltaTime, bool bAn
 	}
 
 	return FMath::Clamp(CurrentBrightnessAlpha, 0.f, 1.f);
-}
-
-FLinearColor ULCOSpeedBoostUISubsystem::ResolveTargetGlowColor(bool bMoveSpeedVisible, bool bStaminaRegenVisible) const
-{
-	if (bMoveSpeedVisible && bStaminaRegenVisible)
-	{
-		return CombinedGlowColor;
-	}
-
-	if (bMoveSpeedVisible)
-	{
-		return MoveSpeedGlowColor;
-	}
-
-	if (bStaminaRegenVisible)
-	{
-		return MaxStaminaGlowColor;
-	}
-
-	return FLinearColor::Black;
 }
 
 void ULCOSpeedBoostUISubsystem::UpdateSpeedBoostPostProcess(const FBuffPostProcessState& State)

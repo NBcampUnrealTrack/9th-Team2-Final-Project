@@ -3,6 +3,13 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Game/LCOWaypointMarker.h"
+#include "Interaction/LCOInteractComponent.h"
+#include "Interaction/LCOPhone.h"
+#include "Item/LCOFieldItem.h"
+#include "Player/LCOSenseComponent.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -11,6 +18,7 @@
 #include "LastCheckOut.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Player/LCOPlayerController.h"
+#include "Player/LCOPlayerInteractionComponent.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 #include "Story/LCOStorySubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
@@ -22,11 +30,64 @@ const FName ULCOTutorialSubsystem::CameraTutorialId(TEXT("Camera"));
 const FName ULCOTutorialSubsystem::NotebookTutorialId(TEXT("Notebook"));
 const FName ULCOTutorialSubsystem::FlashlightTutorialId(TEXT("Flashlight"));
 const FName ULCOTutorialSubsystem::UVLightTutorialId(TEXT("UVLight"));
+const FName ULCOTutorialSubsystem::PhoneSaveTutorialId(TEXT("PhoneSave"));
 
 namespace
 {
 	// 다른 위젯(대화창 등)보다 위
 	constexpr int32 TutorialCardZOrder = 900;
+	const FName SenseTutorialId(TEXT("Sense"));
+	const FName SensePracticePending(TEXT("TUT_SensePracticePending"));
+	const FName TrySenseObjective(TEXT("OBJECTIVE_TUTORIAL_TRY_SENSE"));
+	const FName TakePracticeItemObjective(TEXT("OBJECTIVE_TUTORIAL_TAKE_SENSE_ITEM"));
+
+	ALCOFieldItem* SpawnFallbackSensePracticeItem(const ALCOPhone& Phone, const APawn& Pawn)
+	{
+		UWorld* World = Pawn.GetWorld();
+		UClass* ItemClass = LoadClass<ALCOFieldItem>(nullptr,
+			TEXT("/Game/Data/Items/FieldItem/BP_FieldItem_CanCoffee.BP_FieldItem_CanCoffee_C"));
+		if (!World || !ItemClass) return nullptr;
+
+		FVector Location;
+		if (const FVector* ItemOffset = Phone.GetSensePracticeItemOffset())
+		{
+			Location = Phone.GetActorTransform().TransformPosition(*ItemOffset);
+		}
+		else
+		{
+			const FVector PawnLocation = Pawn.GetActorLocation();
+			const FVector PawnFeet = PawnLocation - FVector(0.f, 0.f, Pawn.GetSimpleCollisionHalfHeight());
+			const FVector PhoneLocation = Phone.GetActorLocation();
+			const FVector ToPlayer = PawnLocation - PhoneLocation;
+			const double HorizontalDistance = ToPlayer.Size2D();
+			const bool bPlayerNearDesk = HorizontalDistance <= 220.0 && FMath::Abs(ToPlayer.Z) < 150.0;
+			const FVector DeskSide = HorizontalDistance > UE_SMALL_NUMBER ? ToPlayer.GetSafeNormal2D() : -Pawn.GetActorForwardVector();
+			Location = PhoneLocation + DeskSide * FMath::Min(HorizontalDistance * 0.75, 115.0);
+			Location.Z = bPlayerNearDesk ? PawnFeet.Z : PhoneLocation.Z - 60.f;
+			FHitResult Floor;
+			const FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(SensePracticePlacement), false, &Pawn);
+			if (World->LineTraceSingleByObjectType(Floor, Location + FVector(0.f, 0.f, 40.f),
+				Location - FVector(0.f, 0.f, bPlayerNearDesk ? 80.f : 120.f), FCollisionObjectQueryParams(ECC_WorldStatic), FloorQuery)
+				&& Floor.ImpactNormal.Z > 0.65f)
+			{
+				Location.Z = Floor.ImpactPoint.Z;
+			}
+			else if (bPlayerNearDesk)
+			{
+				Location = PawnFeet - 30.f * DeskSide;
+			}
+			else
+			{
+				return nullptr;
+			}
+			Location.Z += 8.f;
+		}
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.ObjectFlags |= RF_Transient;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		return World->SpawnActor<ALCOFieldItem>(ItemClass, Location, FRotator::ZeroRotator, SpawnParams);
+	}
 }
 
 void ULCOTutorialSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -43,11 +104,14 @@ void ULCOTutorialSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	if (Loading) Loading->OnLoadingFinished.AddUniqueDynamic(this, &ThisClass::HandleLoadingFinished);
 	FWorldDelegates::OnWorldTickStart.AddUObject(this, &ThisClass::HandleWorldTickStart);
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &ThisClass::HandleWorldCleanup);
 }
 
 void ULCOTutorialSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnWorldTickStart.RemoveAll(this);
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	CleanupSensePractice(true, false);
 	if (UInventoryComponent* Inventory = BoundInventory.Get())
 		Inventory->OnItemAdded.RemoveDynamic(this, &ThisClass::HandleInventoryItemAdded);
 	if (ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>())
@@ -84,6 +148,158 @@ void ULCOTutorialSubsystem::RequestTutorial(FName TutorialId)
 	EnsureTicker();
 }
 
+void ULCOTutorialSubsystem::StartSensePractice(ALCOPhone* Phone, APawn* Pawn)
+{
+	if (!IsValid(Phone) || !IsValid(Pawn) || PracticePhone.IsValid() || HasShownTutorial(SenseTutorialId)) return;
+
+	PracticePhone = Phone;
+	PracticeWorld = Phone->GetWorld();
+	PracticePawn = Pawn;
+	if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		Story->SetStateFlag(SensePracticePending);
+	RequestTutorial(SenseTutorialId);
+}
+
+void ULCOTutorialSubsystem::ResumeSensePractice()
+{
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
+	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	if (PracticePhone.IsValid() || !World || UWorld::RemovePIEPrefix(World->GetMapName()) != TEXT("Test_Hotel")
+		|| !Story || !Story->HasStateFlag(SensePracticePending)) return;
+
+	for (TActorIterator<ALCOPhone> It(World); It; ++It)
+	{
+		if (!It->SupportsWorkSeniorCalls()) continue;
+		PracticePhone = *It;
+		PracticeWorld = World;
+		PracticePawn = Pawn;
+		if (HasShownTutorial(SenseTutorialId)) SpawnSensePracticeItem(PC);
+		else RequestTutorial(SenseTutorialId);
+		break;
+	}
+}
+
+void ULCOTutorialSubsystem::SpawnSensePracticeItem(APlayerController* PC)
+{
+	ALCOPhone* Phone = PracticePhone.Get();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
+	if (!Phone || !World || Phone->GetWorld() != World || PracticeItem.IsValid()) return;
+
+	ULCOSenseComponent* Sense = Pawn->FindComponentByClass<ULCOSenseComponent>();
+	if (!Sense) return;
+
+	ALCOFieldItem* Item = nullptr;
+	for (TActorIterator<ALCOFieldItem> It(World); It; ++It)
+	{
+		if (!It->IsSensePracticeItem()) continue;
+		if (It->IsPickedUp())
+		{
+			if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+				Story->ClearStateFlag(SensePracticePending);
+			return;
+		}
+		Item = *It;
+		break;
+	}
+
+	if (!Item) Item = SpawnFallbackSensePracticeItem(*Phone, *Pawn);
+
+	ULCOInteractComponent* Interaction = Item ? Item->FindComponentByClass<ULCOInteractComponent>() : nullptr;
+	if (!Interaction)
+	{
+		if (Item && !Item->IsSensePracticeItem()) Item->Destroy();
+		return;
+	}
+
+	PracticePawn = Pawn;
+	PracticeSense = Sense;
+	PracticeItem = Item;
+	if (Item->IsSensePracticeItem()) Item->SetSensePracticeState(true, false);
+	else Interaction->SetInteractionEnabled(false);
+	Sense->SetPracticeTarget(Item);
+	Sense->OnSenseUsed.AddUniqueDynamic(this, &ThisClass::HandlePracticeSenseUsed);
+	Item->OnPickedUpDelegate.AddUniqueDynamic(this, &ThisClass::HandlePracticeItemPickedUp);
+	UpdateSensePracticeObjective(TrySenseObjective);
+}
+
+void ULCOTutorialSubsystem::HandlePracticeSenseUsed(bool bSuccess)
+{
+	ALCOFieldItem* Item = PracticeItem.Get();
+	if (!bSuccess || !Item || bPracticeSenseUsed) return;
+
+	bPracticeSenseUsed = true;
+	if (Item->IsSensePracticeItem()) Item->SetSensePracticeState(true, true);
+	else if (ULCOInteractComponent* Interaction = Item->FindComponentByClass<ULCOInteractComponent>())
+		Interaction->SetInteractionEnabled(true);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags |= RF_Transient;
+	ALCOWaypointMarker* Marker = Item->GetWorld()->SpawnActor<ALCOWaypointMarker>(
+		Item->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+	if (Marker)
+	{
+		const ALCOPhone* Phone = PracticePhone.Get();
+		const FVector MarkerOffset = Phone ? Phone->GetSensePracticeMarkerOffset() : FVector(0.f, 0.f, 38.f);
+		Marker->SetTemporaryTarget(Item, MarkerOffset);
+	}
+	PracticeMarker = Marker;
+	UpdateSensePracticeObjective(TakePracticeItemObjective, Marker);
+}
+
+void ULCOTutorialSubsystem::HandlePracticeItemPickedUp(ALCOFieldItem* Item, AActor* Interactor, FName ItemID, int32 Quantity)
+{
+	if (Item != PracticeItem.Get() || Interactor != PracticePawn.Get()) return;
+	if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		Story->ClearStateFlag(SensePracticePending);
+	CleanupSensePractice(false);
+}
+
+void ULCOTutorialSubsystem::UpdateSensePracticeObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker)
+{
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	if (ULCOObjectiveGuideSubsystem* Guide = ULocalPlayer::GetSubsystem<ULCOObjectiveGuideSubsystem>(PC ? PC->GetLocalPlayer() : nullptr))
+		Guide->SetTutorialObjective(ObjectiveKey, Marker);
+}
+
+void ULCOTutorialSubsystem::CleanupSensePractice(bool bDestroyItem, bool bClearObjective)
+{
+	if (ULCOSenseComponent* Sense = PracticeSense.Get())
+	{
+		Sense->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandlePracticeSenseUsed);
+		Sense->SetPracticeTarget(nullptr);
+	}
+	if (ALCOFieldItem* Item = PracticeItem.Get())
+	{
+		Item->OnPickedUpDelegate.RemoveDynamic(this, &ThisClass::HandlePracticeItemPickedUp);
+		if (bDestroyItem)
+		{
+			if (Item->IsSensePracticeItem()) Item->SetSensePracticeState(false, false);
+			else Item->Destroy();
+		}
+	}
+	if (ALCOWaypointMarker* Marker = PracticeMarker.Get()) Marker->Destroy();
+	PracticeItem.Reset();
+	PracticeMarker.Reset();
+	PracticeSense.Reset();
+	PracticePawn.Reset();
+	PracticePhone.Reset();
+	PracticeWorld.Reset();
+	bPracticeSenseUsed = false;
+	if (bClearObjective) UpdateSensePracticeObjective(NAME_None);
+}
+
+void ULCOTutorialSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	if (PracticeWorld.Get() == World)
+	{
+		PendingTutorials.Remove(SenseTutorialId);
+		CleanupSensePractice(false, false);
+	}
+}
+
 void ULCOTutorialSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
 {
 	if (!NotebookTutorialTriggerEntry.IsNone() && Entry.EntryID == NotebookTutorialTriggerEntry)
@@ -99,7 +315,14 @@ void ULCOTutorialSubsystem::HandleInventoryItemAdded(FName ItemID, int32 /*Quant
 
 void ULCOTutorialSubsystem::HandleWorldTickStart(UWorld* World, ELevelTick /*TickType*/, float /*DeltaTime*/)
 {
-	if (World && World->IsGameWorld() && World->GetGameInstance() == GetGameInstance()) BindInventory(World);
+	if (!World || !World->IsGameWorld() || World->GetGameInstance() != GetGameInstance()) return;
+	BindInventory(World);
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	if (PC && PC->GetWorld() == World && !HasShownTutorial(PhoneSaveTutorialId)
+		&& !PendingTutorials.Contains(PhoneSaveTutorialId) && IsNearReportPhone(PC))
+	{
+		RequestTutorial(PhoneSaveTutorialId);
+	}
 }
 
 void ULCOTutorialSubsystem::BindInventory(UWorld* World)
@@ -111,6 +334,10 @@ void ULCOTutorialSubsystem::BindInventory(UWorld* World)
 	if (UInventoryComponent* Previous = BoundInventory.Get())
 		Previous->OnItemAdded.RemoveDynamic(this, &ThisClass::HandleInventoryItemAdded);
 	BoundInventory = Inventory;
+	if (PracticeItem.IsValid() && Pawn && PracticeWorld.Get() == World && PracticePawn.Get() != Pawn)
+	{
+		CleanupSensePractice(true);
+	}
 	if (Inventory)
 	{
 		Inventory->OnItemAdded.AddUniqueDynamic(this, &ThisClass::HandleInventoryItemAdded);
@@ -119,6 +346,7 @@ void ULCOTutorialSubsystem::BindInventory(UWorld* World)
 		{
 			CheckNotebookTutorial();
 			CheckLightTutorials();
+			ResumeSensePractice();
 		}
 	}
 }
@@ -129,6 +357,7 @@ void ULCOTutorialSubsystem::HandleLoadingFinished(bool bSuccess)
 	BindInventory(GetWorld());
 	CheckNotebookTutorial();
 	CheckLightTutorials();
+	ResumeSensePractice();
 }
 
 void ULCOTutorialSubsystem::CheckNotebookTutorial()
@@ -154,6 +383,29 @@ void ULCOTutorialSubsystem::CheckLightTutorials()
 
 	if (QuickSlot->HasFlashlight()) RequestTutorial(FlashlightTutorialId);
 	if (QuickSlot->HasUVLight()) RequestTutorial(UVLightTutorialId);
+}
+
+bool ULCOTutorialSubsystem::IsNearReportPhone(APlayerController* PC) const
+{
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const ULCOObjectiveGuideSubsystem* Guide = ULocalPlayer::GetSubsystem<ULCOObjectiveGuideSubsystem>(PC ? PC->GetLocalPlayer() : nullptr);
+	static const FName ReportCompanyObjective(TEXT("OBJECTIVE_C1_REPORT_COMPANY"));
+	if (!Pawn || !Guide || Guide->GetCurrentObjectiveKeys().FindRef(ELCOObjectiveTrack::Main) != ReportCompanyObjective)
+		return false;
+
+	const ULCOPlayerInteractionComponent* Interaction = Pawn->FindComponentByClass<ULCOPlayerInteractionComponent>();
+	const ULCOInteractComponent* Focus = Interaction ? Interaction->GetFocusedComponent() : nullptr;
+	const AActor* FocusTarget = Focus ? Focus->GetInteractionTarget() : nullptr;
+	constexpr float TutorialDistance = 180.f;
+	for (TActorIterator<ALCOPhone> It(Pawn->GetWorld()); It; ++It)
+	{
+		if (!It->IsMenuOpen() && !It->IsInCall() && It->SupportsWorkSeniorCalls()
+			&& (FocusTarget == *It || FVector::DistSquared(Pawn->GetActorLocation(), It->GetActorLocation()) <= FMath::Square(TutorialDistance)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void ULCOTutorialSubsystem::EnsureTicker()
@@ -225,6 +477,12 @@ bool ULCOTutorialSubsystem::Tick(float DeltaTime)
 				return true;
 			}
 		}
+		if (Id == PhoneSaveTutorialId && !IsNearReportPhone(PC)) return true;
+		if (Id == SenseTutorialId)
+		{
+			if (!PracticePhone.IsValid() || PracticePhone->GetWorld() != PC->GetWorld()) return true;
+			SpawnSensePracticeItem(PC);
+		}
 		ShowCard(PC, Id);
 	}
 	return true;
@@ -240,7 +498,8 @@ void ULCOTutorialSubsystem::ShowCard(APlayerController* PC, FName TutorialId)
 	const FKey InteractKey = ULCOGameSettingsSubsystem::GetBoundKeyForWorld(this, TEXT("Interact"), EKeys::F);
 	const bool bFHeld = (InteractKey != EKeys::LeftMouseButton && PC->IsInputKeyDown(InteractKey))
 		|| PC->IsInputKeyDown(ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Interact")));
-	Card->BeginStandaloneHold(HoldToCloseSeconds, bFHeld, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCardHoldComplete));
+	Card->BeginStandaloneHold(HoldToCloseSeconds, bFHeld, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCardHoldComplete),
+		TutorialId == PhoneSaveTutorialId);
 	Card->AddToViewport(TutorialCardZOrder);
 
 	FInputModeUIOnly InputMode;
@@ -254,6 +513,7 @@ void ULCOTutorialSubsystem::ShowCard(APlayerController* PC, FName TutorialId)
 	if (bPausedByCard) UGameplayStatics::SetGamePaused(PC, true);
 
 	ActiveCard = Card;
+	ActiveTutorialId = TutorialId;
 	ActivePlayerController = PC;
 	bCloseRequested = false;
 
@@ -293,6 +553,12 @@ void ULCOTutorialSubsystem::CloseCard(bool bImmediate)
 		PC->FlushPressedKeys();
 	}
 
+	// The hold used to dismiss the practice card can cross the return to game input.
+	if (!bImmediate && ActiveTutorialId == SenseTutorialId)
+	{
+		if (ALCOPhone* Phone = PracticePhone.Get()) Phone->BlockInteractionAfterCall();
+	}
+	ActiveTutorialId = NAME_None;
 	ActivePlayerController.Reset();
 	bPausedByCard = false;
 	bCloseRequested = false;

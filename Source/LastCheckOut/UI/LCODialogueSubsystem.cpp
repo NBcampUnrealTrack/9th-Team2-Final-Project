@@ -782,9 +782,9 @@ bool ULCODialogueSubsystem::WaitForExternalInput(UObject* Owner, FName DialogueI
 	return DialogueWidget && DialogueWidget->WaitForExternalInput(Owner, DialogueID, NodeID);
 }
 
-void ULCODialogueSubsystem::ResumeExternalInput(UObject* Owner)
+void ULCODialogueSubsystem::ResumeExternalInput(UObject* Owner, bool bCancelDialogue)
 {
-	if (DialogueWidget) DialogueWidget->ResumeExternalInput(Owner);
+	if (DialogueWidget) DialogueWidget->ResumeExternalInput(Owner, bCancelDialogue);
 }
 
 bool ULCODialogueSubsystem::IsWaitingForExternalInput() const

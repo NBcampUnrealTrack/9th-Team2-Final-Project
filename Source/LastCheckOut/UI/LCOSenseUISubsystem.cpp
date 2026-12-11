@@ -208,6 +208,7 @@ void ULCOSenseUISubsystem::BindToPawn(APawn* Pawn)
 	{
 		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
 		Character->GetSenseComponent()->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseWaveFinished.AddUniqueDynamic(this, &ThisClass::HandleSenseWaveFinished);
 		UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] Bound OnSenseUsed to %s"), *GetNameSafe(Character));
 	}
 
@@ -222,6 +223,7 @@ void ULCOSenseUISubsystem::UnbindFromCharacter()
 	if (ALCOPlayerCharacter* Character = BoundCharacter.Get(); Character && Character->GetSenseComponent())
 	{
 		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseWaveFinished.RemoveDynamic(this, &ThisClass::HandleSenseWaveFinished);
 	}
 
 	BoundCharacter.Reset();
@@ -365,9 +367,11 @@ void ULCOSenseUISubsystem::HandleSenseUsed(bool bSuccess)
 {
 	UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] OnSenseUsed received. Success=%s"), bSuccess ? TEXT("true") : TEXT("false"));
 	StartSensePostProcessEffect();
+}
 
-	// 파동이 감지할 대상이 없을 때만 독백을 표시한다.
-	if (!bSuccess && !SenseFailMonologueKey.IsNone())
+void ULCOSenseUISubsystem::HandleSenseWaveFinished(bool bRevealedTarget)
+{
+	if (!bRevealedTarget && !SenseFailMonologueKey.IsNone())
 	{
 		ULCOMonologueSubsystem::ShowMonologueByKey(BoundPlayerController.Get(), SenseFailMonologueKey);
 	}
@@ -707,7 +711,7 @@ void ULCOSenseUISubsystem::UpdateSenseRevealGrading(float DeltaTime)
 {
 	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
 	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
-	constexpr float HoldDesaturation = 0.82f;
+	constexpr float HoldDesaturation = 1.f;
 	const float Target = Sense && Sense->HasRevealedTargetsInHold() ? HoldDesaturation : 0.f;
 	const float FadeDuration = Sense ? Sense->GetRevealFadeDuration() : 3.f;
 	const float Rate = Target > 0.f ? 3.5f : HoldDesaturation / FadeDuration;

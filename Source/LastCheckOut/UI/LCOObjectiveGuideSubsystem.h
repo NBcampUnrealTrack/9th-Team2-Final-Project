@@ -62,6 +62,7 @@ public:
 	ULCOObjectiveGuideSubsystem();
 	UFUNCTION(BlueprintCallable, Category = "LCO|ObjectiveGuide")
 	void SetTrackedTrack(ELCOObjectiveTrack Track);
+	void SetTutorialObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker = nullptr);
 	bool IsObjectiveTrackingLocked() const;
 	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
 	ELCOObjectiveTrack GetTrackedTrack() const { return TrackedTrack; }
@@ -128,7 +129,7 @@ private:
 
 	// 상태가 바뀔 때마다 호출: 표시 중이면 달성 확인, 아니면 다음에 표시할 마커를 고름
 	void RefreshGuide();
-	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None);
+	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None, bool bSyncNotebook = true);
 	void RecordObjectiveKey(FName Key, bool bFromDefinition = false);
 	const FLCOObjectiveDefinition* FindObjectiveDefinition(FName Key) const;
 	bool HasObjectiveDefinitions(ELCOObjectiveTrack Track) const;
@@ -201,6 +202,9 @@ private:
 
 	// 지금 표시 중인 마커
 	TWeakObjectPtr<ALCOWaypointMarker> ActiveMarker;
+	TWeakObjectPtr<ALCOWaypointMarker> TutorialMarker;
+	FName TutorialObjectiveKey;
+	TWeakObjectPtr<UWorld> TutorialObjectiveWorld;
 
 	TWeakObjectPtr<UInventoryComponent> BoundInventory;
 

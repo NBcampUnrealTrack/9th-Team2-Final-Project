@@ -246,12 +246,15 @@ void ULCOSenseComponent::ActivateSense()
 		LCOAudio::PlayGameplaySound2D(this, SenseActivateSound);
 	}
 
+	bSenseWaveAwaitingResult = true;
+	bSenseWaveRevealedTarget = HasRevealedTargets();
 	const bool bSuccess = StartSenseWave();
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOSenseComponent] Sense %s, charges %d/%d"),
 		bSuccess ? TEXT("Targets found") : TEXT("No targets"), CurrentSenseCharges, MaxSenseCharges);
 
 	OnSenseUsed.Broadcast(bSuccess);
+	UpdateSenseWave();
 }
 
 namespace
@@ -356,6 +359,12 @@ bool ULCOSenseComponent::StartSenseWave()
 	const int32 PreviousTargetCount = PendingSenseTargets.Num();
 
 	const bool bOutdoor = UWorld::RemovePIEPrefix(World->GetMapName()) == TEXT("Test_OutdoorSetting");
+	if (AActor* Target = PracticeTarget.Get())
+	{
+		const double Distance = FVector::Dist2D(ScanOrigin, Target->GetActorLocation());
+		const double ArrivalDelay = SenseScanDuration * FMath::Min(Distance / Radius, 1.0);
+		PendingSenseTargets.Add({ Target, nullptr, Now + ArrivalDelay, false });
+	}
 	const auto GetArrival = [&](const FVector& Location) -> TOptional<double>
 	{
 		const double Height = Location.Z - ScanOrigin.Z;
@@ -399,7 +408,7 @@ bool ULCOSenseComponent::StartSenseWave()
 		});
 		if ((!bActorTarget && PhotoPoints.IsEmpty()) || (!bOutdoor && IsAboveSenseFloor(*World, Actor, *Player, ScanOrigin.Z, Location))) continue;
 
-		if (bActorTarget) PendingSenseTargets.Add({ &Actor, nullptr, Arrival.GetValue(), false });
+		if (bActorTarget && PracticeTarget.Get() != &Actor) PendingSenseTargets.Add({ &Actor, nullptr, Arrival.GetValue(), false });
 		for (ULCOCameraCapturePointComponent* Point : PhotoPoints)
 		{
 			PendingSenseTargets.Add({ &Actor, Point, Arrival.GetValue(), true });
@@ -415,7 +424,6 @@ bool ULCOSenseComponent::StartSenseWave()
 	{
 		Timers.SetTimer(SenseRevealTimer, this, &ThisClass::UpdateSenseWave, 0.05f, true);
 	}
-	UpdateSenseWave();
 	return true;
 }
 
@@ -497,7 +505,10 @@ void ULCOSenseComponent::UpdateSenseWave()
 			}
 			else
 			{
-				const ELCOSenseOutlineKind Kind = GetSenseActorKind(*Actor, *Player, Notebook);
+				const ALCOFieldItem* PracticeItem = PracticeTarget.Get() == Actor ? Cast<ALCOFieldItem>(Actor) : nullptr;
+				const ELCOSenseOutlineKind Kind = PracticeItem && !PracticeItem->IsHidden() && !PracticeItem->IsPickedUp()
+					? GetSenseItemKind(*Player, Notebook, PracticeItem->GetItemID())
+					: GetSenseActorKind(*Actor, *Player, Notebook);
 				if (Kind == ELCOSenseOutlineKind::None) continue;
 				if (const ALCOInspectSpot* InspectSpot = Cast<ALCOInspectSpot>(Actor))
 				{
@@ -508,7 +519,8 @@ void ULCOSenseComponent::UpdateSenseWave()
 				}
 				else
 				{
-					AddSenseOutline(*Actor, HoldUntil, Kind);
+					const double TargetHoldUntil = PracticeTarget.Get() == Actor ? TNumericLimits<double>::Max() : HoldUntil;
+				AddSenseOutline(*Actor, TargetHoldUntil, Kind);
 				}
 			}
 		} while (!PendingSenseTargets.IsEmpty() && PendingSenseTargets.Last().RevealTime <= Now);
@@ -517,6 +529,15 @@ void ULCOSenseComponent::UpdateSenseWave()
 	if (PendingSenseTargets.IsEmpty() && RevealedPrimitives.IsEmpty() && RevealedPhotoPoints.IsEmpty())
 	{
 		World->GetTimerManager().ClearTimer(SenseRevealTimer);
+	}
+	if (bSenseWaveAwaitingResult)
+	{
+		bSenseWaveRevealedTarget |= HasRevealedTargets();
+		if (PendingSenseTargets.IsEmpty())
+		{
+			bSenseWaveAwaitingResult = false;
+			OnSenseWaveFinished.Broadcast(bSenseWaveRevealedTarget);
+		}
 	}
 }
 
@@ -564,6 +585,8 @@ void ULCOSenseComponent::ClearSenseHighlights()
 		ULCOInteractComponent::RemoveSenseOutline(Entry.Key);
 	}
 	PendingSenseTargets.Reset();
+	bSenseWaveAwaitingResult = false;
+	bSenseWaveRevealedTarget = false;
 	RevealedPrimitives.Reset();
 	RevealedPhotoPoints.Reset();
 }

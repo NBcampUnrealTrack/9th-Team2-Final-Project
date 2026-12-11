@@ -61,6 +61,7 @@ bool ULCOObjectiveGuideSubsystem::IsObjectiveTrackingLocked() const
 
 void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 {
+	if (!TutorialObjectiveKey.IsNone() && TutorialObjectiveWorld == ActiveWorld) return;
 	if (Track != ELCOObjectiveTrack::Main && IsObjectiveTrackingLocked()) return;
 	if (!GetObjectiveTracks().Contains(Track)) return;
 	if (TrackedTrack == Track) return;
@@ -311,6 +312,12 @@ void ULCOObjectiveGuideSubsystem::PlayerControllerChanged(APlayerController* New
 
 void ULCOObjectiveGuideSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
+	if (TutorialObjectiveWorld.Get() == World)
+	{
+		TutorialObjectiveWorld.Reset();
+		TutorialObjectiveKey = NAME_None;
+		TutorialMarker.Reset();
+	}
 	// 맵이 바뀌면 전부 사라짐
 	if (ActiveWorld.Get() == World || (GuideWidget && GuideWidget->GetWorld() == World))
 	{
@@ -348,7 +355,7 @@ void ULCOObjectiveGuideSubsystem::TryStartForWorld(UWorld* World)
 	TArray<ALCOWaypointMarker*> Found;
 	for (TActorIterator<ALCOWaypointMarker> It(World); It; ++It)
 	{
-		Found.Add(*It);
+		if (!It->HasAnyFlags(RF_Transient)) Found.Add(*It);
 	}
 
 	// Order 순 (같으면 이름 순으로 항상 같은 결과)
@@ -466,6 +473,14 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 	}
 }
 
+void ULCOObjectiveGuideSubsystem::SetTutorialObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker)
+{
+	TutorialObjectiveKey = ObjectiveKey;
+	TutorialMarker = Marker;
+	TutorialObjectiveWorld = !ObjectiveKey.IsNone() && GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	RefreshGuide();
+}
+
 void ULCOObjectiveGuideSubsystem::RefreshGuide()
 {
 	UWorld* World = ActiveWorld.Get();
@@ -479,6 +494,12 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	TGuardValue<bool> RefreshGuard(bRefreshing, true);
 	if (IsLoadingScreenActive()) { bWaitingForLoading = true; return; }
 	bWaitingForLoading = false;
+	if (!TutorialObjectiveKey.IsNone() && TutorialObjectiveWorld.Get() == World)
+	{
+		if (DisplayedObjectiveKey != TutorialObjectiveKey || ActiveMarker != TutorialMarker) RemoveGuideWidget();
+		if (!GuideWidget) ShowMarker(TutorialMarker.Get(), TutorialObjectiveKey, false);
+		return;
+	}
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(World) : nullptr;
 	if (APawn* Pawn = PC ? PC->GetPawn() : nullptr)
@@ -592,7 +613,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	if (!GuideWidget && !KeyToShow.IsNone()) ShowMarker(MarkerToShow, KeyToShow);
 }
 
-void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey)
+void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey, bool bSyncNotebook)
 {
 	UWorld* World = ActiveWorld.Get();
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -626,7 +647,7 @@ void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName O
 	bShownGuideInActiveWorld = true;
 
 	// 화면에 표시되는 목표를 수첩 목표 탭에도 추가
-	SyncNotebookObjectives(Marker);
+	if (bSyncNotebook) SyncNotebookObjectives(Marker);
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Guide shown: %s (Order %d, %s)"),
 		*DisplayedObjectiveKey.ToString(), Marker ? Marker->GetOrder() : -1, *World->GetMapName());

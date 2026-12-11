@@ -59,6 +59,8 @@ private:
 
 	UFUNCTION()
 	void HandleSenseUsed(bool bSuccess);
+	UFUNCTION()
+	void HandleSenseWaveFinished(bool bRevealedTarget);
 
 	void StartSensePostProcessEffect();
 	void UpdateSensePostProcessEffect(float DeltaTime);

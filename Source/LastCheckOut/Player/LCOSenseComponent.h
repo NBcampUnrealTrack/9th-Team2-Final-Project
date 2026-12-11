@@ -19,6 +19,7 @@ enum class ELCOSenseOutlineKind : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseUsed, bool, bSuccess);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseWaveFinished, bool, bRevealedTarget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges);
 
 /**
@@ -62,6 +63,7 @@ public:
 	float GetSenseRechargeInterval() const { return SenseRechargeInterval; }
 	bool HasRevealedTargets() const { return !RevealedPrimitives.IsEmpty() || !RevealedPhotoPoints.IsEmpty(); }
 	bool HasRevealedTargetsInHold() const;
+	void SetPracticeTarget(AActor* Target) { PracticeTarget = Target; }
 	float GetRevealFadeDuration() const { return FMath::Max(SenseRevealFadeDuration, 0.1f); }
 	float GetRevealOpacity(double HoldUntil) const;
 
@@ -101,6 +103,8 @@ public:
 	// 감각을 사용했을 때 (true: 강조할 대상이 있음, false: 대상 없음). 의심도 등 후속 처리는 구독해서 처리
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseUsed OnSenseUsed;
+
+	FOnLCOSenseWaveFinished OnSenseWaveFinished;
 
 	// Tab을 눌렀지만 쓸 수 없을 때 (true: 횟수 0, false: 스태미나 부족). 메뉴 / 숨기 등으로 막힌 경우는 호출 안 됨
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
@@ -181,7 +185,10 @@ private:
 	};
 
 	FVector ScanOrigin = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> PracticeTarget;
 	TArray<FSenseWaveTarget> PendingSenseTargets;
+	bool bSenseWaveAwaitingResult = false;
+	bool bSenseWaveRevealedTarget = false;
 	struct FRevealedPrimitive
 	{
 		double HoldUntil = 0.0;

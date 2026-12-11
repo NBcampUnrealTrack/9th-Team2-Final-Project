@@ -281,6 +281,26 @@ namespace
 			Pen.Lines(H, 0.8f, 1.6f);
 			break;
 		}
+		case ELCOTutorialPicto::SavePhone:
+		{
+			TArray<FVector2D> Receiver { FVector2D(34.f, 23.f) };
+			auto AppendCurve = [&Receiver](const FVector2D& Control, const FVector2D& End)
+			{
+				TArray<FVector2D> Points = FPicPen::QuadPts(Receiver.Last(), Control, End);
+				Points.RemoveAt(0);
+				Receiver.Append(Points);
+			};
+			AppendCurve(FVector2D(21.f, 24.f), FVector2D(22.f, 38.f));
+			AppendCurve(FVector2D(27.f, 80.f), FVector2D(73.f, 96.f));
+			AppendCurve(FVector2D(90.f, 101.f), FVector2D(93.f, 92.f));
+			AppendCurve(FVector2D(99.f, 78.f), FVector2D(90.f, 75.f));
+			Receiver.Append({ FVector2D(76.f, 69.f), FVector2D(69.f, 76.f) });
+			AppendCurve(FVector2D(50.f, 69.f), FVector2D(41.f, 52.f));
+			AppendCurve(FVector2D(50.f, 46.f), FVector2D(48.f, 41.f));
+			AppendCurve(FVector2D(42.f, 22.f), Receiver[0]);
+			Pen.Loop(MoveTemp(Receiver), 0.85f, 3.5f);
+			break;
+		}
 		case ELCOTutorialPicto::Next:	// 24 단위
 			Pen.Lines({ FVector2D(9.f, 5.f), FVector2D(16.f, 12.f), FVector2D(9.f, 19.f) }, 0.3f, 1.8f);
 			break;
@@ -584,6 +604,34 @@ void ULCOPhoneOverlayWidget::ConfigureFade()
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+void ULCOPhoneOverlayWidget::BeginFadeToBlack(float Duration)
+{
+	BackdropFadeDuration = Duration;
+	BackdropFadeElapsed = 0.f;
+	SetFadeOpacity(Duration > 0.f ? 0.f : 1.f);
+}
+
+void ULCOPhoneOverlayWidget::ShowSaveSuccess(bool bKeepBlackAfterNotice)
+{
+	if (!Background || SaveBadge) return;
+	bKeepBlackAfterSaveNotice = bKeepBlackAfterNotice;
+
+	SaveBadge = WidgetTree->ConstructWidget<UHorizontalBox>();
+	SaveCheck = MakeText(FText::AsCultureInvariant(TEXT("\u2713")), nullptr, 24.f, 1.f);
+	SaveCheck->SetColorAndOpacity(FLinearColor(0.92f, 0.80f, 0.58f));
+	FontBody = LoadObject<UObject>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"));
+	SaveLabel = MakeText(ResolveUIText(TEXT("PHONE_SAVE_COMPLETED"),
+		NSLOCTEXT("LCOPhoneOverlay", "SaveCompleted", "저장됨")), FontBody.Get(), 20.f, 1.f);
+	SaveBadge->AddChildToHorizontalBox(SaveCheck)->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+	SaveBadge->AddChildToHorizontalBox(SaveLabel)->SetVerticalAlignment(VAlign_Center);
+	SaveCheck->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	SaveBadge->SetRenderOpacity(0.f);
+	Background->SetHorizontalAlignment(HAlign_Right);
+	Background->SetVerticalAlignment(VAlign_Top);
+	Background->SetPadding(FMargin(32.f, 30.f));
+	Background->SetContent(SaveBadge);
+}
+
 FText ULCOPhoneOverlayWidget::ResolveUIText(const TCHAR* Key, const FText& Fallback) const
 {
 	const UGameInstance* GameInstance = GetGameInstance();
@@ -666,12 +714,15 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 	Pictogram->SetPicto(Picto);
 	TileSize->SetContent(Pictogram);
 	Tile->AddChildToOverlay(TileSize);
-	UTextBlock* NumberText = MakeText(FText::FromString(FString::Printf(TEXT("%02d"), Number)), FontBody, 9.f, 0.55f);
-	if (UOverlaySlot* NumSlot = Tile->AddChildToOverlay(NumberText))
+	if (Picto != ELCOTutorialPicto::SavePhone)
 	{
-		NumSlot->SetHorizontalAlignment(HAlign_Left);
-		NumSlot->SetVerticalAlignment(VAlign_Top);
-		NumSlot->SetPadding(FMargin(8.f, -4.f, 0.f, 0.f));
+		UTextBlock* NumberText = MakeText(FText::FromString(FString::Printf(TEXT("%02d"), Number)), FontBody, 9.f, 0.55f);
+		if (UOverlaySlot* NumSlot = Tile->AddChildToOverlay(NumberText))
+		{
+			NumSlot->SetHorizontalAlignment(HAlign_Left);
+			NumSlot->SetVerticalAlignment(VAlign_Top);
+			NumSlot->SetPadding(FMargin(8.f, -4.f, 0.f, 0.f));
+		}
 	}
 	if (UVerticalBoxSlot* TileSlot = Step->AddChildToVerticalBox(Tile))
 	{
@@ -800,6 +851,15 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			{ Label(CombineTab) },
 			Text(TEXT("PHONE_TUT_NOTEBOOK_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Cap", "관련 있는 단서 연결")),
 			Text(TEXT("PHONE_TUT_NOTEBOOK_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Sub", "단서 두 개를 이어\n새 추리를 만드세요.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::PhoneSaveTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_SAVE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "SaveTitle", "저장하기"));
+		Steps.Add({ ELCOTutorialPicto::SavePhone,
+			{ MakeKeyCap(ResolveKeyText(TEXT("Interact"), EKeys::F)) },
+			Text(TEXT("PHONE_TUT_SAVE_CAP"), NSLOCTEXT("LCOPhoneTutorial", "SaveCap", "전화기로 저장")),
+			Text(TEXT("PHONE_TUT_SAVE_SUB"), NSLOCTEXT("LCOPhoneTutorial", "SaveSub",
+				"「회사에 전화한다」를 선택하세요.\n이어서 저장 슬롯을 고르세요.")) });
 	}
 	else if (TutorialId == ULCOTutorialSubsystem::FlashlightTutorialId)
 	{
@@ -981,10 +1041,11 @@ void ULCOPhoneOverlayWidget::SetHoldProgress(float Progress)
 // =====================================================================
 // 단독 팝업 (카메라·수첩 튜토리얼): 카드가 직접 F 홀드를 받아 닫힘
 // =====================================================================
-void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete)
+void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete, bool bFinishOnRelease)
 {
 	bStandalone = true;
 	bStandaloneWaitRelease = bWaitRelease;
+	bStandaloneFinishOnRelease = bFinishOnRelease;
 	bStandaloneHolding = false;
 	bStandaloneDone = false;
 	StandaloneHoldSeconds = FMath::Max(0.01f, InHoldSeconds);
@@ -998,6 +1059,26 @@ void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWait
 void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (BackdropFadeDuration > 0.f)
+	{
+		BackdropFadeElapsed += InDeltaTime;
+		SetFadeOpacity(Smooth(BackdropFadeElapsed / BackdropFadeDuration));
+		if (BackdropFadeElapsed >= BackdropFadeDuration) BackdropFadeDuration = 0.f;
+	}
+	if (SaveBadge)
+	{
+		SaveSuccessElapsed += InDeltaTime;
+		const float Intro = Smooth(SaveSuccessElapsed / 0.22f);
+		SaveBadge->SetRenderOpacity(Intro);
+		SaveLabel->SetRenderOpacity(Smooth((SaveSuccessElapsed - 0.08f) / 0.18f));
+		const float CheckScale = FMath::Lerp(0.65f, 1.f, Intro) + 0.14f * FMath::Sin(PI * Intro);
+		SaveCheck->SetRenderScale(FVector2D(CheckScale, CheckScale));
+		constexpr float ReturnFadeSeconds = 0.45f;
+		const float Fade = Smooth((SaveSuccessDuration - SaveSuccessElapsed) / ReturnFadeSeconds);
+		if (bKeepBlackAfterSaveNotice) SaveBadge->SetRenderOpacity(Intro * Fade);
+		else SetFadeOpacity(Fade);
+		return;
+	}
 	const bool bWasReady = IsTutorialInputReady();
 	UpdateTutorialFade(InDeltaTime);
 	// Do not count a fade-completion frame toward a hold.
@@ -1011,7 +1092,7 @@ void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	{
 		bStandaloneDone = true;
 		bStandaloneHolding = false;
-		OnStandaloneHoldComplete.ExecuteIfBound();
+		if (!bStandaloneFinishOnRelease) OnStandaloneHoldComplete.ExecuteIfBound();
 	}
 }
 
@@ -1043,6 +1124,11 @@ FReply ULCOPhoneOverlayWidget::NativeOnKeyUp(const FGeometry& InGeometry, const 
 		bStandaloneHolding = false;
 		StandaloneHeldSeconds = 0.f;
 		if (!bStandaloneDone) SetHoldProgress(0.f);
+		else if (bStandaloneFinishOnRelease)
+		{
+			bStandaloneFinishOnRelease = false;
+			OnStandaloneHoldComplete.ExecuteIfBound();
+		}
 	}
 	return FReply::Handled();
 }

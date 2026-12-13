@@ -30,6 +30,10 @@ struct FLCOActorSaveState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|WorldState")
 	bool bIsLocked = false;
 
+	// Doors that persist a partly open position separately from a full opening.
+	UPROPERTY()
+	bool bIsPartiallyOpen = false;
+
 	// 트리거 등: 켜짐
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LCO|WorldState")
 	bool bIsEnabled = true;

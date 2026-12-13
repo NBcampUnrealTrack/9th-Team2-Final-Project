@@ -167,6 +167,7 @@ private:
 	void ShowDarkMapImage(UTexture2D* LegacyTexture);
 	FVector2D PlanUVToMapPixel(const FVector2D& UV) const;
 	void RebuildRoomLabels();
+	void AddTransportMarkers(const FLCONotebookMapFloor& Floor);
 	void AddRoomLabel(const FLCONotebookMapFloor& Floor, const FLCOMapRoomLabel& Label, FName Language);
 	void AddIndexedRoom(FName Key, const FText& Name, const FBox2D& Region);
 	void NavigateRoomIndex(int32 Direction);
@@ -313,6 +314,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> NoMapText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> BasementUnknownPanel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ClosePrimaryKey;

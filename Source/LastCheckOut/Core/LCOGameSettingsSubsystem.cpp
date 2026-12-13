@@ -514,6 +514,7 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 	SuperLowest.VSMLocalLodBias = 2;
 	SuperLowest.SkeletalMeshLODBias = 1;
 	SuperLowest.bHairStrands = false;
+	SuperLowest.bPointLightShadows = false;
 	SuperLowest.bVirtualShadowMaps = false;
 	SuperLowest.CSMMaxCascades = 3;
 	SuperLowest.bRayTracing = false;
@@ -618,6 +619,7 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	SetPresetCVar(TEXT("r.Streaming.PoolSize"), Data->StreamingPoolSize);
 	SetPresetCVar(TEXT("r.VT.PoolSizeScale"), Data->VirtualTexturePoolSizeScale);
 	SetPresetCVar(TEXT("r.HairStrands.Strands"), Data->bHairStrands ? 1 : 0);
+	SetPresetCVar(TEXT("r.AllowPointLightCubemapShadows"), Data->bPointLightShadows ? 1 : 0);
 	// DefaultEngine.ini의 프로젝트 설정 우선순위가 있어도 선택한 프리셋을 반영한다.
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
 	{
@@ -887,10 +889,10 @@ void ULCOGameSettingsSubsystem::LogAppliedGraphics(const TCHAR* Context) const
 		*GetCVarString(TEXT("sg.GlobalIlluminationQuality")), *GetCVarString(TEXT("sg.ReflectionQuality")), *GetCVarString(TEXT("sg.PostProcessQuality")),
 		*GetCVarString(TEXT("sg.TextureQuality")), *GetCVarString(TEXT("sg.EffectsQuality")), *GetCVarString(TEXT("sg.FoliageQuality")),
 		*GetCVarString(TEXT("sg.ShadingQuality")));
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   cvar: ScreenPercentage = %s, Streaming.Boost = %s, Streaming.PoolSize = %s, MaxAnisotropy = %s, foliage.DensityScale = %s, grass.DensityScale = %s, ViewDistanceScale = %s"),
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   cvar: ScreenPercentage = %s, Streaming.Boost = %s, Streaming.PoolSize = %s, MaxAnisotropy = %s, foliage.DensityScale = %s, grass.DensityScale = %s, ViewDistanceScale = %s, AllowPointLightCubemapShadows = %s"),
 		*GetCVarString(TEXT("r.ScreenPercentage")), *GetCVarString(TEXT("r.Streaming.Boost")), *GetCVarString(TEXT("r.Streaming.PoolSize")),
 		*GetCVarString(TEXT("r.MaxAnisotropy")), *GetCVarString(TEXT("foliage.DensityScale")), *GetCVarString(TEXT("grass.DensityScale")),
-		*GetCVarString(TEXT("r.ViewDistanceScale")));
+		*GetCVarString(TEXT("r.ViewDistanceScale")), *GetCVarString(TEXT("r.AllowPointLightCubemapShadows")));
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   render: Lumen.DiffuseIndirect.Allow = %s, Lumen.Reflections.Allow = %s, Shadow.Virtual.Enable = %s, AntiAliasingMethod = %s, MipBias = %s"),
 		*GetCVarString(TEXT("r.Lumen.DiffuseIndirect.Allow")), *GetCVarString(TEXT("r.Lumen.Reflections.Allow")), *GetCVarString(TEXT("r.Shadow.Virtual.Enable")),
 		*GetCVarString(TEXT("r.AntiAliasingMethod")), *GetCVarString(TEXT("r.Streaming.MipBias")));

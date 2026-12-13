@@ -532,7 +532,7 @@ ELCOCaretakerState ALCOCaretakerAIController::LevelToState(ELCOSuspicionLevel Le
 bool ALCOCaretakerAIController::BeginInterrogation(APawn* Player)
 {
 	ALCONPCBase* NPC = Cast<ALCONPCBase>(GetPawn());
-	if (!NPC || !Player || NPC->IsInConversation())
+	if (!NPC || !Player || NPC->IsInConversation() || NPC->IsConversationBlockedByTutorial())
 	{
 		return false;
 	}

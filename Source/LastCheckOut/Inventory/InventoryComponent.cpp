@@ -361,6 +361,12 @@ bool UInventoryComponent::UseItem(FName ItemID)
 				return false;
 			}
 
+			// 같은 아이템의 효과가 아직 남아 있으면 다시 먹을 수 없음 (다른 아이템은 가능)
+			if (Character->HasTimedBuffFromSource(ItemID))
+			{
+				return false;
+			}
+
 			// 아이템에 등록된 모든 버프 효과를 순회
 			bool bAppliedAny = false;
 			for (const FItemBuffEffect& Effect : ItemData->BuffEffects)

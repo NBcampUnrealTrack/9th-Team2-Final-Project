@@ -2,7 +2,10 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/SizeBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -236,6 +239,69 @@ void ULCONotebookListItemWidget::SetSubtitle(const FText& InSubtitle)
 
 	Txt_Sub->SetText(InSubtitle);
 	Txt_Sub->SetVisibility(InSubtitle.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void ULCONotebookListItemWidget::ConfigureObjectiveLine(float Pitch, const FSlateFontInfo& Font, const FSlateColor& Color)
+{
+	if (!WidgetTree || !Btn_Item || !Txt_Title) return;
+	// Reuse the template's selection/focus brushes and button events, removing its variable padding.
+	USizeBox* Bounds = WidgetTree->ConstructWidget<USizeBox>();
+	Bounds->SetHeightOverride(Pitch);
+	Bounds->SetClipping(EWidgetClipping::ClipToBounds);
+	UOverlay* Layers = WidgetTree->ConstructWidget<UOverlay>();
+	Bounds->SetContent(Layers);
+	WidgetTree->RootWidget = Bounds;
+	for (UImage* Image : {Img_Selected.Get(), Img_Focus.Get()})
+	{
+		if (!Image) continue;
+		Image->RemoveFromParent();
+		UOverlaySlot* Layer = Layers->AddChildToOverlay(Image);
+		Layer->SetHorizontalAlignment(HAlign_Fill);
+		Layer->SetVerticalAlignment(VAlign_Fill);
+	}
+	Btn_Item->RemoveFromParent();
+	FButtonStyle Style = Btn_Item->GetStyle();
+	Style.NormalPadding = Style.PressedPadding = FMargin(0.f);
+	Btn_Item->SetStyle(Style);
+	UOverlaySlot* ButtonSlot = Layers->AddChildToOverlay(Btn_Item);
+	ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
+	ButtonSlot->SetVerticalAlignment(VAlign_Fill);
+	UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Btn_Item->SetContent(Content);
+	if (UButtonSlot* ContentSlot = Cast<UButtonSlot>(Content->Slot))
+	{
+		ContentSlot->SetPadding(FMargin(0.f));
+		ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+		ContentSlot->SetVerticalAlignment(VAlign_Top);
+	}
+	if (bShowCheckbox)
+	{
+		USizeBox* CheckBounds = WidgetTree->ConstructWidget<USizeBox>();
+		CheckBounds->SetWidthOverride(Pitch * 0.65f);
+		CheckBounds->SetHeightOverride(Pitch);
+		UOverlay* Check = WidgetTree->ConstructWidget<UOverlay>();
+		CheckBounds->SetContent(Check);
+		for (UImage* Image : {Img_CheckBox.Get(), Img_CheckMark.Get()})
+		{
+			if (!Image) continue;
+			Image->RemoveFromParent();
+			UOverlaySlot* CheckImageSlot = Check->AddChildToOverlay(Image);
+			CheckImageSlot->SetHorizontalAlignment(HAlign_Center);
+			CheckImageSlot->SetVerticalAlignment(VAlign_Center);
+		}
+		Content->AddChild(CheckBounds);
+	}
+	Txt_Title->RemoveFromParent();
+	Txt_Title->SetFont(Font);
+	Txt_Title->SetColorAndOpacity(Color);
+	Txt_Title->SetMargin(FMargin(0.f));
+	Txt_Title->SetAutoWrapText(false);
+	Txt_Title->SetWrapTextAt(0.f);
+	Txt_Title->SetLineHeightPercentage(1.f);
+	Txt_Title->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	UHorizontalBoxSlot* TitleSlot = Content->AddChildToHorizontalBox(Txt_Title);
+	TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TitleSlot->SetVerticalAlignment(VAlign_Top);
 }
 
 void ULCONotebookListItemWidget::SetCheckboxVisible(bool bInVisible)

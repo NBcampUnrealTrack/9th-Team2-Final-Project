@@ -161,7 +161,7 @@ void ULCOSenseWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	const ALCOPlayerCharacter* BoundPlayer = BoundCharacter.Get();
 	const ULCOSenseComponent* Sense = BoundPlayer ? BoundPlayer->GetSenseComponent() : nullptr;
-	const bool bHasPhotoMarkers = Sense && !Sense->GetRevealedPhotoPoints().IsEmpty();
+	const bool bHasPhotoMarkers = Sense && (!Sense->GetRevealedPhotoPoints().IsEmpty() || Sense->HasActiveDetectPings());
 	if (bHasPhotoMarkers || bHadPhotoMarkers)
 	{
 		if (const TSharedPtr<SWidget> Widget = GetCachedWidget())
@@ -270,28 +270,89 @@ int32 ULCOSenseWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
 	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
 	const APlayerController* PC = GetOwningPlayer();
-	if (!PC || !Sense || Sense->GetRevealedPhotoPoints().IsEmpty()) return BaseLayer;
+	if (!PC || !Sense || (Sense->GetRevealedPhotoPoints().IsEmpty() && !Sense->HasActiveDetectPings())) return BaseLayer;
 
 	const FGeometry Viewport = UWidgetLayoutLibrary::GetViewportWidgetGeometry(this);
-	const int32 MarkerLayer = BaseLayer + 1;
+	const int32 GlowLayer = BaseLayer + 1;
+	const int32 MarkerLayer = BaseLayer + 2;
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+
+	// 사진 마커: 뷰파인더 모서리 + 번지는 글로우 + 숨쉬기 + 나타날 때 조여드는 연출
+	constexpr float PulsePeriod = 1.2f;		// 숨쉬기 주기 (초)
+	constexpr float PulseAmount = 0.12f;	// 숨쉬기 최대 확대 비율
+	constexpr float SnapDuration = 0.25f;	// 나타날 때 조여드는 시간 (초)
+	constexpr float SnapStartScale = 1.6f;	// 나타날 때 시작 배율
+	const FVector2f HalfExtent(26.f, 18.f);
+	const FVector2f LegLength(12.f, 10.f);
+
 	for (const TPair<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double>& Entry : Sense->GetRevealedPhotoPoints())
 	{
 		const ULCOCameraCapturePointComponent* Point = Entry.Key.Get();
 		const AActor* Target = Point ? Point->GetOwner() : nullptr;
 		if (!Target || !Point->CanCapture()) continue;
-		const FLinearColor Glow(1.f, 0.20f, 0.24f, Sense->GetRevealOpacity(Entry.Value));
+		const float Opacity = Sense->GetRevealOpacity(Entry.Value);
+		if (Opacity <= 0.f) continue;
+		const FLinearColor Line(1.f, 0.20f, 0.24f, Opacity);
+		const FLinearColor Glow(1.f, 0.20f, 0.24f, Opacity * 0.3f);
 
 		FVector2D ViewportPosition;
 		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Target->GetActorLocation(), ViewportPosition, false)) continue;
 		const FVector2f Center(AllottedGeometry.AbsoluteToLocal(Viewport.LocalToAbsolute(ViewportPosition)));
+
+		// 공개된 시각 = 유지 종료 시각 - 공개 유지 시간
+		const float SinceReveal = static_cast<float>(Now - (Entry.Value - Sense->GetSenseRevealDuration()));
+		const float SnapAlpha = FMath::Clamp(SinceReveal / SnapDuration, 0.f, 1.f);
+		const float SnapScale = FMath::Lerp(SnapStartScale, 1.f, 1.f - FMath::Square(1.f - SnapAlpha));
+		const float Pulse = 1.f + PulseAmount * (0.5f - 0.5f * FMath::Cos(2.f * PI * static_cast<float>(Now) / PulsePeriod));
+		const float Scale = SnapScale * Pulse;
+
 		for (const FVector2f CornerSign : { FVector2f(-1.f, -1.f), FVector2f(1.f, -1.f),
 			FVector2f(-1.f, 1.f), FVector2f(1.f, 1.f) })
 		{
-			const FVector2f Corner = Center + CornerSign * FVector2f(18.f, 12.f);
+			const FVector2f Corner = Center + CornerSign * HalfExtent * Scale;
+			const TArray<FVector2f> Points{ Corner - FVector2f(LegLength.X * CornerSign.X, 0.f), Corner,
+				Corner - FVector2f(0.f, LegLength.Y * CornerSign.Y) };
+			FSlateDrawElement::MakeLines(OutDrawElements, GlowLayer, AllottedGeometry.ToPaintGeometry(),
+				Points, ESlateDrawEffect::None, Glow, true, 8.f);
 			FSlateDrawElement::MakeLines(OutDrawElements, MarkerLayer, AllottedGeometry.ToPaintGeometry(),
-				TArray<FVector2f>{ Corner - FVector2f(8.f * CornerSign.X, 0.f), Corner,
-					Corner - FVector2f(0.f, 7.f * CornerSign.Y) }, ESlateDrawEffect::None, Glow, true, 2.f);
+				Points, ESlateDrawEffect::None, Line, true, 3.f);
 		}
+	}
+
+	// 감지 파문: 대상이 감지된 순간 그 위치에서 작은 원이 퍼지며 사라짐 (외곽선 색, 벽 너머로도 보임)
+	constexpr int32 RingSegments = 40;
+	constexpr float RingStartRadius = 20.f;
+	constexpr float RingEndRadius = 130.f;
+	const float PingDuration = Sense->GetDetectPingDuration();
+	for (const ULCOSenseComponent::FSenseDetectPing& Ping : Sense->GetDetectPings())
+	{
+		const float T = static_cast<float>((Now - Ping.StartTime) / PingDuration);
+		if (T < 0.f || T >= 1.f) continue;
+
+		FVector2D ViewportPosition;
+		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Ping.Location, ViewportPosition, false)) continue;
+		const FVector2f Center(AllottedGeometry.AbsoluteToLocal(Viewport.LocalToAbsolute(ViewportPosition)));
+
+		const float Eased = 1.f - FMath::Square(1.f - T);
+		const float Radius = FMath::Lerp(RingStartRadius, RingEndRadius, Eased);
+		const float Alpha = 0.9f * FMath::Pow(1.f - T, 1.5f);
+		FLinearColor RingColor = ULCOSenseComponent::GetSenseKindColor(Ping.Kind);
+		FLinearColor RingGlow = RingColor;
+		RingColor.A = Alpha;
+		RingGlow.A = Alpha * 0.3f;
+
+		TArray<FVector2f> Ring;
+		Ring.Reserve(RingSegments + 1);
+		for (int32 i = 0; i <= RingSegments; ++i)
+		{
+			const float Angle = 2.f * PI * static_cast<float>(i) / static_cast<float>(RingSegments);
+			Ring.Add(Center + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+		}
+		FSlateDrawElement::MakeLines(OutDrawElements, GlowLayer, AllottedGeometry.ToPaintGeometry(),
+			Ring, ESlateDrawEffect::None, RingGlow, true, 7.f);
+		FSlateDrawElement::MakeLines(OutDrawElements, MarkerLayer, AllottedGeometry.ToPaintGeometry(),
+			Ring, ESlateDrawEffect::None, RingColor, true, 2.5f);
 	}
 	return MarkerLayer;
 }

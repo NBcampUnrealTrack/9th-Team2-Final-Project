@@ -91,6 +91,11 @@ namespace LCOMapScreen
 	const FVector2D FloorCropSize(1070.f, 780.f);
 	const FName MainFirstFloorTexture(TEXT("T_Map_HotelNew_1F"));
 	const FName MainSecondFloorTexture(TEXT("T_Map_HotelNew_2F"));
+	const FName MainBasementTexture(TEXT("T_Map_Hotel_FloorMask_B1"));
+	const FBox2D KnownBasementBounds({806.f, 459.f}, {1114.f, 802.f});
+	const FBox2D UnknownBasementRegion({806.f, 273.f}, {1114.f, 423.f});
+	const FBox2D BasementBanquetRoom({872.f, 546.f}, {1048.f, 798.f});
+	const FName BasementBanquetLabel(TEXT("PHOTO_SPOT_PHOTO_MAIN_BANQUET"));
 	const FColor DarkUIForeground(225, 221, 212);
 	const FColor DarkUIDim(144, 141, 135);
 
@@ -98,6 +103,16 @@ namespace LCOMapScreen
 	{
 		const FString Name = Floor.FloorName.ToString();
 		return Name.StartsWith(TEXT("B")) && Name.RightChop(1).IsNumeric();
+	}
+
+	bool IsMainBasement(const FLCONotebookMapFloor* Floor)
+	{
+		return Floor && Floor->MapImage && Floor->MapImage->GetFName() == MainBasementTexture;
+	}
+
+	bool HasDarkFloorMap(const FLCONotebookMapFloor* Floor)
+	{
+		return Floor && Floor->MapImage && (!IsBasement(*Floor) || IsMainBasement(Floor));
 	}
 
 	FLinearColor Lin(const FColor& Color, float Alpha = 1.f)
@@ -581,8 +596,13 @@ void ULCOMapScreenWidget::BuildWidgetTree()
 
 	if (!bUseLegacyMap)
 	{
-		MainFirstFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_1F.T_Map_Hotel_FloorMask_1F"));
-		MainSecondFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_2F.T_Map_Hotel_FloorMask_2F"));
+		MainFirstFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_1F_Rev2.T_Map_Hotel_FloorMask_1F_Rev2"));
+		MainSecondFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_2F_Rev2.T_Map_Hotel_FloorMask_2F_Rev2"));
+		if (!MainFirstFloorMask || !MainSecondFloorMask)
+		{
+			MainFirstFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_1F.T_Map_Hotel_FloorMask_1F"));
+			MainSecondFloorMask = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Maps/T_Map_Hotel_FloorMask_2F.T_Map_Hotel_FloorMask_2F"));
+		}
 		bDarkMap = MainFirstFloorMask && MainSecondFloorMask;
 	}
 
@@ -855,6 +875,11 @@ void ULCOMapScreenWidget::BuildDarkMap()
 	LabelCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MapLabels"));
 	LabelCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Place(LabelCanvas, PlanPosition, DarkPlanSize);
+
+	BasementUnknownPanel = AddImage(ScreenCanvas, nullptr, PlanPosition, FVector2D::ZeroVector);
+	BasementUnknownPanel->SetBrush(FSlateRoundedBoxBrush(Lin(FColor(43, 36, 27), .35f), 2.f,
+		Lin(FColor(188, 170, 140), .5f), 1.f));
+	BasementUnknownPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	NoMapText = MakeText(FSlateFontInfo(PlanTitleFont.FontObject, 26), Lin(DarkUIForeground));
 	NoMapText->SetJustification(ETextJustify::Center);
@@ -1132,6 +1157,10 @@ FText ULCOMapScreenWidget::GetFloorDisplayName(const FLCONotebookMapFloor& Floor
 	{
 		return GetUITextOrDefault(TEXT("MAP_SCREEN_SECOND_FLOOR"), Floor.FloorName);
 	}
+	if (LCOMapScreen::IsMainBasement(&Floor))
+	{
+		return GetUITextOrDefault(TEXT("MAP_SCREEN_BASEMENT_FLOOR"), Floor.FloorName);
+	}
 	return Floor.FloorName;
 }
 
@@ -1141,7 +1170,7 @@ void ULCOMapScreenWidget::OpenLocalMap()
 	SelectedAreaIndex = PlayerAreaIndex;
 	SelectedFloorIndex = PlayerFloorIndex;
 	const FLCONotebookMapFloor* Floor = GetSelectedFloor();
-	if (Floor && Floor->MapImage && !LCOMapScreen::IsBasement(*Floor))
+	if (LCOMapScreen::HasDarkFloorMap(Floor))
 	{
 		SelectFloor(SelectedFloorIndex);
 	}
@@ -1178,7 +1207,7 @@ int32 ULCOMapScreenWidget::FindAdjacentFloor(int32 Direction) const
 	for (int32 Index = SelectedFloorIndex + Direction; Area->Floors.IsValidIndex(Index); Index += Direction)
 	{
 		const FLCONotebookMapFloor& Floor = Area->Floors[Index];
-		if (Floor.MapImage && !LCOMapScreen::IsBasement(Floor))
+		if (LCOMapScreen::HasDarkFloorMap(&Floor))
 		{
 			return Index;
 		}
@@ -1195,7 +1224,25 @@ void ULCOMapScreenWidget::RefreshFloorArrows()
 	FloorUpButton->SetIsEnabled(FindAdjacentFloor(-1) != INDEX_NONE);
 	FloorDownButton->SetIsEnabled(FindAdjacentFloor(1) != INDEX_NONE);
 	BrowsedFloorText->SetVisibility(Floor ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	NoMapText->SetVisibility(Floor ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	const bool bPartialBasement = LCOMapScreen::IsMainBasement(Floor);
+	NoMapText->SetVisibility(!Floor || bPartialBasement ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	BasementUnknownPanel->SetVisibility(bPartialBasement ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	UCanvasPanelSlot* NoticeSlot = CastChecked<UCanvasPanelSlot>(NoMapText->Slot);
+	if (bPartialBasement)
+	{
+		const FBox2D Region = ArtboardRegionToMap(LCOMapScreen::UnknownBasementRegion);
+		const FVector2D Position = LCOMapScreen::DarkPlanCenter - MapDrawSize * .5f + Region.Min;
+		UCanvasPanelSlot* PanelSlot = CastChecked<UCanvasPanelSlot>(BasementUnknownPanel->Slot);
+		PanelSlot->SetPosition(Position);
+		PanelSlot->SetSize(Region.GetSize());
+		NoticeSlot->SetPosition(Position + FVector2D(0.f, Region.GetSize().Y * .5f - 17.f));
+		NoticeSlot->SetSize(FVector2D(Region.GetSize().X, 40.f));
+	}
+	else
+	{
+		NoticeSlot->SetPosition(FVector2D(420.f, 515.f));
+		NoticeSlot->SetSize(FVector2D(1080.f, 52.f));
+	}
 	if (Floor)
 	{
 		BrowsedFloorText->SetText(GetFloorDisplayName(*Floor));
@@ -1262,10 +1309,6 @@ void ULCOMapScreenWidget::SelectFloor(int32 FloorIndex)
 	}
 
 	SelectedFloorIndex = FloorIndex;
-	if (bDarkMap)
-	{
-		RefreshFloorArrows();
-	}
 	for (int32 i = 0; i < FloorItems.Num(); ++i)
 	{
 		if (FloorItems[i])
@@ -1277,6 +1320,10 @@ void ULCOMapScreenWidget::SelectFloor(int32 FloorIndex)
 	const FLCONotebookMapFloor& Floor = Area->Floors[FloorIndex];
 	// 층 이미지가 비어 있으면 구역 이미지로 대체
 	ShowMapImage(Floor.MapImage ? Floor.MapImage.Get() : Area->MapImage.Get());
+	if (bDarkMap)
+	{
+		RefreshFloorArrows();
+	}
 	UpdatePlanTitle();
 	RebuildRoomLabels();
 	UpdatePlayerMarker();
@@ -1430,10 +1477,9 @@ void ULCOMapScreenWidget::ShowDarkMapImage(UTexture2D* LegacyTexture)
 	const FName TextureName = LegacyTexture ? LegacyTexture->GetFName() : NAME_None;
 	const bool bFirstFloor = TextureName == MainFirstFloorTexture;
 	const bool bSecondFloor = TextureName == MainSecondFloorTexture;
-	bShowingMainFloorMask = bFirstFloor || bSecondFloor;
-	UTexture2D* Texture = bShowingMainFloorMask
-		? (bSecondFloor ? MainSecondFloorMask.Get() : MainFirstFloorMask.Get())
-		: LegacyTexture;
+	bShowingMainFloorMask = bFirstFloor || bSecondFloor || TextureName == MainBasementTexture;
+	UTexture2D* Texture = bSecondFloor ? MainSecondFloorMask.Get()
+		: bFirstFloor ? MainFirstFloorMask.Get() : LegacyTexture;
 	MapDrawSize = DarkPlanSize;
 	if (Texture)
 	{
@@ -1554,6 +1600,10 @@ void ULCOMapScreenWidget::RebuildRoomLabels()
 		const UGameInstance* GameInstance = GetGameInstance();
 		const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
 		const FName Language = Localization ? Localization->GetLanguage() : NAME_None;
+		if (bDarkMap && bShowingMainFloorMask)
+		{
+			AddTransportMarkers(*Floor);
+		}
 		for (const FLCOMapRoomLabel& Label : Floor->RoomLabels)
 		{
 			AddRoomLabel(*Floor, Label, Language);
@@ -1579,18 +1629,104 @@ void ULCOMapScreenWidget::RebuildRoomLabels()
 	}
 }
 
+void ULCOMapScreenWidget::AddTransportMarkers(const FLCONotebookMapFloor& Floor)
+{
+	using namespace LCOMapScreen;
+	const auto AddBadge = [this](const FVector2D& Center, bool bElevator)
+	{
+		const float Scale = bElevator ? .75f : .82f;
+		const FVector2D Size(24.f * Scale);
+		UImage* Badge = AddImage(LabelCanvas, nullptr, Center - Size * .5f, Size);
+		Badge->SetBrush(FSlateRoundedBoxBrush(Lin(FColor(39, 33, 26), .94f), 3.f,
+			Lin(FColor(215, 195, 160), .65f), 1.f));
+		CastChecked<UCanvasPanelSlot>(Badge->Slot)->SetZOrder(2);
+
+		const auto Stroke = [this, &Center, Scale](const FVector2D& Start, const FVector2D& End)
+		{
+			const FVector2D Delta = End - Start;
+			const FVector2D LineSize = FVector2D(Delta.Size() + 1.f, 1.4f) * Scale;
+			const float Angle = FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X));
+			const FVector2D Position = Center + ((Start + End) * Scale - LineSize) * .5f;
+			UImage* Line = AddImage(LabelCanvas, nullptr, Position, LineSize, Angle);
+			Line->SetBrush(FSlateRoundedBoxBrush(Lin(FColor(237, 218, 182)), .4f));
+			CastChecked<UCanvasPanelSlot>(Line->Slot)->SetZOrder(3);
+		};
+
+		if (bElevator)
+		{
+			// Paired door panels with an up/down indicator.
+			Stroke({-6.f, -2.f}, {6.f, -2.f});
+			Stroke({-6.f, -2.f}, {-6.f, 7.f});
+			Stroke({6.f, -2.f}, {6.f, 7.f});
+			Stroke({-6.f, 7.f}, {6.f, 7.f});
+			Stroke({0.f, -2.f}, {0.f, 7.f});
+			Stroke({-6.f, -6.f}, {-3.f, -9.f});
+			Stroke({-3.f, -9.f}, {0.f, -6.f});
+			Stroke({0.f, -8.f}, {3.f, -5.f});
+			Stroke({3.f, -5.f}, {6.f, -8.f});
+		}
+		else
+		{
+			const FVector2D Steps[] = {{-8.f, 6.f}, {-4.f, 6.f}, {-4.f, 2.f}, {0.f, 2.f},
+				{0.f, -2.f}, {4.f, -2.f}, {4.f, -6.f}, {8.f, -6.f}};
+			for (int32 Index = 1; Index < UE_ARRAY_COUNT(Steps); ++Index)
+			{
+				Stroke(Steps[Index - 1], Steps[Index]);
+			}
+		}
+	};
+
+	// Every floor uses the first-floor artboard coordinates for shared shafts and stairs.
+	static const FVector2D OuterStairs[] = {{578.f, 265.f}, {1354.f, 265.f}};
+	static const FVector2D CentralStairs[] = {{846.f, 477.f}, {1074.f, 477.f},
+		{836.f, 675.f}, {1082.f, 675.f}};
+	static const FVector2D OuterElevators[] = {{530.f, 274.f}, {550.f, 274.f},
+		{1304.f, 274.f}, {1324.f, 274.f}};
+	static const FVector2D CenterElevators[] = {{859.f, 418.f}, {859.f, 438.f},
+		{1060.f, 418.f}, {1060.f, 438.f}};
+	static const FVector2D LowerElevators[] = {{825.f, 612.f}, {845.f, 612.f},
+		{1073.f, 612.f}, {1093.f, 612.f}};
+
+	const auto AddAtArtboardPositions = [this, &AddBadge](TConstArrayView<FVector2D> Positions, bool bElevator)
+	{
+		for (const FVector2D& Position : Positions)
+		{
+			AddBadge(((Position - FloorCropMin) / FloorCropSize) * MapDrawSize, bElevator);
+		}
+	};
+
+	AddAtArtboardPositions(LowerElevators, true);
+	AddAtArtboardPositions(CentralStairs, false);
+	if (!IsMainBasement(&Floor))
+	{
+		AddAtArtboardPositions(OuterElevators, true);
+		AddAtArtboardPositions(CenterElevators, true);
+		AddAtArtboardPositions(OuterStairs, false);
+	}
+}
+
 void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const FLCOMapRoomLabel& Label, FName Language)
 {
 	using namespace LCOMapScreen;
 
-	if (Label.TextKey.IsNone() || Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL"))
+	FName TextKey = Label.TextKey;
+	const bool bSecondFloor = Floor.FloorName.EqualTo(FText::AsCultureInvariant(TEXT("2F")));
+	if (bDarkMap && bShowingMainFloorMask && bSecondFloor && TextKey == TEXT("NOTEBOOK_MAP_ROOM_STORAGE"))
+	{
+		const FVector2D Center = WorldToMapPixel(Floor, Label.WorldPosition);
+		const FName ItemStorageKey(TEXT("NOTEBOOK_MAP_ROOM_ITEM_STORAGE"));
+		if (GetRoomRegion(ItemStorageKey, true, Center).IsInsideOrOn(Center))
+		{
+			TextKey = ItemStorageKey;
+		}
+	}
+	if (TextKey.IsNone() || TextKey == TEXT("NOTEBOOK_MAP_ROOM_SIDEHALL"))
 	{
 		return;
 	}
-	const bool bSecondFloor = Floor.FloorName.EqualTo(FText::AsCultureInvariant(TEXT("2F")));
-	if (bDarkMap && (Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_GUEST") || Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOBBY")
-		|| (bSecondFloor && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOUNGE"))
-		|| (bShowingMainFloorMask && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_STORAGE"))))
+	if (bDarkMap && (TextKey == TEXT("NOTEBOOK_MAP_ROOM_GUEST") || TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOBBY")
+		|| (bSecondFloor && TextKey == TEXT("NOTEBOOK_MAP_ROOM_LOUNGE"))
+		|| (bShowingMainFloorMask && TextKey == TEXT("NOTEBOOK_MAP_ROOM_STORAGE"))))
 	{
 		return;
 	}
@@ -1631,7 +1767,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 			{TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"), {1042.f, 243.f}},
 		};
 		const TMap<FName, FVector2D>& Positions = bSecondFloor ? SecondFloorLabels : FirstFloorLabels;
-		if (const FVector2D* Pixel = Positions.Find(Label.TextKey))
+		if (const FVector2D* Pixel = Positions.Find(TextKey))
 		{
 			Center = ((*Pixel - FloorCropMin) / FloorCropSize) * MapDrawSize;
 			bLeader = false;
@@ -1642,21 +1778,26 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 	const FLinearColor OutlineColor = bDarkMap ? LCOMapScreen::Lin(FColor(208, 197, 176), .62f) : LeaderColor;
 
 	// 문구 + 줄바꿈 (WrapAfterWord 번째 단어 뒤에서 한 번)
-	FText Text = GetUITextOrDefault(Label.TextKey, FText::FromName(Label.TextKey));
+	FText Text = GetUITextOrDefault(TextKey, FText::FromName(TextKey));
 	if (bDarkMap)
 	{
-		if (bShowingMainFloorMask && Label.TextKey == TEXT("NOTEBOOK_MAP_ROOM_RESTROOM"))
+		if (IsMainBasement(&Floor) && TextKey == BasementBanquetLabel)
+		{
+			AddIndexedRoom(TextKey, Text, ArtboardRegionToMap(BasementBanquetRoom));
+			return;
+		}
+		if (bShowingMainFloorMask && TextKey == TEXT("NOTEBOOK_MAP_ROOM_RESTROOM"))
 		{
 			// Both rooms share the Restrooms entry. These rectangles are inset from their outlines.
-			if (!RoomKeys.Contains(Label.TextKey))
+			if (!RoomKeys.Contains(TextKey))
 			{
-				AddIndexedRoom(Label.TextKey, Text, ArtboardRegionToMap(FBox2D({932.f, 422.f}, {1010.f, 448.f})));
-				AddIndexedRoom(Label.TextKey, Text, ArtboardRegionToMap(FBox2D({910.f, 461.f}, {988.f, 489.f})));
+				AddIndexedRoom(TextKey, Text, ArtboardRegionToMap(FBox2D({932.f, 422.f}, {1010.f, 448.f})));
+				AddIndexedRoom(TextKey, Text, ArtboardRegionToMap(FBox2D({910.f, 461.f}, {988.f, 489.f})));
 			}
 			return;
 		}
 		const FVector2D RoomCenter = bLeader ? WorldToMapPixel(Floor, LeaderEnd) : Center;
-		AddIndexedRoom(Label.TextKey, Text, GetRoomRegion(Label.TextKey, bSecondFloor, RoomCenter));
+		AddIndexedRoom(TextKey, Text, GetRoomRegion(TextKey, bSecondFloor, RoomCenter));
 		return;
 	}
 	if (WrapAfterWord > 0)
@@ -1713,7 +1854,7 @@ void ULCOMapScreenWidget::AddRoomLabel(const FLCONotebookMapFloor& Floor, const 
 			TEXT("NOTEBOOK_MAP_ROOM_LOBBY"), TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"),
 			TEXT("NOTEBOOK_MAP_ROOM_MANAGER"), TEXT("NOTEBOOK_MAP_ROOM_MGMT")
 		};
-		const bool bMainRoom = MainRoomNames.Contains(Label.TextKey);
+		const bool bMainRoom = MainRoomNames.Contains(TextKey);
 		const float Size = bMainRoom ? FMath::Clamp(FontSize * .63f, 14.f, 18.f) : FMath::Clamp(FontSize * .52f, 10.f, 14.f);
 		Font = FSlateFontInfo(PlanTitleFont.FontObject, Size);
 		NameColor = LCOMapScreen::Lin(bMainRoom ? FColor(243, 234, 215) : FColor(191, 183, 168));
@@ -1769,7 +1910,8 @@ FBox2D ULCOMapScreenWidget::GetRoomRegion(FName Key, bool bSecondFloor, const FV
 		{TEXT("NOTEBOOK_MAP_ROOM_ARCHIVE2"), {{811.f, 216.f}, {862.f, 268.f}}},
 		{TEXT("NOTEBOOK_MAP_ROOM_FOODSTORAGE"), {{872.f, 216.f}, {922.f, 268.f}}},
 		{TEXT("NOTEBOOK_MAP_ROOM_KITCHEN"), {{954.f, 216.f}, {995.f, 268.f}}},
-		{TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"), {{997.f, 216.f}, {1071.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_RESTAURANT"), {{953.f, 216.f}, {1071.f, 268.f}}},
+		{TEXT("NOTEBOOK_MAP_ROOM_ITEM_STORAGE"), {{1077.f, 500.f}, {1127.f, 532.f}}},
 		{TEXT("NOTEBOOK_MAP_ROOM_MGMT"), {{794.f, 500.f}, {842.f, 532.f}}},
 	};
 	if (bShowingMainFloorMask)
@@ -1934,12 +2076,22 @@ void ULCOMapScreenWidget::UpdatePlayerMarker()
 	const FLCONotebookMapFloor* PlayerFloor = Area && SelectedAreaIndex == PlayerAreaIndex && Area->Floors.IsValidIndex(PlayerFloorIndex)
 		? &Area->Floors[PlayerFloorIndex] : nullptr;
 	const bool bOnViewedFloor = PlayerFloor && PlayerFloor == Floor;
-	const bool bOnOtherMainFloor = bShowingMainFloorMask && !bOnViewedFloor && PlayerFloor && PlayerFloor->MapImage
+	const bool bBasementMap = LCOMapScreen::IsMainBasement(Floor);
+	const bool bOnOtherMainFloor = bShowingMainFloorMask && !bBasementMap && !bOnViewedFloor && PlayerFloor && PlayerFloor->MapImage
 		&& (PlayerFloor->MapImage->GetFName() == LCOMapScreen::MainFirstFloorTexture
 			|| PlayerFloor->MapImage->GetFName() == LCOMapScreen::MainSecondFloorTexture);
 	FVector Location;
 	float Yaw = 0.f;
-	const bool bShowMarker = (bOnViewedFloor || bOnOtherMainFloor) && GetPlayerView(Location, Yaw);
+	bool bShowMarker = (bOnViewedFloor || bOnOtherMainFloor) && GetPlayerView(Location, Yaw);
+	FVector2D MarkerPosition = FVector2D::ZeroVector;
+	if (bShowMarker)
+	{
+		MarkerPosition = PlanUVToMapPixel(PlayerFloor->WorldToUV(Location));
+		if (bDarkMap && bBasementMap)
+		{
+			bShowMarker = ArtboardRegionToMap(LCOMapScreen::KnownBasementBounds).IsInsideOrOn(MarkerPosition);
+		}
+	}
 	PlayerMarker->SetVisibility(bShowMarker ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (!bShowMarker)
 	{
@@ -1949,7 +2101,7 @@ void ULCOMapScreenWidget::UpdatePlayerMarker()
 	PlayerMarker->SetRenderOpacity(bOnOtherMainFloor ? .42f : 1.f);
 	if (UCanvasPanelSlot* MarkerSlot = Cast<UCanvasPanelSlot>(PlayerMarker->Slot))
 	{
-		MarkerSlot->SetPosition(PlanUVToMapPixel(PlayerFloor->WorldToUV(Location)));
+		MarkerSlot->SetPosition(MarkerPosition);
 	}
 	// 마커 이미지는 위쪽을 가리키는 화살표 기준
 	PlayerMarker->SetRenderTransformAngle(Yaw + PlayerFloor->MarkerYawOffset);
@@ -2068,7 +2220,7 @@ void ULCOMapScreenWidget::UpdateLocationText()
 		const FLCONotebookMapArea& Area = LoadedMapData->Areas[PlayerAreaIndex];
 		const FText Format = GetUITextOrDefault(TEXT("NOTEBOOK_MAP_CURRENT_LOCATION"), FText::FromString(TEXT("현재 위치: {0} {1}")));
 		const FLCONotebookMapFloor& PlayerFloor = Area.Floors[PlayerFloorIndex];
-		if (bDarkMap && LCOMapScreen::IsBasement(PlayerFloor))
+		if (bDarkMap && LCOMapScreen::IsBasement(PlayerFloor) && !LCOMapScreen::IsMainBasement(&PlayerFloor))
 		{
 			LocationText->SetVisibility(ESlateVisibility::Collapsed);
 			return;

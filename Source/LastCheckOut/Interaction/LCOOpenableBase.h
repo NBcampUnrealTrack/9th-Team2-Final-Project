@@ -84,6 +84,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 열림 또는 부분 열림 상태가 바뀌었을 때 호출. 파생 클래스에서 Tick을 켤 수 있음
+	virtual void NotifyOpenStateChanged() {}
+
 	// 잠기지 않은 상태에서 상호작용했을 때의 동작. 기본은 열기 / 닫기 토글
 	// 자식 클래스에서 다른 동작이 필요하면 재정의 (예: 창고는 열린 상태에서 다시 상호작용하면 UI 열기)
 	virtual void HandleUnlockedInteraction(AActor* Interactor);

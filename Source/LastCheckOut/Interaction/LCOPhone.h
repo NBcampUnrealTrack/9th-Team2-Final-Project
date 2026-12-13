@@ -194,6 +194,9 @@ private:
 	// 메뉴 상태 해제 + OnMenuClosed 호출. 메뉴를 연 액터 반환
 	AActor* ConsumeMenuUser();
 
+	bool IsStoryInteractionBlocked() const;
+	bool HasManagerBriefing() const;
+
 	// 진행도가 Entry의 조건을 모두 만족하는지
 	bool IsEntryAvailable(const FLCOPhoneCallEntry& Entry) const;
 

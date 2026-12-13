@@ -279,6 +279,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
 	bool IsMoveSpeedBuffActive() const;
 
+	// 이 출처(아이템 ID)의 이동속도 / 스태미나 회복 버프가 아직 남아 있는지
+	bool HasTimedBuffFromSource(FName SourceID) const;
+
 	UFUNCTION(BlueprintPure, Category = "LCO|Buff")
 	bool IsMaxStaminaBuffActive() const;
 

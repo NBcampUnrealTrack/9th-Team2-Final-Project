@@ -335,6 +335,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
 	float DetailLineHeight = 37.87f;
 
+	// Objective-tab layout in Slate units (about 35px per ruled line at 1920x1080).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "1.0"))
+	float ObjectiveLeftLinePitch = 35.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "0.0"))
+	float ObjectiveLeftFirstLineOffset = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "1.0"))
+	float ObjectiveRightLinePitch = 35.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "0.0"))
+	float ObjectiveRightFirstLineOffset = 0.f;
+
+
 	// 레이아웃 크기를 아직 모를 때 쓰는 한 페이지 줄 수
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage", meta = (ClampMin = "1"))
 	int32 DetailLinesPerPageFallback = 9;
@@ -724,6 +738,9 @@ private:
 	//   빈 값 / 형식 오류 : 회색 아님 (형식 오류는 경고 로그 1회)
 	bool IsEntryDone(const FLCONotebookEntry& Entry) const;
 
+	void BuildObjectivePage();
+	void UpdateObjectiveDescriptionLayout();
+	void RefreshObjectiveTrackDetail();
 	void RebuildObjectiveCategoryList(const TArray<FLCONotebookEntry>& Objectives);
 	void SelectObjectiveCategory(int32 CategoryIndex);
 	bool CanStepObjectiveCategory() const;
@@ -958,7 +975,23 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> ObjectiveCategoryItemWidgets;
-	bool bObjectiveSubquestCategory = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> ObjectiveLeftScroll;
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> ObjectiveRightScroll;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveLeftRows;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveRightRows;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveDescriptionRows;
+	FString ObjectiveDescriptionSource;
+	float ObjectiveDescriptionWidth = -1.f;
+	int32 ObjectivePageIndex = INDEX_NONE;
+	bool bObjectivePaperLinesApplied = false;
+	TMap<TWeakObjectPtr<UImage>, FVector4> ObjectiveSavedPaperLines;
+	ELCOObjectiveTrack SelectedObjectiveTrack = ELCOObjectiveTrack::Main;
+	TArray<ELCOObjectiveTrack> ObjectiveCategoryTracks;
 	bool bObjectiveCategoryFilterActive = false;
 	bool bPreferTrackedObjectiveSelection = false;
 

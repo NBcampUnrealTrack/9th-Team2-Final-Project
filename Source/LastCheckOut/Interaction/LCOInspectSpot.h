@@ -10,6 +10,7 @@
 class ULCOInteractComponent;
 class ULCOViewFocusComponent;
 class ULCODialogueSubsystem;
+class ALCOPowerOutageEvent;
 
 // 보이지 않는 박스로 소품 조사 영역을 지정하고 대화창 대사를 재생한다.
 UCLASS(Blueprintable)
@@ -79,10 +80,34 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Inspect")
 	TArray<TObjectPtr<AActor>> HighlightActors;
 
+	// 정전 연동 (비우면 사용 안 함). 정전 / 복구 상태에 따라 대사가 바뀌고, 대사마다 따로 한 번씩 조사 가능
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Inspect|PowerOutage")
+	TObjectPtr<ALCOPowerOutageEvent> PowerOutage;
+
+	// 정전 중 대사 (정전 전에 조사하지 않았을 때). 비우면 정전 중에도 기본 대사
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect|PowerOutage", meta = (GetOptions = "GetStartNodeOptions"))
+	FName OutageStartNodeID;
+
+	// 정전 중 대사 (정전 전에 조사했을 때). 비우면 OutageStartNodeID
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect|PowerOutage", meta = (GetOptions = "GetStartNodeOptions"))
+	FName OutageSeenStartNodeID;
+
+	// 복구 후 대사 (정전 전에 조사했을 때). 정전 전에 조사하지 않았으면 기본 대사. 비우면 복구 후 더 조사 불가
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Inspect|PowerOutage", meta = (GetOptions = "GetStartNodeOptions"))
+	FName RestoredSeenStartNodeID;
+
 private:
 	ULCODialogueSubsystem* GetDialogueSubsystem() const;
 	void ReleaseInspection();
 	void ApplyInspectedState();
+
+	// 지금 재생할 대사 종류
+	enum class EInspectMode : uint8 { Base, Outage, RestoredSeen };
+	EInspectMode GetCurrentMode() const;
+	FName GetStartNodeForMode(EInspectMode Mode) const;
+	bool HasInspectedMode(EInspectMode Mode) const;
+	bool IsCurrentModeDone() const;
+	void HandleOutageStateChanged();
 
 	UFUNCTION()
 	void HandleDialogueFinished(FName FinishedDialogueID, bool bCompletedNormally);
@@ -92,4 +117,11 @@ private:
 	bool bInspectionAvailable = true;
 	bool bInspectionActive = false;
 	bool bHasInspected = false;
+
+	// 정전 연동 조사 기록
+	EInspectMode ActiveMode = EInspectMode::Base;
+	bool bInspectedBeforeOutage = false;
+	bool bInspectedDuringOutage = false;
+	bool bInspectedRestoredSeen = false;
+	FDelegateHandle OutageChangedHandle;
 };

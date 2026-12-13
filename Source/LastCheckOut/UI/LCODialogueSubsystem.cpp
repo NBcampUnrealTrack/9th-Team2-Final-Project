@@ -105,6 +105,11 @@ void ULCODialogueSubsystem::PlayerControllerChanged(APlayerController* NewPlayer
 
 bool ULCODialogueSubsystem::StartDialogue(FName DialogueID, FName StartNodeID, AActor* Interactor)
 {
+	if (const ALCONPCBase* NPC = Cast<ALCONPCBase>(Interactor); NPC && NPC->IsConversationBlockedByTutorial())
+	{
+		return false;
+	}
+
 	// 잠금 없는 대화는 일반 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
 	StopPassiveDialogue();
 
@@ -689,6 +694,12 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 	ALCONPCBase* NPC = Cast<ALCONPCBase>(Component->GetInteractionTarget());
 	if (!IsValid(NPC) || !NPC->IsInConversation())
 	{
+		return;
+	}
+
+	if (NPC->IsConversationBlockedByTutorial())
+	{
+		NPC->EndConversation();
 		return;
 	}
 

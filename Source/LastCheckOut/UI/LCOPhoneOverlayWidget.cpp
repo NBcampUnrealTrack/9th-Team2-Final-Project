@@ -264,6 +264,72 @@ namespace
 		return Pts;
 	}
 
+	// 전화 수화기 외곽선 (24 격자, 윗귀 / 아래 송화구가 대각선 대칭). 반환 = Offset + 격자 좌표 * GridScale
+	TArray<FVector2D> HandsetPts(const FVector2D& Offset, float GridScale)
+	{
+		auto Cubic = [](TArray<FVector2D>& Out, const FVector2D& B, const FVector2D& C, const FVector2D& D, int32 N)
+		{
+			const FVector2D A = Out.Last();
+			for (int32 i = 1; i <= N; ++i)
+			{
+				const double T = static_cast<double>(i) / N;
+				const double U = 1.0 - T;
+				Out.Add(A * (U * U * U) + B * (3.0 * U * U * T) + C * (3.0 * U * T * T) + D * (T * T * T));
+			}
+		};
+
+		// 귀 쪽 절반: 왼쪽 위 모서리 → 귀 윗면 → 귀 바깥 → 손잡이 안쪽으로 꺾이는 곳
+		TArray<FVector2D> Ear = { FVector2D(3.0, 4.2) };
+		Cubic(Ear, FVector2D(3.0, 3.5), FVector2D(3.5, 3.0), FVector2D(4.2, 3.0), 6);
+		Ear.Add(FVector2D(7.6, 3.0));
+		Cubic(Ear, FVector2D(8.2, 3.0), FVector2D(8.6, 3.4), FVector2D(8.6, 4.0), 6);
+		Cubic(Ear, FVector2D(8.6, 5.0), FVector2D(8.75, 6.0), FVector2D(9.05, 6.9), 8);
+		Cubic(Ear, FVector2D(9.2, 7.35), FVector2D(9.1, 7.8), FVector2D(8.75, 8.1), 6);
+		Ear.Add(FVector2D(7.2, 9.5));
+
+		// 손잡이 안쪽 곡선 → 송화구 쪽 (귀 쪽을 (x, y) → (24 - y, 24 - x)로 뒤집음) → 손잡이 바깥 곡선
+		TArray<FVector2D> Pts = Ear;
+		Cubic(Pts, FVector2D(8.3, 11.9), FVector2D(12.1, 15.7), FVector2D(14.5, 16.8), 30);
+		for (int32 i = Ear.Num() - 2; i >= 0; --i)
+		{
+			Pts.Add(FVector2D(24.0 - Ear[i].Y, 24.0 - Ear[i].X));
+		}
+		Cubic(Pts, FVector2D(10.6, 21.0), FVector2D(3.0, 13.4), FVector2D(3.0, 4.2), 40);
+		Pts.Pop();	// 시작점과 같은 점
+
+		// 꺾인 곳만 살짝 둥글게 (곡선 위 점은 그대로)
+		const int32 Num = Pts.Num();
+		TArray<FVector2D> Out;
+		Out.Reserve(Num * 2);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const FVector2D& V = Pts[i];
+			const FVector2D D1 = Pts[(i + Num - 1) % Num] - V;
+			const FVector2D D2 = Pts[(i + 1) % Num] - V;
+			const double L1 = D1.Size();
+			const double L2 = D2.Size();
+			if (L1 < KINDA_SMALL_NUMBER || L2 < KINDA_SMALL_NUMBER || FVector2D::DotProduct(D1 / L1, D2 / L2) < -0.98)
+			{
+				Out.Add(V);
+				continue;
+			}
+			const double Cut = FMath::Min(0.4, FMath::Min(L1, L2) * 0.5);
+			const FVector2D A = V + D1 / L1 * Cut;
+			const FVector2D B = V + D2 / L2 * Cut;
+			for (int32 k = 0; k <= 4; ++k)
+			{
+				const double T = k / 4.0;
+				const double U = 1.0 - T;
+				Out.Add(A * (U * U) + V * (2.0 * U * T) + B * (T * T));
+			}
+		}
+		for (FVector2D& P : Out)
+		{
+			P = Offset + P * GridScale;
+		}
+		return Out;
+	}
+
 	void DrawPicto(const FPicPen& Pen, ELCOTutorialPicto Picto, float Time, float Progress, int32 PageIndex, int32 PageCount, const FVector2D& Size)
 	{
 		switch (Picto)
@@ -272,35 +338,15 @@ namespace
 		{
 			const float Blink = 0.6f + 0.4f * FMath::Cos(Time * 2.f * PI / 1.6f);
 			Pen.DiskWhite(3.f, 12.f, 3.f, Blink);
-			TArray<FVector2D> H = { FVector2D(17.f, 4.f), FVector2D(21.f, 4.f), FVector2D(23.f, 9.f), FVector2D(20.5f, 10.5f) };
-			H.Append(FPicPen::QuadPts(FVector2D(20.5f, 10.5f), FVector2D(22.2f, 13.8f), FVector2D(25.5f, 15.5f), 1.f, 6));
-			H.Append({ FVector2D(27.f, 13.f), FVector2D(32.f, 15.f), FVector2D(32.f, 19.f) });
-			H.Append(FPicPen::QuadPts(FVector2D(32.f, 19.f), FVector2D(32.f, 21.f), FVector2D(30.f, 21.f), 1.f, 4));
-			H.Append(FPicPen::QuadPts(FVector2D(30.f, 21.f), FVector2D(16.8f, 19.2f), FVector2D(15.f, 6.f), 1.f, 12));
-			H.Append(FPicPen::QuadPts(FVector2D(15.f, 6.f), FVector2D(15.f, 4.f), FVector2D(17.f, 4.f), 1.f, 4));
-			Pen.Lines(H, 0.8f, 1.6f);
+			// 격자 3~21 → x 12.5~33.5, y 1.5~22.5
+			constexpr float GridScale = 21.f / 18.f;
+			Pen.Loop(HandsetPts(FVector2D(12.5f - 3.f * GridScale, 1.5f - 3.f * GridScale), GridScale), 1.f, 1.6f);	// 반투명이면 겹치는 이음매가 진해짐
 			break;
 		}
-		case ELCOTutorialPicto::SavePhone:
-		{
-			TArray<FVector2D> Receiver { FVector2D(34.f, 23.f) };
-			auto AppendCurve = [&Receiver](const FVector2D& Control, const FVector2D& End)
-			{
-				TArray<FVector2D> Points = FPicPen::QuadPts(Receiver.Last(), Control, End);
-				Points.RemoveAt(0);
-				Receiver.Append(Points);
-			};
-			AppendCurve(FVector2D(21.f, 24.f), FVector2D(22.f, 38.f));
-			AppendCurve(FVector2D(27.f, 80.f), FVector2D(73.f, 96.f));
-			AppendCurve(FVector2D(90.f, 101.f), FVector2D(93.f, 92.f));
-			AppendCurve(FVector2D(99.f, 78.f), FVector2D(90.f, 75.f));
-			Receiver.Append({ FVector2D(76.f, 69.f), FVector2D(69.f, 76.f) });
-			AppendCurve(FVector2D(50.f, 69.f), FVector2D(41.f, 52.f));
-			AppendCurve(FVector2D(50.f, 46.f), FVector2D(48.f, 41.f));
-			AppendCurve(FVector2D(42.f, 22.f), Receiver[0]);
-			Pen.Loop(MoveTemp(Receiver), 0.85f, 3.5f);
+		case ELCOTutorialPicto::SavePhone:	// 120 단위: 격자 3~21 → 15~105
+			Pen.Loop(HandsetPts(FVector2D::ZeroVector, 5.f), 1.f, 3.5f);	// 반투명이면 겹치는 이음매가 진해짐
 			break;
-		}
+
 		case ELCOTutorialPicto::Next:	// 24 단위
 			Pen.Lines({ FVector2D(9.f, 5.f), FVector2D(16.f, 12.f), FVector2D(9.f, 19.f) }, 0.3f, 1.8f);
 			break;
@@ -812,20 +858,20 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 
 		Title = Text(TEXT("PHONE_TUT_SENSE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Sense", "직감"));
 		Steps.Add({ ELCOTutorialPicto::SenseHold,
-			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "{0}\u2060초간 누르기")),
+			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "{0}초간 누르기")),
 				FText::AsNumber(Sense->GetSenseHoldTime()))) },
 			Text(TEXT("PHONE_TUT_SENSE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Cap", "직감 사용하기")),
 			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "스태미나가 충분할 때\n사용할 수 있습니다.")) });
 		Steps.Add({ ELCOTutorialPicto::SenseActive,
 			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "주변 탐색"))) },
 			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "단서와 아이템 찾기")),
-			FText::Format(Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 대상부터 표시됩니다.\n{0}\u2060초 뒤 서서히 사라집니다.")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 대상부터 표시됩니다.\n{0}초 뒤 서서히 사라집니다.")),
 				FText::AsNumber(Sense->GetSenseRevealDuration())) });
 		Steps.Add({ ELCOTutorialPicto::SenseCharges,
-			{ Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 {0}\u2060회")),
+			{ Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 {0}회")),
 				FText::AsNumber(Sense->GetMaxSenseCharges()))) },
 			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "사용 횟수 회복")),
-			FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "쓸 때마다 스태미나를 소모합니다.\n{0}\u2060초마다 1\u2060회 회복됩니다.")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "쓸 때마다 스태미나를 소모합니다.\n{0}초마다 1회 회복됩니다.")),
 				FText::AsNumber(Sense->GetSenseRechargeInterval())) });
 	}
 	else if (TutorialId == FName(TEXT("Notebook")))

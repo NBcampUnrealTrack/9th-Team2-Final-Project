@@ -12,7 +12,8 @@ enum class ELCOObjectiveTrack : uint8
 {
 	Main,
 	Photo,
-	Bartender
+	Bartender,
+	Past
 };
 
 UENUM(BlueprintType)

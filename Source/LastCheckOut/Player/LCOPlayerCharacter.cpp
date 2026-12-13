@@ -1065,6 +1065,15 @@ void ALCOPlayerCharacter::EndMaxStaminaBuff()
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] MaxStaminaBuff End"));
 }
 
+bool ALCOPlayerCharacter::HasTimedBuffFromSource(FName SourceID) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || SourceID.IsNone()) return false;
+	const double Now = World->GetTimeSeconds();
+	auto IsActiveFromSource = [SourceID, Now](const FTimedBuffEntry& Buff) { return Buff.SourceID == SourceID && Buff.EndTime > Now; };
+	return MoveSpeedBuffs.ContainsByPredicate(IsActiveFromSource) || StaminaRegenBuffs.ContainsByPredicate(IsActiveFromSource);
+}
+
 bool ALCOPlayerCharacter::IsMoveSpeedBuffActive() const
 {
 	return GetMoveSpeedBuffRemainingTime() > 0.f;
@@ -1102,9 +1111,11 @@ void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 	RefreshTimedBuffs();
 	const float BlendSpeed = 1.f / BuffEffectBlendTime;
 
+	// 달리다 멈추면 바로 끄지 않고 짧게 사라지게
+	constexpr float SprintStopFadeOutTime = 0.4f;
 	const float NewMoveSpeedAlpha = IsMovingAtSprintSpeed()
 		? FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed)
-		: 0.f;
+		: FMath::FInterpConstantTo(MoveSpeedBuffAlpha, 0.f, DeltaSeconds, 1.f / SprintStopFadeOutTime);
 	if (NewMoveSpeedAlpha != MoveSpeedBuffAlpha)
 	{
 		MoveSpeedBuffAlpha = NewMoveSpeedAlpha;

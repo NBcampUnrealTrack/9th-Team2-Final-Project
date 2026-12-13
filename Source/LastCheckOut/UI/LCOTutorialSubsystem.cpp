@@ -25,6 +25,10 @@
 #include "UI/LCOPhoneOverlayWidget.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "Inventory/InventoryComponent.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Localization/LCOLocalizationSubsystem.h"
+#include "UI/LCOMonologueSubsystem.h"
 
 const FName ULCOTutorialSubsystem::CameraTutorialId(TEXT("Camera"));
 const FName ULCOTutorialSubsystem::NotebookTutorialId(TEXT("Notebook"));
@@ -160,13 +164,39 @@ void ULCOTutorialSubsystem::StartSensePractice(ALCOPhone* Phone, APawn* Pawn)
 	RequestTutorial(SenseTutorialId);
 }
 
+// 본관 맵 (Test_Hotel1 = 최적화본으로 교체 중)
+static bool IsMainHotelMap(const UWorld* World)
+{
+	const FString MapName = World ? UWorld::RemovePIEPrefix(World->GetMapName()) : FString();
+	return MapName == TEXT("Test_Hotel") || MapName == TEXT("Test_Hotel1");
+}
+
+bool ULCOTutorialSubsystem::IsSensePracticeActive(const UWorld* World) const
+{
+	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
+	return World && World->GetGameInstance() == GetGameInstance() && Story && Story->HasStateFlag(SensePracticePending)
+		&& (PracticeWorld.Get() == World || IsMainHotelMap(World));
+}
+
+FName ULCOTutorialSubsystem::GetSensePracticeBlockerLine(const UWorld* World) const
+{
+	if (!IsSensePracticeActive(World))
+	{
+		return NAME_None;
+	}
+
+	return PracticeWorld.Get() == World && bPracticeSenseUsed
+		? FName(TEXT("HOTEL_BLOCK_SENSE_PICKUP"))
+		: FName(TEXT("HOTEL_BLOCK_SENSE_TRY"));
+}
+
 void ULCOTutorialSubsystem::ResumeSensePractice()
 {
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
 	const ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>();
-	if (PracticePhone.IsValid() || !World || UWorld::RemovePIEPrefix(World->GetMapName()) != TEXT("Test_Hotel")
+	if (PracticePhone.IsValid() || !World || !IsMainHotelMap(World)
 		|| !Story || !Story->HasStateFlag(SensePracticePending)) return;
 
 	for (TActorIterator<ALCOPhone> It(World); It; ++It)
@@ -317,12 +347,58 @@ void ULCOTutorialSubsystem::HandleWorldTickStart(UWorld* World, ELevelTick /*Tic
 {
 	if (!World || !World->IsGameWorld() || World->GetGameInstance() != GetGameInstance()) return;
 	BindInventory(World);
+	ConfinePracticePawn(World);
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	if (PC && PC->GetWorld() == World && !HasShownTutorial(PhoneSaveTutorialId)
 		&& !PendingTutorials.Contains(PhoneSaveTutorialId) && IsNearReportPhone(PC))
 	{
 		RequestTutorial(PhoneSaveTutorialId);
 	}
+}
+
+void ULCOTutorialSubsystem::ConfinePracticePawn(UWorld* World)
+{
+	if (!IsSensePracticeActive(World)) return;
+	const ALCOPhone* Phone = PracticePhone.Get();
+	APawn* Pawn = PracticePawn.Get();
+	if (!Phone || !Pawn || Pawn->GetWorld() != World || Phone->GetWorld() != World) return;
+
+	// 반지름 = 직감 최대 범위 - 1m (수평 거리만 봄)
+	const ULCOSenseComponent* Sense = Pawn->FindComponentByClass<ULCOSenseComponent>();
+	const double Radius = FMath::Max(100.0, static_cast<double>(Sense ? Sense->GetScanRadius() : 1440.f) - 100.0);
+	const FVector Center = Phone->GetActorLocation();
+	FVector Location = Pawn->GetActorLocation();
+	const FVector2D Offset(Location.X - Center.X, Location.Y - Center.Y);
+	const double Distance = Offset.Size();
+	if (Distance <= Radius || Distance < KINDA_SMALL_NUMBER) return;
+
+	// 원 가장자리로 되돌리고 바깥 방향 속도만 지움 (벽에 미끄러지듯 둘레를 따라 걸을 수 있음)
+	const FVector2D Dir = Offset / Distance;
+	Location.X = Center.X + Dir.X * Radius;
+	Location.Y = Center.Y + Dir.Y * Radius;
+	Pawn->SetActorLocation(Location, false, nullptr, ETeleportType::None);
+
+	const FVector Outward(Dir.X, Dir.Y, 0.0);
+	if (ACharacter* Character = Cast<ACharacter>(Pawn))
+	{
+		if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+		{
+			const double OutSpeed = FVector::DotProduct(Movement->Velocity, Outward);
+			if (OutSpeed > 0.0) Movement->Velocity -= Outward * OutSpeed;
+		}
+	}
+
+	// 막는 대사 (기존 직감 연습 대사, 3초에 한 번)
+	const double Now = World->GetTimeSeconds();
+	const FName LineKey = GetSensePracticeBlockerLine(World);
+	if (LineKey.IsNone() || Now - LastConfineLineTime < 3.0) return;
+	LastConfineLineTime = Now;
+
+	const ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
+	if (!Localization) return;
+	FText Line = Localization->GetDialogueText(LineKey);
+	if (Line.IsEmpty() || Line.ToString().Equals(LineKey.ToString())) Line = Localization->GetUIText(LineKey);
+	ULCOMonologueSubsystem::ShowMonologueImmediate(Pawn, Line);
 }
 
 void ULCOTutorialSubsystem::BindInventory(UWorld* World)

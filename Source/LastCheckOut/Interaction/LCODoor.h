@@ -4,6 +4,8 @@
 #include "Interaction/LCOOpenableBase.h"
 #include "LCODoor.generated.h"
 
+class UTimelineComponent;
+
 class ALCOLevelTransitionTrigger;
 
 // NPC가 잠긴 문을 만났을 때 할 일
@@ -68,6 +70,7 @@ public:
 
 	// 맵 이동용 문은 열림 상태를 저장하지 않음 (돌아왔을 때 닫힌 문으로 시작)
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
+	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;
 
 	// NPC가 이 문을 지나갈 때의 사용법. NPCId가 같은 항목을 먼저, 없으면 NPCId를 비워 둔 항목을, 그것도 없으면 nullptr(NPC의 기본값을 쓴다)을 돌려준다.
 	const FLCODoorUsage* FindNPCUsage(FName NPCId) const;
@@ -77,6 +80,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|NPC")
 	TArray<FLCODoorUsage> NPCUsages;
 
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// 맵 이동 트리거가 지정돼 있으면 열기 + 이동, 아니면 기본 열기 / 닫기
@@ -103,6 +107,16 @@ protected:
 	bool bFadeOutOnTravel = true;
 
 private:
+	bool IsManagerOfficeUnlocked() const;
+
+	UFUNCTION()
+	void QueueManagerOfficeRefresh();
+	void RefreshManagerOfficeDoor();
+	void SetManagerOfficeAjar(bool bPlayOpening);
+	UTimelineComponent* FindManagerOfficeTimeline() const;
+
+	FTimerHandle ManagerOfficeRefreshTimer;
+
 	// TravelDelay 후 실제 맵 이동
 	void StartTravel();
 

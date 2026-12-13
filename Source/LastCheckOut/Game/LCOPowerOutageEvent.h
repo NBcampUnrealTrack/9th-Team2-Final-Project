@@ -64,6 +64,7 @@ public:
 	bool IsPowerOut() const { return Phase == EPhase::Flickering || Phase == EPhase::Dark; }
 
 	bool HasOutageStarted() const { return Phase != EPhase::Idle; }
+	bool IsPowerRestored() const { return Phase == EPhase::Restored; }
 	FSimpleMulticastDelegate OnOutageStateChanged;
 
 	// ILCOSaveableActor: bIsEnabled = 아직 정전 전, bIsOpen = 전기 복구됨, Items = 이 이벤트가 잠근 문 번호
@@ -130,6 +131,10 @@ protected:
 	// 정전 중에만 보일 액터 (엘리베이터 버튼 / 출구 문 InspectSpot 등)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage|Swap")
 	TArray<TObjectPtr<AActor>> OutageOnlyActors;
+
+	// 정전 중 멈출 기계 (세탁기 AmbientSound 등). 완전히 꺼질 때 소리를 끄고, 복구되면 다시 켬 (자동 재생 소리만)
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage|Swap")
+	TArray<TObjectPtr<AActor>> OutageStoppedActors;
 
 	// 정전 중 잠글 문 (열려 있으면 닫고 잠금). 복구되면 잠금 해제
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|PowerOutage|Door")
@@ -208,6 +213,7 @@ private:
 	void UnlockDoors();
 
 	void SetLightsEnabled(bool bEnabled);
+	void SetStoppedActorsRunning(bool bRunning);
 	void SetLampsOff(bool bOff);
 	void CacheLampMaterials();
 

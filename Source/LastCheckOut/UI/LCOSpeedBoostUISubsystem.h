@@ -98,6 +98,10 @@ private:
 	float CurrentMoveSpeedContribution = 0.f;
 	FLinearColor CurrentGlowColor = FLinearColor::Black;
 	bool bWasMoveSpeedBuffActive = false;
+
+	// 달리기를 멈춘 뒤 화면 효과가 사라지는 정도 (1 = 달리는 중, 0 = 꺼짐)
+	float SprintPresence = 0.f;
+	FBuffPostProcessState LastSprintState;
 	bool bMoveSpeedFadingOutAfterBuffEnd = false;
 	bool bWarnedMaterialLoadFailure = false;
 	bool bWarnedNoActiveCamera = false;

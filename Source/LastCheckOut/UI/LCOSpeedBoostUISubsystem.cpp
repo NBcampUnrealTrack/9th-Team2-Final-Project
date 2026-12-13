@@ -138,6 +138,8 @@ void ULCOSpeedBoostUISubsystem::ResetBuffTracking()
 	CurrentGlowColor = FLinearColor::Black;
 	bWasMoveSpeedBuffActive = false;
 	bMoveSpeedFadingOutAfterBuffEnd = false;
+	SprintPresence = 0.f;
+	LastSprintState = FBuffPostProcessState();
 }
 
 void ULCOSpeedBoostUISubsystem::Tick(float DeltaTime)
@@ -174,11 +176,30 @@ bool ULCOSpeedBoostUISubsystem::IsTickable() const
 
 ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::ResolveBuffPostProcessState(float DeltaTime, const ALCOPlayerCharacter* Character)
 {
-	if (!Character || !Character->IsMovingAtSprintSpeed())
+	if (!Character)
 	{
 		ResetBuffTracking();
 		return FBuffPostProcessState();
 	}
+
+	// 달리다 멈추면 마지막 모습에서 짧게 사라지게 (갑자기 꺼지지 않음)
+	if (!Character->IsMovingAtSprintSpeed())
+	{
+		constexpr float SprintStopFadeOutTime = 0.4f;
+		SprintPresence = FMath::FInterpConstantTo(SprintPresence, 0.f, DeltaTime, 1.f / SprintStopFadeOutTime);
+		if (SprintPresence <= KINDA_SMALL_NUMBER)
+		{
+			ResetBuffTracking();
+			return FBuffPostProcessState();
+		}
+
+		const float Fade = SmoothStep01(SprintPresence);
+		FBuffPostProcessState Fading = LastSprintState;
+		Fading.EdgeBrightness *= Fade;
+		Fading.BrightnessAlpha *= Fade;
+		return Fading;
+	}
+	SprintPresence = 1.f;
 
 	const bool bMoveSpeedBuffActive = Character->IsMoveSpeedBuffActive();
 	const float CharacterAlpha = FMath::Clamp(Character->GetMoveSpeedBuffEffectAlpha(), 0.f, 1.f);
@@ -202,6 +223,7 @@ ULCOSpeedBoostUISubsystem::FBuffPostProcessState ULCOSpeedBoostUISubsystem::Reso
 	State.bHasVisibleBuff = bMoveSpeedVisible
 		|| CurrentEdgeBrightness > KINDA_SMALL_NUMBER
 		|| BrightnessAlpha > KINDA_SMALL_NUMBER;
+	LastSprintState = State;
 	return State;
 }
 

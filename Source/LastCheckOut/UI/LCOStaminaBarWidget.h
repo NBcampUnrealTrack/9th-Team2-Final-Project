@@ -120,6 +120,7 @@ protected:
 	float FillInterpSpeed = 12.f;
 
 private:
+	bool IsBellboyChaseActive() const;
 	bool IsSuppressed(FString* OutReasons = nullptr) const;
 	void StartVisibilityFade(bool bVisible, float Duration);
 

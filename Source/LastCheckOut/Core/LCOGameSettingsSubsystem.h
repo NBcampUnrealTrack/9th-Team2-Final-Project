@@ -130,6 +130,10 @@ struct FLCOGraphicsPreset
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	bool bRayTracing = true;
 
+	// r.AllowPointLightCubemapShadows (런타임에 즉시 적용). false면 포인트 라이트 큐브맵 그림자를 끔
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	bool bPointLightShadows = true;
+
 	// r.MaxAnisotropy
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	int32 MaxAnisotropy = 8;

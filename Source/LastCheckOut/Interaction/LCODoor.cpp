@@ -1,11 +1,131 @@
 #include "Interaction/LCODoor.h"
 #include "Game/LCOLevelTransitionTrigger.h"
+#include "Components/TimelineComponent.h"
+#include "Engine/GameInstance.h"
+#include "Notebook/LCONotebookSubsystem.h"
+#include "Story/LCOStorySubsystem.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+
+namespace
+{
+	const FName ManagerOfficeDoorTag(TEXT("ManagerOfficeE02Door"));
+	const FName ManagerOfficeUnlockEntry(TEXT("E02"));
+	const FName ManagerOfficeOpenedFlag(TEXT("E02_ManagerOfficeDoorOpened"));
+	const FName DoorTimelineName(TEXT("TL_Door"));
+	constexpr float ManagerOfficeAjarRatio = 0.25f;
+}
+
+void ALCODoor::BeginPlay()
+{
+	if (ActorHasTag(ManagerOfficeDoorTag) && !IsManagerOfficeUnlocked())
+	{
+		SetInitialState(false, true);
+	}
+
+	Super::BeginPlay();
+
+	if (ActorHasTag(ManagerOfficeDoorTag))
+	{
+		UGameInstance* Instance = GetGameInstance();
+		if (ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+		{
+			Notebook->OnNotebookChanged.AddUniqueDynamic(this, &ThisClass::QueueManagerOfficeRefresh);
+		}
+		QueueManagerOfficeRefresh();
+	}
+}
+
+bool ALCODoor::IsManagerOfficeUnlocked() const
+{
+	const UGameInstance* Instance = GetGameInstance();
+	const ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	const ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	return (Story && Story->HasStateFlag(ManagerOfficeOpenedFlag))
+		|| (Notebook && Notebook->HasEntry(ManagerOfficeUnlockEntry));
+}
+
+void ALCODoor::QueueManagerOfficeRefresh()
+{
+	if (!ManagerOfficeRefreshTimer.IsValid())
+	{
+		// Apply the story gate after the level or save has finished restoring the door.
+		ManagerOfficeRefreshTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::RefreshManagerOfficeDoor);
+	}
+}
+
+void ALCODoor::RefreshManagerOfficeDoor()
+{
+	ManagerOfficeRefreshTimer.Invalidate();
+	UGameInstance* Instance = GetGameInstance();
+	ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	if (!Story)
+	{
+		return;
+	}
+
+	if (!IsManagerOfficeUnlocked())
+	{
+		if (!IsLocked() || IsOpen() || IsPartiallyOpen())
+		{
+			SetInitialState(false, true);
+		}
+		return;
+	}
+
+	if (Story->HasStateFlag(ManagerOfficeOpenedFlag))
+	{
+		if (IsLocked())
+		{
+			SetInitialState(IsOpen(), false);
+		}
+		return;
+	}
+
+	Story->SetStateFlag(ManagerOfficeOpenedFlag);
+	Unlock();
+	if (!IsOpen() && !IsPartiallyOpen())
+	{
+		SetManagerOfficeAjar(true);
+	}
+}
+
+UTimelineComponent* ALCODoor::FindManagerOfficeTimeline() const
+{
+	TInlineComponentArray<UTimelineComponent*> Timelines(this);
+	UTimelineComponent* const* Match = Timelines.FindByPredicate([](const UTimelineComponent* Timeline)
+	{
+		return Timeline->GetFName() == DoorTimelineName;
+	});
+	return Match ? *Match : nullptr;
+}
+
+void ALCODoor::SetManagerOfficeAjar(bool bPlayOpening)
+{
+	UTimelineComponent* Timeline = FindManagerOfficeTimeline();
+	if (!Timeline)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCODoor] %s: Missing office door timeline"), *GetName());
+		return;
+	}
+
+	if (bPlayOpening)
+	{
+		Open();
+	}
+	else
+	{
+		bIsOpen = true;
+	}
+
+	Timeline->Stop();
+	Timeline->SetPlaybackPosition(Timeline->GetTimelineLength() * ManagerOfficeAjarRatio, false, true);
+	SetPartiallyOpen(true);
+}
 
 const FLCODoorUsage* ALCODoor::FindNPCUsage(FName NPCId) const
 {
@@ -48,7 +168,30 @@ FLCOActorSaveState ALCODoor::SaveActorState_Implementation() const
 		State.bIsOpen = false;
 	}
 
+	if (ActorHasTag(ManagerOfficeDoorTag))
+	{
+		State.bIsPartiallyOpen = IsPartiallyOpen();
+	}
 	return State;
+}
+
+void ALCODoor::LoadActorState_Implementation(const FLCOActorSaveState& State)
+{
+	if (!ActorHasTag(ManagerOfficeDoorTag))
+	{
+		Super::LoadActorState_Implementation(State);
+		return;
+	}
+
+	FLCOActorSaveState OfficeState = State;
+	OfficeState.bIsLocked = !IsManagerOfficeUnlocked();
+	OfficeState.bIsOpen = State.bIsOpen && !OfficeState.bIsLocked;
+	Super::LoadActorState_Implementation(OfficeState);
+	if (!OfficeState.bIsLocked && !OfficeState.bIsOpen && OfficeState.bIsPartiallyOpen)
+	{
+		SetManagerOfficeAjar(false);
+	}
+	QueueManagerOfficeRefresh();
 }
 
 void ALCODoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -56,6 +199,16 @@ void ALCODoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TravelTimerHandle);
+		World->GetTimerManager().ClearTimer(ManagerOfficeRefreshTimer);
+	}
+
+	if (ActorHasTag(ManagerOfficeDoorTag))
+	{
+		UGameInstance* Instance = GetGameInstance();
+		if (ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
+		{
+			Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::QueueManagerOfficeRefresh);
+		}
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -112,7 +265,14 @@ void ALCODoor::HandleUnlockedInteraction(AActor* Interactor)
 	// 맵 이동 트리거가 없거나 꺼져 있으면 평범한 문
 	if (!Trigger || !Trigger->IsTriggerEnabled())
 	{
+		UTimelineComponent* AjarTimeline = IsPartiallyOpen() && ActorHasTag(ManagerOfficeDoorTag)
+			? FindManagerOfficeTimeline() : nullptr;
+		const float AjarPosition = AjarTimeline ? AjarTimeline->GetPlaybackPosition() : 0.f;
 		Super::HandleUnlockedInteraction(Interactor);
+		if (AjarTimeline && IsOpen())
+		{
+			AjarTimeline->SetPlaybackPosition(AjarPosition, false, true);
+		}
 		return;
 	}
 

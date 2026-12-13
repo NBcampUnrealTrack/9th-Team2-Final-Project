@@ -5,6 +5,8 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Game/LCOBellboyChaseEvent.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Player/LCOPlayerController.h"
 #include "Player/LCOStaminaComponent.h"
@@ -36,11 +38,11 @@ void ULCOStaminaBarWidget::LogDebugState(const TCHAR* CreationStatus) const
 	const FVector2D RootDesiredSize = WidgetTree && WidgetTree->RootWidget ? WidgetTree->RootWidget->GetDesiredSize() : FVector2D::ZeroVector;
 	const APlayerController* PC = GetOwningPlayer();
 	const ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(PC);
-	UE_LOG(LogTemp, Log, TEXT("[StaminaBar] Created=1 InViewport=%d Status=%s Geometry=(%.1f,%.1f) Position=(%.1f,%.1f) RootDesired=(%.1f,%.1f) TargetPercent=%.3f VisibilityAlpha=%.3f Suppressed=%d Reasons=%s Full=%d Ticks=%llu Paints=%llu PC=%s Pawn=%s Source=%s Cursor=%d MoveIgnored=%d LookIgnored=%d ActionRestricted=%d UIMode=%d"),
+	UE_LOG(LogTemp, Log, TEXT("[StaminaBar] Created=1 InViewport=%d Status=%s Geometry=(%.1f,%.1f) Position=(%.1f,%.1f) RootDesired=(%.1f,%.1f) TargetPercent=%.3f VisibilityAlpha=%.3f Suppressed=%d Reasons=%s Full=%d Ticks=%llu Paints=%llu PC=%s Pawn=%s Source=%s Cursor=%d MoveIgnored=%d LookIgnored=%d ActionRestricted=%d UIMode=%d BellboyChase=%d"),
 		IsInViewport(), CreationStatus, GeometrySize.X, GeometrySize.Y, AbsolutePosition.X, AbsolutePosition.Y, RootDesiredSize.X, RootDesiredSize.Y,
 		TargetPercent, VisibilityAlpha, bSuppressed, Reasons.IsEmpty() ? TEXT("None") : *Reasons, TargetPercent >= 1.f,
 		static_cast<uint64>(TickCount), static_cast<uint64>(PaintCount), *GetNameSafe(PC), *GetNameSafe(PC ? PC->GetPawn() : nullptr), *GetNameSafe(StaminaCharacter.Get()),
-		PC && PC->bShowMouseCursor, PC && PC->IsMoveInputIgnored(), PC && PC->IsLookInputIgnored(), LCOPC && LCOPC->IsActionRestricted(), LCOPC && LCOPC->IsInUIMode());
+		PC && PC->bShowMouseCursor, PC && PC->IsMoveInputIgnored(), PC && PC->IsLookInputIgnored(), LCOPC && LCOPC->IsActionRestricted(), LCOPC && LCOPC->IsInUIMode(), IsBellboyChaseActive());
 }
 
 void ULCOStaminaBarWidget::NativeOnInitialized()
@@ -90,6 +92,15 @@ void ULCOStaminaBarWidget::SetStaminaPercent(float Percent)
 	TargetPercent = FMath::Clamp(Percent, 0.f, 1.f);
 }
 
+bool ULCOStaminaBarWidget::IsBellboyChaseActive() const
+{
+	UWorld* World = GetWorld();
+	if (!World) return false;
+	for (TActorIterator<ALCOBellboyChaseEvent> It(World); It; ++It)
+		if (It->IsChasing()) return true;
+	return false;
+}
+
 bool ULCOStaminaBarWidget::IsSuppressed(FString* OutReasons) const
 {
 	if (OutReasons) OutReasons->Reset();
@@ -106,6 +117,7 @@ bool ULCOStaminaBarWidget::IsSuppressed(FString* OutReasons) const
 			}
 		}
 	};
+	const bool bChasing = IsBellboyChaseActive();
 	const ALCOPlayerCharacter* PlayerCharacter = StaminaCharacter.Get();
 	const APlayerController* PC = GetOwningPlayer();
 	Check(!PlayerCharacter, TEXT("NoSourceCharacter"));
@@ -118,7 +130,7 @@ bool ULCOStaminaBarWidget::IsSuppressed(FString* OutReasons) const
 	{
 		Check(LCOPC->IsInUIMode(), TEXT("UIMode"));
 		Check(LCOPC->IsInPuzzleView(), TEXT("PuzzleView"));
-		Check(LCOPC->IsActionRestricted(), TEXT("ActionRestricted"));
+		Check(!bChasing && LCOPC->IsActionRestricted(), TEXT("ActionRestricted"));
 		Check(LCOPC->IsDialogueLogOpen(), TEXT("DialogueLog"));
 		Check(LCOPC->IsPhoneMenuOpen(), TEXT("PhoneMenu"));
 		Check(LCOPC->IsContainerOpen(), TEXT("Container"));
@@ -127,7 +139,8 @@ bool ULCOStaminaBarWidget::IsSuppressed(FString* OutReasons) const
 	if (const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr)
 	{
 		const ULCODialogueSubsystem* Dialogue = LocalPlayer->GetSubsystem<ULCODialogueSubsystem>();
-		Check(Dialogue && Dialogue->IsDialogueActive(), TEXT("Dialogue"));
+		// Chase subtitles are passive dialogue; ordinary conversations still hide the bar.
+		Check(Dialogue && Dialogue->IsDialogueActive() && !(bChasing && Dialogue->IsPassiveDialogueActive()), TEXT("Dialogue"));
 	}
 	if (const UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -192,9 +205,10 @@ void ULCOStaminaBarWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	PulsePhase = FMath::Fmod(PulsePhase + DeltaTime * FMath::Max(0.f, PulseFrequencyHz), 1.f);
 
 	const bool bFull = TargetPercent >= 1.f;
-	FullElapsed = bFull ? FullElapsed + DeltaTime : 0.f;
+	const bool bChasing = IsBellboyChaseActive();
+	FullElapsed = bFull && !bChasing ? FullElapsed + DeltaTime : 0.f;
 	const bool bSuppressed = IsSuppressed();
-	const bool bVisible = !bSuppressed && (!bFull || FullElapsed < FullHoldSeconds);
+	const bool bVisible = !bSuppressed && (bChasing || !bFull || FullElapsed < FullHoldSeconds);
 	if (bVisible != bWantsVisible || (bSuppressed && !bWasSuppressed))
 	{
 		StartVisibilityFade(bVisible, bVisible ? FadeInSeconds : (bSuppressed ? SuppressedFadeOutSeconds : FullFadeOutSeconds));

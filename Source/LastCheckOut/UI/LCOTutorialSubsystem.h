@@ -45,6 +45,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Tutorial")
 	void RequestTutorial(FName TutorialId);
 	void StartSensePractice(ALCOPhone* Phone, APawn* Pawn);
+	bool IsSensePracticeActive(const UWorld* World) const;
+	FName GetSensePracticeBlockerLine(const UWorld* World) const;
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Tutorial")
 	bool HasShownTutorial(FName TutorialId) const;
@@ -80,6 +82,8 @@ private:
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void HandleWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaTime);
 	void BindInventory(UWorld* World);
+	// 직감 연습 중에는 전화기 둘레(직감 최대 범위 - 1m) 밖으로 못 나가게 막음
+	void ConfinePracticePawn(UWorld* World);
 
 	// Existing-save fallback after loading, independent of deduction availability.
 	void CheckNotebookTutorial();
@@ -109,6 +113,7 @@ private:
 	TWeakObjectPtr<ALCOFieldItem> PracticeItem;
 	TWeakObjectPtr<ALCOWaypointMarker> PracticeMarker;
 	bool bPracticeSenseUsed = false;
+	double LastConfineLineTime = -1000.0;
 	FName ActiveTutorialId;
 	bool bPausedByCard = false;
 	bool bCloseRequested = false;

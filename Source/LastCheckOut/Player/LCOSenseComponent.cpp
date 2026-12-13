@@ -5,7 +5,10 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "Game/LCOPropaneLeakEvent.h"
@@ -23,6 +26,7 @@
 #include "Player/LCOPlayerCharacter.h"
 #include "Player/LCOPlayerController.h"
 #include "Player/LCOStaminaComponent.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UI/LCOMonologueSubsystem.h"
@@ -46,6 +50,19 @@ ULCOSenseComponent::ULCOSenseComponent()
 	if (SenseDeniedSoundFinder.Succeeded())
 	{
 		SenseDeniedSound = SenseDeniedSoundFinder.Object;
+	}
+
+	// 감지음 기본값 (대상마다 그 위치에서 3D로 재생)
+	static ConstructorHelpers::FObjectFinder<USoundBase> SenseDetectSoundFinder(TEXT("/Game/Audio/SFX/Sense/SFX_Sense_Detect.SFX_Sense_Detect"));
+	if (SenseDetectSoundFinder.Succeeded())
+	{
+		SenseDetectSound = SenseDetectSoundFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundAttenuation> SenseDetectAttenuationFinder(TEXT("/Game/Audio/SFX/ATT_SFX_Default.ATT_SFX_Default"));
+	if (SenseDetectAttenuationFinder.Succeeded())
+	{
+		SenseDetectAttenuation = SenseDetectAttenuationFinder.Object;
 	}
 }
 
@@ -456,6 +473,10 @@ void ULCOSenseComponent::UpdateSenseWave()
 	}
 
 	const double Now = World->GetTimeSeconds();
+	// 외곽선 맥동: 사진 마커와 같은 주기로 숨쉬듯 밝기 변화
+	const float PulseWave = 0.5f - 0.5f * FMath::Cos(2.f * PI * static_cast<float>(Now) / FMath::Max(SenseOutlinePulsePeriod, 0.1f));
+	const float Pulse = FMath::Lerp(FMath::Clamp(SenseOutlinePulseMin, 0.f, 1.f), 1.f, PulseWave);
+	UpdateOutlineWidthPulse(RevealedPrimitives.IsEmpty() ? 1.f : FMath::Lerp(1.f, FMath::Max(SenseOutlineWidthPulseMax, 1.f), PulseWave));
 	for (auto It = RevealedPrimitives.CreateIterator(); It; ++It)
 	{
 		UPrimitiveComponent* Primitive = It.Key().Get();
@@ -468,7 +489,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 		}
 		else
 		{
-			const int32 Stencil = GetSenseStencil(It.Value().Kind, Opacity);
+			const int32 Stencil = GetSenseStencil(It.Value().Kind, Opacity * Pulse);
 			if (Primitive->CustomDepthStencilValue != Stencil) Primitive->SetCustomDepthStencilValue(Stencil);
 		}
 	}
@@ -492,7 +513,10 @@ void ULCOSenseComponent::UpdateSenseWave()
 			if (!Actor || !IsSenseVolumeAvailable(Target.RequiredVolume)) continue;
 			if (UPrimitiveComponent* Volume = Target.RequiredVolume.Get())
 			{
-				if (!Actor->IsHidden()) AddSenseOutline(*Actor, HoldUntil, ELCOSenseOutlineKind::InspectSpot, Volume);
+				if (!Actor->IsHidden() && AddSenseOutline(*Actor, HoldUntil, ELCOSenseOutlineKind::InspectSpot, Volume))
+				{
+					NotifySenseDetected(*Actor, ELCOSenseOutlineKind::InspectSpot, Volume);
+				}
 			}
 			else if (Target.bIsPhoto)
 			{
@@ -502,6 +526,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 				{
 					RevealedPhotoPoints.Add(Point, HoldUntil);
 				}
+				NotifySenseDetected(*Actor, ELCOSenseOutlineKind::Evidence);
 			}
 			else
 			{
@@ -516,11 +541,12 @@ void ULCOSenseComponent::UpdateSenseWave()
 					{
 						if (IsValid(HighlightActor) && !HighlightActor->IsHidden()) AddSenseOutline(*HighlightActor, HoldUntil, Kind);
 					}
+					NotifySenseDetected(*Actor, Kind);
 				}
 				else
 				{
 					const double TargetHoldUntil = PracticeTarget.Get() == Actor ? TNumericLimits<double>::Max() : HoldUntil;
-				AddSenseOutline(*Actor, TargetHoldUntil, Kind);
+					if (AddSenseOutline(*Actor, TargetHoldUntil, Kind)) NotifySenseDetected(*Actor, Kind);
 				}
 			}
 		} while (!PendingSenseTargets.IsEmpty() && PendingSenseTargets.Last().RevealTime <= Now);
@@ -529,6 +555,7 @@ void ULCOSenseComponent::UpdateSenseWave()
 	if (PendingSenseTargets.IsEmpty() && RevealedPrimitives.IsEmpty() && RevealedPhotoPoints.IsEmpty())
 	{
 		World->GetTimerManager().ClearTimer(SenseRevealTimer);
+		UpdateOutlineWidthPulse(1.f);
 	}
 	if (bSenseWaveAwaitingResult)
 	{
@@ -538,6 +565,55 @@ void ULCOSenseComponent::UpdateSenseWave()
 			bSenseWaveAwaitingResult = false;
 			OnSenseWaveFinished.Broadcast(bSenseWaveRevealedTarget);
 		}
+	}
+}
+
+FLinearColor ULCOSenseComponent::GetSenseKindColor(ELCOSenseOutlineKind Kind)
+{
+	switch (Kind)
+	{
+	case ELCOSenseOutlineKind::Consumable:	return FLinearColor(0.28f, 0.91f, 0.42f);
+	case ELCOSenseOutlineKind::SpecialItem:	return FLinearColor(0.72f, 0.42f, 0.98f);
+	case ELCOSenseOutlineKind::InspectSpot:	return FLinearColor(0.24f, 0.62f, 1.f);
+	default:								return FLinearColor(1.f, 0.23f, 0.27f);
+	}
+}
+
+bool ULCOSenseComponent::HasActiveDetectPings() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || DetectPings.IsEmpty()) return false;
+	return DetectPings.Last().StartTime + GetDetectPingDuration() > World->GetTimeSeconds();
+}
+
+void ULCOSenseComponent::NotifySenseDetected(const AActor& Actor, ELCOSenseOutlineKind Kind, const USceneComponent* AtComponent)
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	FVector Location;
+	if (AtComponent)
+	{
+		Location = AtComponent->Bounds.Origin;
+	}
+	else
+	{
+		FVector Extent;
+		Actor.GetActorBounds(true, Location, Extent);
+		if (Extent.IsNearlyZero()) Location = Actor.GetActorLocation();
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const double Duration = GetDetectPingDuration();
+	DetectPings.RemoveAll([Now, Duration](const FSenseDetectPing& Ping) { return Ping.StartTime + Duration <= Now; });
+	DetectPings.Add({ Location, Kind, Now });
+
+	if (SenseDetectSound)
+	{
+		const float PitchMin = FMath::Min(SenseDetectPitchMin, SenseDetectPitchMax);
+		const float PitchMax = FMath::Max(SenseDetectPitchMin, SenseDetectPitchMax);
+		UGameplayStatics::PlaySoundAtLocation(this, SenseDetectSound, Location, FRotator::ZeroRotator,
+			SenseDetectVolume, FMath::FRandRange(PitchMin, PitchMax), 0.f, SenseDetectAttenuation);
 	}
 }
 
@@ -589,6 +665,51 @@ void ULCOSenseComponent::ClearSenseHighlights()
 	bSenseWaveRevealedTarget = false;
 	RevealedPrimitives.Reset();
 	RevealedPhotoPoints.Reset();
+	UpdateOutlineWidthPulse(1.f);
+}
+
+void ULCOSenseComponent::UpdateOutlineWidthPulse(float WidthScale)
+{
+	static const FName OutlineWidthParam(TEXT("OutlineWidth"));
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	// 처음 한 번(또는 맵이 바뀌었을 때): 외곽선 블렌더블을 MID로 교체. 레벨 인스턴스 안의 볼륨도 포함
+	if (OutlineMIDWorld.Get() != World || (OutlineMIDs.IsEmpty() && WidthScale != 1.f))
+	{
+		OutlineMIDs.Reset();
+		OutlineBaseWidths.Reset();
+		OutlineMIDWorld = World;
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			for (FWeightedBlendable& Blendable : It->Settings.WeightedBlendables.Array)
+			{
+				UMaterialInterface* Material = Cast<UMaterialInterface>(Blendable.Object);
+				const UMaterial* Base = Material ? Material->GetBaseMaterial() : nullptr;
+				if (!Base || Base->GetFName() != FName(TEXT("M_PP_Outline"))) continue;
+
+				UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material);
+				if (!MID)
+				{
+					MID = UMaterialInstanceDynamic::Create(Material, *It);
+					Blendable.Object = MID;
+				}
+				float BaseWidth = 2.f;
+				MID->GetScalarParameterValue(OutlineWidthParam, BaseWidth);
+				OutlineMIDs.Add(MID);
+				OutlineBaseWidths.Add(MID, BaseWidth);
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : OutlineMIDs)
+	{
+		if (UMaterialInstanceDynamic* MID = Weak.Get())
+		{
+			const float* BaseWidth = OutlineBaseWidths.Find(Weak);
+			MID->SetScalarParameterValue(OutlineWidthParam, (BaseWidth ? *BaseWidth : 2.f) * WidthScale);
+		}
+	}
 }
 
 void ULCOSenseComponent::NotifySenseDenied()

@@ -9,9 +9,20 @@
 #include "TimerManager.h"
 #include "UI/LCOMonologueSubsystem.h"
 #include "UI/LCOObjectiveGuideSubsystem.h"
+#include "UI/LCOTutorialSubsystem.h"
+#include "Notebook/LCONotebookSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Interaction/LCOOpenableBase.h"
 #include "Interaction/LCOInteractComponent.h"
+
+namespace
+{
+	const FName HotelBeforeTrailLine(TEXT("HOTEL_BLOCK_BEFORE_TRAIL"));
+	const FName HotelManagerLine(TEXT("HOTEL_BLOCK_MANAGER_01"));
+	const FName HotelTrailLine(TEXT("HOTEL_BLOCK_TRAIL_01"));
+	const FName HotelSenseTryLine(TEXT("HOTEL_BLOCK_SENSE_TRY"));
+	const FName SensePracticeEntranceTag(TEXT("SensePracticeEntrance"));
+}
 
 ALCONarrationBlocker::ALCONarrationBlocker()
 {
@@ -51,6 +62,12 @@ void ALCONarrationBlocker::OnConstruction(const FTransform& Transform)
 void ALCONarrationBlocker::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (ActorHasTag(SensePracticeEntranceTag))
+	{
+		// The tutorial wall also occludes the interaction trace to the travel doors.
+		BlockBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
 
 	TriggerBox->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleBeginOverlap);
 	TriggerBox->OnComponentEndOverlap.AddDynamic(this, &ThisClass::HandleEndOverlap);
@@ -92,6 +109,16 @@ void ALCONarrationBlocker::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ALCONarrationBlocker::ShouldBlock() const
 {
+	if (LineKeys.Contains(HotelBeforeTrailLine))
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		const ULCOTutorialSubsystem* Tutorials = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+		if (Tutorials && !Tutorials->GetSensePracticeBlockerLine(GetWorld()).IsNone())
+		{
+			return true;
+		}
+	}
+
 	const bool bMet = Condition.IsMet(this);
 	return Mode == ELCOBlockerMode::BlockUntilMet ? !bMet : bMet;
 }
@@ -262,11 +289,25 @@ FText ALCONarrationBlocker::ResolveLineText(FName Key) const
 		return FText::GetEmpty();
 	}
 
-	// The entrance blockers span the manager, office report, and trail stages.
-	if (Key == FName(TEXT("HOTEL_BLOCK_TRAIL_01")) || Key == FName(TEXT("HOTEL_BLOCK_MANAGER_01")))
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (Key == HotelBeforeTrailLine || Key == HotelSenseTryLine)
 	{
-		const ALCOPlayerCharacter* Player = OverlappingPlayer.Get();
-		const APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+		const ULCOTutorialSubsystem* Tutorials = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+		const FName SenseLine = Tutorials ? Tutorials->GetSensePracticeBlockerLine(GetWorld()) : NAME_None;
+		if (!SenseLine.IsNone())
+		{
+			Key = SenseLine;
+		}
+		else if (Key == HotelBeforeTrailLine)
+		{
+			const ULCONotebookSubsystem* Notebook = GameInstance ? GameInstance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+			Key = Notebook && Notebook->HasEntry(TEXT("E01")) ? HotelTrailLine : HotelManagerLine;
+		}
+	}
+
+	if (Key == HotelTrailLine || Key == HotelManagerLine)
+	{
+		const APlayerController* PC = GameInstance ? GameInstance->GetFirstLocalPlayerController() : nullptr;
 		const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 		const ULCOObjectiveGuideSubsystem* Guide = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
 		if (Guide && Guide->GetActiveObjectives().ContainsByPredicate([](const FLCOActiveObjective& Objective)
@@ -278,7 +319,6 @@ FText ALCONarrationBlocker::ResolveLineText(FName Key) const
 		}
 	}
 
-	const UGameInstance* GameInstance = GetGameInstance();
 	const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr;
 	if (!Localization)
 	{

@@ -32,6 +32,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void NotifyOpenStateChanged() override;
 
 	// 부모 처리(열기 + OnContainerOpened) 후 창고 UI 열기
 	virtual void HandleUnlockedInteraction(AActor* Interactor) override;

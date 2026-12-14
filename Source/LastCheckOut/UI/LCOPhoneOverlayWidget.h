@@ -29,7 +29,11 @@ enum class ELCOTutorialPicto : uint8
 	NotebookCombine,	// 두 카드를 실로 연결
 	FlashlightBeam,
 	UVTrace,
-	SavePhone
+	SavePhone,
+	MoveWalk,		// 위에서 본 사람 + 사방으로 움직이는 화살표
+	MoveSprint,		// 앞으로 달리는 화살표 + 속도선 + 줄어드는 스태미나
+	MoveLook,		// 위에서 본 사람 + 좌우로 훑는 시야 부채꼴
+	MoveCrouch		// 아래로 내려가는 꺾쇠 + 바닥의 작은 물건
 };
 
 /**

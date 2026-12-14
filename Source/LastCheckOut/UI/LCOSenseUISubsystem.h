@@ -34,6 +34,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|SenseUI")
 	ULCOSenseWidget* GetSenseWidget() const { return SenseWidget; }
 
+	// 사진을 찍는 동안(스크린샷 한 프레임) 직감 화면 효과(회색 시야 / 파동)를 끔 → 사진은 평소 시야로 남음
+	void SetPhotoCaptureSuppressed(bool bSuppressed);
+
 private:
 	UFUNCTION()
 	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
@@ -138,6 +141,11 @@ private:
 
 	TWeakObjectPtr<UCameraComponent> SenseRevealGradingCamera;
 	float RevealDesaturation = 0.f;
+
+	// 사진 촬영 프레임 동안 효과 끄기
+	bool bPhotoCaptureSuppressed = false;
+	double PhotoSuppressUntil = 0.0;
+	void ApplyPhotoCaptureSuppression();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SenseRevealGradingMID;

@@ -111,11 +111,18 @@ private:
 
 	UFUNCTION()
 	void QueueManagerOfficeRefresh();
+	// 스토리 플래그가 (불러오기 등으로) 바뀌어도 다시 확인
+	UFUNCTION()
+	void HandleManagerOfficeFlagChanged(FName FlagName, bool bIsSet);
 	void RefreshManagerOfficeDoor();
 	void SetManagerOfficeAjar(bool bPlayOpening);
 	UTimelineComponent* FindManagerOfficeTimeline() const;
 
 	FTimerHandle ManagerOfficeRefreshTimer;
+
+	// 불러오기(사망 후 재시작 포함) 때 살짝 열린 상태였는데, 그 시점에 아직 잠금 해제 조건(수첩 / 플래그)이
+	// 복원되지 않아 바로 못 연 경우 → 다음 새로고침에서 살짝 열기
+	bool bPendingManagerOfficeAjar = false;
 
 	// TravelDelay 후 실제 맵 이동
 	void StartTravel();

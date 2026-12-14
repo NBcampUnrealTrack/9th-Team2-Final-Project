@@ -1677,11 +1677,12 @@ void ULCOMapScreenWidget::AddTransportMarkers(const FLCONotebookMapFloor& Floor)
 	};
 
 	// Every floor uses the first-floor artboard coordinates for shared shafts and stairs.
-	static const FVector2D OuterStairs[] = {{578.f, 265.f}, {1354.f, 265.f}};
+	// 바깥 계단 / 승강기: 방 가장자리에 붙어 있던 것을 방 가운데로 (계단은 위로 튀어나온 칸, 승강기는 그 아래 복도 칸)
+	static const FVector2D OuterStairs[] = {{588.f, 258.f}, {1364.f, 258.f}};
 	static const FVector2D CentralStairs[] = {{846.f, 477.f}, {1074.f, 477.f},
 		{836.f, 675.f}, {1082.f, 675.f}};
-	static const FVector2D OuterElevators[] = {{530.f, 274.f}, {550.f, 274.f},
-		{1304.f, 274.f}, {1324.f, 274.f}};
+	static const FVector2D OuterElevators[] = {{548.f, 294.f}, {568.f, 294.f},
+		{1324.f, 294.f}, {1344.f, 294.f}};
 	static const FVector2D CenterElevators[] = {{859.f, 418.f}, {859.f, 438.f},
 		{1060.f, 418.f}, {1060.f, 438.f}};
 	static const FVector2D LowerElevators[] = {{825.f, 612.f}, {845.f, 612.f},
@@ -2173,6 +2174,7 @@ void ULCOMapScreenWidget::RefreshTexts()
 		{
 			const bool bGamepad = LCOControlHints::UsesGamepad(this);
 			ClosePrimaryKey->SetText(bGamepad ? LCOControlHints::GetBackKeyDisplayText(this) : FText::AsCultureInvariant(TEXT("Esc")));
+			ULCOGamepadGlyph::SyncTextBlock(ClosePrimaryKey);
 			CloseSecondaryKey->SetText(GetUITextOrDefault(TEXT("PHONE_TUT_KEY_RMB"), FText::AsCultureInvariant(TEXT("RMB"))));
 			CloseSecondaryCap->SetVisibility(bGamepad ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 			NoMapText->SetText(GetUITextOrDefault(TEXT("MAP_SCREEN_NO_INFORMATION"), FText::FromString(TEXT("정보 없음"))));

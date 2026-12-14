@@ -19,6 +19,7 @@
 #include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UI/LCOInventoryWidget.h"
 #include "UI/LCONotebookWidget.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "UI/LCOPhoneMenuWidget.h"
 #include "UI/Settings/LCOSettingsWidget.h"
 #include "UI/LCOUIDebug.h"
@@ -142,6 +143,16 @@ void ULCOPauseMenuWidget::OpenPauseMenu()
 		const ULCOPhoneMenuWidget* PhoneMenu = Cast<ULCOPhoneMenuWidget>(Widget);
 		if (PhoneMenu && PhoneMenu->GetOwningPlayer() == GetOwningPlayer()
 			&& PhoneMenu->IsInViewport() && PhoneMenu->IsPauseBlockedByReport())
+		{
+			return;
+		}
+	}
+
+	// 단서 조합 연습 중 조합 전에는 수첩을 닫을 수 없으므로 메뉴도 열지 않음 (안내 독백)
+	if (ULCONotebookWidget::IsAnyNotebookOpen(this))
+	{
+		ULCOTutorialSubsystem* Tutorials = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+		if (Tutorials && Tutorials->BlockNotebookCloseWithHint(this))
 		{
 			return;
 		}

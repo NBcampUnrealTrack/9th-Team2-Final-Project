@@ -17,7 +17,7 @@ namespace
 	const FName ManagerOfficeUnlockEntry(TEXT("E02"));
 	const FName ManagerOfficeOpenedFlag(TEXT("E02_ManagerOfficeDoorOpened"));
 	const FName DoorTimelineName(TEXT("TL_Door"));
-	constexpr float ManagerOfficeAjarRatio = 0.25f;
+	constexpr float ManagerOfficeAjarRatio = 0.40f;	// 문 열림 타임라인 기준 40% (25%에서 15%p 더 열림)
 }
 
 void ALCODoor::BeginPlay()
@@ -36,8 +36,17 @@ void ALCODoor::BeginPlay()
 		{
 			Notebook->OnNotebookChanged.AddUniqueDynamic(this, &ThisClass::QueueManagerOfficeRefresh);
 		}
+		if (ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+		{
+			Story->OnStateFlagChanged.AddUniqueDynamic(this, &ThisClass::HandleManagerOfficeFlagChanged);
+		}
 		QueueManagerOfficeRefresh();
 	}
+}
+
+void ALCODoor::HandleManagerOfficeFlagChanged(FName FlagName, bool bIsSet)
+{
+	QueueManagerOfficeRefresh();
 }
 
 bool ALCODoor::IsManagerOfficeUnlocked() const
@@ -83,9 +92,19 @@ void ALCODoor::RefreshManagerOfficeDoor()
 		{
 			SetInitialState(IsOpen(), false);
 		}
+		// 불러오기 때 미뤄 둔 살짝 열림 적용 (잠금만 풀리고 닫혀 보이던 문제)
+		if (bPendingManagerOfficeAjar)
+		{
+			bPendingManagerOfficeAjar = false;
+			if (!IsOpen() && !IsPartiallyOpen())
+			{
+				SetManagerOfficeAjar(false);
+			}
+		}
 		return;
 	}
 
+	bPendingManagerOfficeAjar = false;
 	Story->SetStateFlag(ManagerOfficeOpenedFlag);
 	Unlock();
 	if (!IsOpen() && !IsPartiallyOpen())
@@ -187,9 +206,18 @@ void ALCODoor::LoadActorState_Implementation(const FLCOActorSaveState& State)
 	OfficeState.bIsLocked = !IsManagerOfficeUnlocked();
 	OfficeState.bIsOpen = State.bIsOpen && !OfficeState.bIsLocked;
 	Super::LoadActorState_Implementation(OfficeState);
-	if (!OfficeState.bIsLocked && !OfficeState.bIsOpen && OfficeState.bIsPartiallyOpen)
+	bPendingManagerOfficeAjar = false;
+	if (!State.bIsOpen && State.bIsPartiallyOpen)
 	{
-		SetManagerOfficeAjar(false);
+		if (!OfficeState.bIsLocked)
+		{
+			SetManagerOfficeAjar(false);
+		}
+		else
+		{
+			// 수첩 / 플래그가 이 문보다 늦게 복원될 수 있음 → 잠금이 풀리는 새로고침에서 적용
+			bPendingManagerOfficeAjar = true;
+		}
 	}
 	QueueManagerOfficeRefresh();
 }
@@ -208,6 +236,10 @@ void ALCODoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr)
 		{
 			Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::QueueManagerOfficeRefresh);
+		}
+		if (ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr)
+		{
+			Story->OnStateFlagChanged.RemoveDynamic(this, &ThisClass::HandleManagerOfficeFlagChanged);
 		}
 	}
 

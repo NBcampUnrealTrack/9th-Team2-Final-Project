@@ -76,6 +76,18 @@ private:
 	UFUNCTION()
 	void CancelGamepadSwap();
 
+	// 패드 버튼 표시 방식 드롭다운 (패드 탭에서만)
+	UFUNCTION()
+	void ToggleGamepadStyleList();
+	UFUNCTION()
+	void SelectGamepadStyleXbox();
+	UFUNCTION()
+	void SelectGamepadStylePlayStation();
+	UFUNCTION()
+	void SelectGamepadStyleNintendo();
+	void SelectGamepadStyle(uint8 Style);
+	void RefreshGamepadStyleRow();
+
 	void SelectDeviceTab(bool bUseGamepad);
 	void HandleGamepadKeySelected(FName Action, const FKey& Key);
 	void ApplyGamepadKey(FName Action, const FKey& Key, bool bAllowSwap);
@@ -116,6 +128,21 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> DeclineButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> GamepadStyleBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> GamepadStyleCaption;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> GamepadStyleValue;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> GamepadStyleList;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> GamepadStyleOptionLabels;
 
 	FName PendingAction;
 	FName PendingOtherAction;

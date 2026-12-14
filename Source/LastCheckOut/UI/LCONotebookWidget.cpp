@@ -1,4 +1,5 @@
 #include "UI/LCONotebookWidget.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/SWidget.h"
@@ -33,6 +34,7 @@
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "UObject/UnrealType.h"
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
 #include "Components/HorizontalBox.h"
@@ -347,6 +349,12 @@ void ULCONotebookWidget::OpenNotebook()
 	SelectTab(CurrentTab);
 	OnNotebookOpened();
 
+	// 단서 조합 연습 중이면 조합 튜토 카드
+	if (ULCOTutorialSubsystem* Tutorials = GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>())
+	{
+		Tutorials->NotifyNotebookOpened(GetOwningPlayer());
+	}
+
 	// 위의 열기 조건을 모두 통과해 실제로 열렸을 때만 소리
 	PlayNotebookSound(NotebookOpenSound);
 }
@@ -382,6 +390,19 @@ void ULCONotebookWidget::CloseNotebook()
 	SetSearchQuery(FString(), NAME_None, false);
 
 	OnNotebookClosed();
+
+	// 단서 조합 연습: 조합한 뒤 닫았으면 연습 끝
+	if (ULCOTutorialSubsystem* Tutorials = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr)
+	{
+		Tutorials->NotifyNotebookClosed();
+	}
+}
+
+void ULCONotebookWidget::RestoreInputAfterOverlay()
+{
+	if (!IsInViewport()) return;
+	SetPlayerUIMode(true);
+	FocusInitialNextTick();
 }
 
 void ULCONotebookWidget::ToggleNotebook()
@@ -416,6 +437,13 @@ void ULCONotebookWidget::CloseNotebookByPlayer()
 
 	// 이미 닫는 연출 중이면 무시
 	if (BookAnimState == EBookAnimState::Closing)
+	{
+		return;
+	}
+
+	// 단서 조합 연습 중 조합 전에는 닫히지 않음 (안내 독백)
+	if (ULCOTutorialSubsystem* Tutorials = GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>();
+		Tutorials && Tutorials->BlockNotebookCloseWithHint(this))
 	{
 		return;
 	}
@@ -1383,6 +1411,10 @@ void ULCONotebookWidget::UpdatePageTitle()
 	const FText Localized = GetTabLabelText(CurrentTab);
 	const FText* Title = TabTitles.Find(CurrentTab);
 	Txt_PageTitle->SetText(!Localized.IsEmpty() ? Localized : (Title ? *Title : FText::GetEmpty()));
+	if (ObjectivePageTitle)
+	{
+		ObjectivePageTitle->SetText(Txt_PageTitle->GetText());
+	}
 }
 
 ELCONotebookCategory ULCONotebookWidget::TabToCategory(ELCONotebookTab Tab)
@@ -1756,6 +1788,7 @@ void ULCONotebookWidget::HandleNotebookChanged()
 void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateCombinePracticePulse();
 	if (CurrentTab == ELCONotebookTab::Objective)
 	{
 		UpdateObjectiveDescriptionLayout();
@@ -2548,6 +2581,69 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 			DeductionItemWidgets.Add(Item);
 		}
 	}
+}
+
+void ULCONotebookWidget::UpdateCombinePracticePulse()
+{
+	CombinePulseItems.Reset();
+	const UGameInstance* GameInstance = GetGameInstance();
+	const ULCOTutorialSubsystem* Tutorials = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	if (!Tutorials || !Tutorials->IsCombinePracticeActive() || CurrentTab != ELCONotebookTab::Combine) return;
+	for (int32 Index = 0; Index < DeductionItemWidgets.Num(); ++Index)
+	{
+		ULCONotebookListItemWidget* Item = DeductionItemWidgets[Index];
+		if (Item && DeductionCandidates.IsValidIndex(Index) && Tutorials->IsCombinePracticeEntry(DeductionCandidates[Index].EntryID))
+		{
+			CombinePulseItems.Add(Item);
+		}
+	}
+}
+
+int32 ULCONotebookWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 MaxLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	if (CombinePulseItems.IsEmpty()) return MaxLayer;
+
+	// 1.2초 주기 (일시정지 중이므로 실제 시간 기준). 테두리만 금빛으로 빛남, 글씨는 그대로
+	const float Wave = 0.5f - 0.5f * FMath::Cos(static_cast<float>(FPlatformTime::Seconds() * 2.0 * PI / 1.2));
+	static const FSlateRoundedBoxBrush GlowBrush(FLinearColor::Transparent, 6.f, FLinearColor::White, 2.f);
+	const FLinearColor Gold(1.f, 0.78f, 0.35f, 1.f);
+
+	// 후보 목록 영역 밖(스크롤로 가려진 부분)은 그리지 않음
+	FSlateRect ListRect = MyCullingRect;
+	if (Panel_DeductionCandidates)
+	{
+		const FGeometry& ListGeo = Panel_DeductionCandidates->GetCachedGeometry();
+		ListRect = ListGeo.GetLayoutBoundingRect();
+	}
+
+	const float Scale = FMath::Max(AllottedGeometry.Scale, 0.01f);
+	++MaxLayer;
+	for (const TWeakObjectPtr<UWidget>& WeakItem : CombinePulseItems)
+	{
+		const UWidget* Item = WeakItem.Get();
+		if (!Item || !Item->IsVisible()) continue;
+		const FGeometry& ItemGeo = Item->GetCachedGeometry();
+		const FSlateRect ItemRect = ItemGeo.GetLayoutBoundingRect();
+		if (ItemRect.GetSize().X < 1.f || !FSlateRect::DoRectanglesIntersect(ItemRect, ListRect)) continue;
+
+		const FVector2D LocalPos = AllottedGeometry.AbsoluteToLocal(ItemRect.GetTopLeft());
+		const FVector2D LocalSize = ItemRect.GetSize() / Scale;
+		// 안쪽 선 + 바깥으로 퍼지는 빛 2겹
+		for (int32 Ring = 0; Ring < 3; ++Ring)
+		{
+			const float Inflate = 2.f + Ring * 3.f;
+			const float Alpha = (Ring == 0 ? 0.35f + 0.65f * Wave : (0.28f - Ring * 0.08f) * Wave);
+			if (Alpha <= 0.01f) continue;
+			FLinearColor Tint = Gold;
+			Tint.A = Alpha * InWidgetStyle.GetColorAndOpacityTint().A;
+			FSlateDrawElement::MakeBox(OutDrawElements, MaxLayer,
+				AllottedGeometry.ToPaintGeometry(FVector2f(LocalSize + FVector2D(Inflate * 2.f)), FSlateLayoutTransform(FVector2f(LocalPos - FVector2D(Inflate)))),
+				&GlowBrush, ESlateDrawEffect::None, Tint);
+		}
+	}
+	return MaxLayer;
 }
 
 void ULCONotebookWidget::RefreshDeductionSlots()
@@ -3444,24 +3540,89 @@ void ULCONotebookWidget::BuildObjectivePage()
 	if (!WidgetTree || !Switcher_Pages || ObjectivePageIndex != INDEX_NONE) return;
 	UHorizontalBox* Page = WidgetTree->ConstructWidget<UHorizontalBox>();
 	ObjectivePageIndex = Switcher_Pages->AddChild(Page) ? Switcher_Pages->GetChildrenCount() - 1 : INDEX_NONE;
-	auto Column = [this, Page](UScrollBox*& OutScroll, UVerticalBox*& OutRows, const FMargin& ColumnPadding)
+
+	// 다른 탭 페이지(HBox_EntryPage)의 제목·여백을 그대로 따라 함 → 탭마다 제목 위치·첫 줄이 같음
+	const UWidget* EntryTitle = GetWidgetFromName(TEXT("Ov_PageTitle"));
+	const UImage* EntryTitleStroke = Cast<UImage>(GetWidgetFromName(TEXT("Img_Ov_PageTitleStroke")));
+	auto MakeTitle = [this, EntryTitle, EntryTitleStroke](UVerticalBox* Column, bool bVisible) -> UTextBlock*
 	{
+		UOverlay* Title = WidgetTree->ConstructWidget<UOverlay>();
+		if (EntryTitleStroke)
+		{
+			UImage* Stroke = WidgetTree->ConstructWidget<UImage>();
+			Stroke->SetBrush(EntryTitleStroke->GetBrush());
+			Stroke->SetColorAndOpacity(EntryTitleStroke->GetColorAndOpacity());
+			UOverlaySlot* StrokeSlot = Title->AddChildToOverlay(Stroke);
+			if (const UOverlaySlot* Src = Cast<UOverlaySlot>(EntryTitleStroke->Slot))
+			{
+				StrokeSlot->SetPadding(Src->GetPadding());
+				StrokeSlot->SetHorizontalAlignment(Src->GetHorizontalAlignment());
+				StrokeSlot->SetVerticalAlignment(Src->GetVerticalAlignment());
+			}
+		}
+		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>();
+		if (Txt_PageTitle)
+		{
+			Text->SetFont(Txt_PageTitle->GetFont());
+			Text->SetColorAndOpacity(Txt_PageTitle->GetColorAndOpacity());
+			// UTextLayoutWidget exposes no getter for its protected Justification property.
+			if (const FByteProperty* JustificationProp = FindFProperty<FByteProperty>(Txt_PageTitle->GetClass(), TEXT("Justification")))
+			{
+				Text->SetJustification(static_cast<ETextJustify::Type>(JustificationProp->GetPropertyValue_InContainer(Txt_PageTitle)));
+			}
+			if (const UOverlaySlot* Src = Cast<UOverlaySlot>(Txt_PageTitle->Slot))
+			{
+				UOverlaySlot* TextSlot = Title->AddChildToOverlay(Text);
+				TextSlot->SetPadding(Src->GetPadding());
+				TextSlot->SetHorizontalAlignment(Src->GetHorizontalAlignment());
+				TextSlot->SetVerticalAlignment(Src->GetVerticalAlignment());
+			}
+			else
+			{
+				Title->AddChildToOverlay(Text);
+			}
+			Text->SetText(Txt_PageTitle->GetText());
+		}
+		else
+		{
+			Title->AddChildToOverlay(Text);
+		}
+		// 오른쪽 페이지는 자리만 차지 (Hidden: 높이 유지) → 양쪽 첫 줄 높이 같음
+		Title->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		UVerticalBoxSlot* TitleSlot = Column->AddChildToVerticalBox(Title);
+		if (const UVerticalBoxSlot* Src = EntryTitle ? Cast<UVerticalBoxSlot>(EntryTitle->Slot) : nullptr)
+		{
+			TitleSlot->SetPadding(Src->GetPadding());
+			TitleSlot->SetHorizontalAlignment(Src->GetHorizontalAlignment());
+		}
+		return Text;
+	};
+
+	auto Column = [this, Page, &MakeTitle](UScrollBox*& OutScroll, UVerticalBox*& OutRows, const TCHAR* EntryColumnName, const FMargin& FallbackPadding, bool bTitleVisible) -> UTextBlock*
+	{
+		UVerticalBox* ColumnBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		UTextBlock* Title = MakeTitle(ColumnBox, bTitleVisible);
 		OutScroll = WidgetTree->ConstructWidget<UScrollBox>();
 		if (const UScrollBox* Template = Cast<UScrollBox>(Panel_EntryList)) OutScroll->SetWidgetStyle(Template->GetWidgetStyle());
 		OutScroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
 		OutScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
 		OutRows = WidgetTree->ConstructWidget<UVerticalBox>();
 		OutScroll->AddChild(OutRows);
-		UHorizontalBoxSlot* ColumnSlot = Page->AddChildToHorizontalBox(OutScroll);
+		UVerticalBoxSlot* ScrollSlot = ColumnBox->AddChildToVerticalBox(OutScroll);
+		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UHorizontalBoxSlot* ColumnSlot = Page->AddChildToHorizontalBox(ColumnBox);
 		ColumnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		ColumnSlot->SetPadding(ColumnPadding);
+		const UWidget* EntryColumn = GetWidgetFromName(EntryColumnName);
+		const UHorizontalBoxSlot* Src = EntryColumn ? Cast<UHorizontalBoxSlot>(EntryColumn->Slot) : nullptr;
+		ColumnSlot->SetPadding(Src ? Src->GetPadding() : FallbackPadding);
+		return Title;
 	};
 	UScrollBox* LeftScroll = nullptr;
 	UScrollBox* RightScroll = nullptr;
 	UVerticalBox* LeftRows = nullptr;
 	UVerticalBox* RightRows = nullptr;
-	Column(LeftScroll, LeftRows, FMargin(28.f, 0.f, 30.f, 0.f));
-	Column(RightScroll, RightRows, FMargin(30.f, 0.f, 28.f, 0.f));
+	ObjectivePageTitle = Column(LeftScroll, LeftRows, TEXT("VBox_Left"), FMargin(28.f, 0.f, 30.f, 0.f), true);
+	Column(RightScroll, RightRows, TEXT("VBox_Right"), FMargin(30.f, 0.f, 28.f, 0.f), false);
 	ObjectiveLeftScroll = LeftScroll;
 	ObjectiveRightScroll = RightScroll;
 	ObjectiveLeftRows = LeftRows;

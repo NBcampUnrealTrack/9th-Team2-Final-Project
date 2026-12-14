@@ -338,12 +338,14 @@ void ULCOQuickSlotWidget::UpdateCenterTexts()
 		{
 			GuideKey = (SelectedIndex == INDEX_NONE) ? TEXT("QUICKSLOT_PAD_SELECT") : TEXT("QUICKSLOT_PAD_RELEASE");
 		}
-		FText Guide = GetUIText(GuideKey);
+		const FText Guide = GetUIText(GuideKey);
+		FText KeyLabel;
 		if (GuideKey == TEXT("QUICKSLOT_PAD_RELEASE") || GuideKey == GuideReleaseTextKey)
 		{
-			Guide = FText::Format(Guide, LCOControlHints::GetActionKeyDisplayText(this, TEXT("QuickSlot"), EKeys::Q));
+			KeyLabel = LCOControlHints::GetActionKeyDisplayText(this, TEXT("QuickSlot"), EKeys::Q);
 		}
-		Txt_Guide->SetText(Guide);
+		// {0} 자리에 키 글자 (패드 모드면 버튼 그림)
+		ULCOGamepadGlyph::SyncTextWithKey(Txt_Guide, Guide, KeyLabel);
 	}
 }
 

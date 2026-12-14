@@ -1,5 +1,6 @@
 #include "UI/LCOObjectiveGuideWidget.h"
 #include "UI/LCOControlHints.h"
+#include "Engine/World.h"
 #include "Notebook/LCONotebookSubsystem.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -241,6 +242,7 @@ void ULCOObjectiveGuideWidget::BuildWidgetTree()
 	ControlsPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ControlsPanel"));
 	ControlsPanel->SetBrush(MakeRoundedBrush(PanelColor, PanelBorderColor, PanelBorderWidth, PanelCornerRadius));
 	ControlsPanel->SetPadding(ControlsPanelPadding);
+	ControlsPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	ControlsGrid = WidgetTree->ConstructWidget<UGridPanel>(UGridPanel::StaticClass(), TEXT("ControlsGrid"));
 	ControlsPanel->SetContent(ControlsGrid);
@@ -356,7 +358,9 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 
 	// 조작키 안내는 마커에서 켠 단계(도착 직후)에서만
 	const bool bMarkerWantsHints = InMarker && InMarker->ShouldShowControlHints();
-	bControlsDisabled = HintRows.IsEmpty() || !bMarkerWantsHints || HasFinishedControlTutorial();
+	// 우측 중단 조작키 안내는 쓰지 않음 (이동 튜토 카드로 대체)
+	bControlsDisabled = true;
+	(void)bMarkerWantsHints;
 
 	if (ObjectiveText)
 	{
@@ -408,7 +412,7 @@ void ULCOObjectiveGuideWidget::StartGuide(ALCOWaypointMarker* InMarker, bool bFi
 void ULCOObjectiveGuideWidget::SetMarkerTarget(ALCOWaypointMarker* InMarker)
 {
 	Marker = InMarker;
-	bControlsDisabled = HintRows.IsEmpty() || !InMarker || !InMarker->ShouldShowControlHints() || HasFinishedControlTutorial();
+	bControlsDisabled = true;	// 우측 중단 조작키 안내는 쓰지 않음
 	if (ControlsPanel)
 	{
 		ControlsPanel->SetVisibility(bControlsDisabled ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -614,8 +618,14 @@ void ULCOObjectiveGuideWidget::RefreshTexts()
 	if (ObjectiveText)
 	{
 		const ALCOWaypointMarker* CurrentMarker = Marker.Get();
-		const FName TextKey = !ExplicitObjectiveKey.IsNone() ? ExplicitObjectiveKey
+		FName TextKey = !ExplicitObjectiveKey.IsNone() ? ExplicitObjectiveKey
 			: (CurrentMarker && !CurrentMarker->GetObjectiveTextKey().IsNone() ? CurrentMarker->GetObjectiveTextKey() : DefaultObjectiveTextKey);
+		// "사고 당일 행적을 알아보자"는 호텔 안 사람들에게 묻는 목표 → 야외에 있을 때는 먼저 호텔로 돌아가라고 표시
+		if (TextKey == FName(TEXT("OBJECTIVE_C1_ASK_WITNESSES")) && GetWorld()
+			&& UWorld::RemovePIEPrefix(GetWorld()->GetMapName()) == TEXT("Test_OutdoorSetting"))
+		{
+			TextKey = TEXT("OBJECTIVE_C1_RETURN_TO_HOTEL");
+		}
 		FText Text = GetUIText(TextKey);
 		if (Text.IsEmpty() || Text.ToString() == TextKey.ToString())
 		{
@@ -681,9 +691,11 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	// 달성 연출이 시작되면 마커는 바로 사라짐
 	if (!Pawn || !CurrentMarker || !CurrentMarker->IsMarkerEnabled() || bCompleting)
 	{
+		bMarkerHasDisplayPos = false;
 		SetMarkerMode(false, FVector2D::ZeroVector, 0.f, 0.f, 0.f);
 		return;
 	}
+	MarkerPulseTime += InDeltaTime;
 
 	const float Distance = FVector::Dist(Pawn->GetActorLocation(), CurrentMarker->GetMarkerBaseLocation());
 	const FVector TargetLocation = CurrentMarker->GetMarkerWorldLocation();
@@ -716,20 +728,23 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 	const bool bProjected = bInFront && UGameplayStatics::ProjectWorldToScreen(PC, TargetLocation, ScreenPixel, true);
 	const FVector2D ScreenPos = ScreenPixel / ViewportScale;
 
+	// 화면 중심 기준으로 안쪽(EdgeInsetFraction) 테두리를 넘으면 그 테두리에 붙임.
+	// 화면 안 → 밖으로 넘어갈 때 같은 방향으로 이어지므로 튀지 않음
+	const FVector2D Center = ScreenSize * 0.5f;
+	const float Inset = 1.f - FMath::Clamp(EdgeInsetFraction, 0.f, 0.9f);
+	const FVector2D HalfExtent(FMath::Max(Center.X - EdgeMargin, 1.f) * Inset, FMath::Max(Center.Y - EdgeMargin, 1.f) * Inset);
 	const bool bOnScreen = bProjected
-		&& ScreenPos.X >= EdgeMargin && ScreenPos.X <= ScreenSize.X - EdgeMargin
-		&& ScreenPos.Y >= EdgeMargin && ScreenPos.Y <= ScreenSize.Y - EdgeMargin;
+		&& FMath::Abs(ScreenPos.X - Center.X) <= HalfExtent.X
+		&& FMath::Abs(ScreenPos.Y - Center.Y) <= HalfExtent.Y;
 
+	FVector2D TargetPos = ScreenPos;
+	float TargetAngle = MarkerDisplayAngle;
+	FVector2D Direction;
 	if (bOnScreen)
 	{
-		SetMarkerMode(true, ScreenPos, 0.f, Opacity, Distance / 100.f);
-		return;
+		Direction = FVector2D::ZeroVector;
 	}
-
-	// 화면 밖: 화면 중심에서 지점 방향으로 가장자리에 화살표
-	const FVector2D Center = ScreenSize * 0.5f;
-	FVector2D Direction;
-	if (bProjected)
+	else if (bProjected)
 	{
 		Direction = ScreenPos - Center;
 	}
@@ -742,19 +757,43 @@ void ULCOObjectiveGuideWidget::UpdateMarker(float InDeltaTime)
 		// 카메라 뒤: 화면 아래쪽 가장자리를 가리킴 (좌우는 실제 방향대로, 높이 차이는 무시)
 		Direction = FVector2D(Local.Y, FMath::Max(FMath::Abs(Local.X), 1.f));
 	}
-	if (Direction.IsNearlyZero())
+	if (!bOnScreen)
 	{
-		Direction = FVector2D(0.f, 1.f);
+		if (Direction.IsNearlyZero())
+		{
+			Direction = FVector2D(0.f, 1.f);
+		}
+		Direction.Normalize();
+		const float ScaleX = FMath::Abs(Direction.X) > KINDA_SMALL_NUMBER ? HalfExtent.X / FMath::Abs(Direction.X) : TNumericLimits<float>::Max();
+		const float ScaleY = FMath::Abs(Direction.Y) > KINDA_SMALL_NUMBER ? HalfExtent.Y / FMath::Abs(Direction.Y) : TNumericLimits<float>::Max();
+		TargetPos = Center + Direction * FMath::Min(ScaleX, ScaleY);
+		TargetAngle = FMath::RadiansToDegrees(FMath::Atan2(Direction.Y, Direction.X));
 	}
-	Direction.Normalize();
 
-	const FVector2D HalfExtent(FMath::Max(Center.X - EdgeMargin, 1.f), FMath::Max(Center.Y - EdgeMargin, 1.f));
-	const float ScaleX = FMath::Abs(Direction.X) > KINDA_SMALL_NUMBER ? HalfExtent.X / FMath::Abs(Direction.X) : TNumericLimits<float>::Max();
-	const float ScaleY = FMath::Abs(Direction.Y) > KINDA_SMALL_NUMBER ? HalfExtent.Y / FMath::Abs(Direction.Y) : TNumericLimits<float>::Max();
-	const FVector2D EdgePos = Center + Direction * FMath::Min(ScaleX, ScaleY);
-	const float AngleDegrees = FMath::RadiansToDegrees(FMath::Atan2(Direction.Y, Direction.X));
+	// 부드럽게 따라가기: 화면 안에서 계속 추적 중이면 바로, 가장자리로 붙거나 떨어질 때(카메라 뒤 전환 포함)는 보간
+	const bool bSteadyOnScreen = bOnScreen && MarkerArrowAlpha <= 0.f;
+	if (!bMarkerHasDisplayPos || bSteadyOnScreen || InDeltaTime <= 0.f)
+	{
+		MarkerDisplayPos = TargetPos;
+	}
+	else
+	{
+		MarkerDisplayPos = FMath::Vector2DInterpTo(MarkerDisplayPos, TargetPos, InDeltaTime, MarkerFollowSpeed);
+	}
+	if (!bMarkerHasDisplayPos)
+	{
+		MarkerDisplayAngle = TargetAngle;
+		MarkerArrowAlpha = bOnScreen ? 0.f : 1.f;
+	}
+	else if (InDeltaTime > 0.f)
+	{
+		const float AngleDelta = FMath::FindDeltaAngleDegrees(MarkerDisplayAngle, TargetAngle);
+		MarkerDisplayAngle = FRotator::NormalizeAxis(MarkerDisplayAngle + AngleDelta * FMath::Min(1.f, InDeltaTime * MarkerFollowSpeed * 1.5f));
+		MarkerArrowAlpha = FMath::FInterpConstantTo(MarkerArrowAlpha, bOnScreen ? 0.f : 1.f, InDeltaTime, 1.f / 0.18f);
+	}
+	bMarkerHasDisplayPos = true;
 
-	SetMarkerMode(false, EdgePos, AngleDegrees, Opacity, Distance / 100.f);
+	SetMarkerMode(MarkerArrowAlpha < 0.5f, MarkerDisplayPos, MarkerDisplayAngle, Opacity, Distance / 100.f);
 }
 
 void ULCOObjectiveGuideWidget::SetMarkerMode(bool bOnScreen, const FVector2D& Position, float AngleDegrees, float Opacity, float DistanceMeters)
@@ -766,11 +805,37 @@ void ULCOObjectiveGuideWidget::SetMarkerMode(bool bOnScreen, const FVector2D& Po
 	}
 
 	SetObjectiveDistance(Opacity > 0.f ? DistanceMeters : -1.f);
+	MarkerPaintOpacity = 0.f;
 	if (Opacity <= 0.f)
 	{
 		MarkerIcon->SetVisibility(ESlateVisibility::Collapsed);
 		MarkerArrow->SetVisibility(ESlateVisibility::Collapsed);
 		MarkerDistanceText->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	// 이미지를 안 넣었으면 NativePaint에서 직접 그림 (◆ + 방향 꺾쇠)
+	const bool bPaintMarker = IsPlaceholderBrush(MarkerIconBrush);
+	if (bPaintMarker)
+	{
+		MarkerIcon->SetVisibility(ESlateVisibility::Collapsed);
+		MarkerArrow->SetVisibility(ESlateVisibility::Collapsed);
+		MarkerPaintOpacity = Opacity;
+		if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
+		{
+			Cached->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+		const bool bShowDistance = bShowMarkerDistance && DistanceMeters > 0.f;
+		MarkerDistanceText->SetVisibility(bShowDistance ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bShowDistance)
+		{
+			MarkerDistanceText->SetText(FText::Format(NSLOCTEXT("LCOObjectiveGuide", "DistanceFormat", "{0}m"), FText::AsNumber(FMath::RoundToInt(DistanceMeters))));
+			MarkerDistanceText->SetRenderOpacity(Opacity * 0.9f);
+			if (UCanvasPanelSlot* TextSlot = Cast<UCanvasPanelSlot>(MarkerDistanceText->Slot))
+			{
+				TextSlot->SetPosition(Position + FVector2D(0.f, MarkerDrawSize + 9.f));
+			}
+		}
 		return;
 	}
 
@@ -807,6 +872,66 @@ void ULCOObjectiveGuideWidget::SetMarkerMode(bool bOnScreen, const FVector2D& Po
 			TextSlot->SetPosition(Position + FVector2D(0.f, Brush.ImageSize.Y * 0.5f + 6.f));
 		}
 	}
+}
+
+int32 ULCOObjectiveGuideWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 MaxLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	const float Alpha = MarkerPaintOpacity * InWidgetStyle.GetColorAndOpacityTint().A;
+	if (Alpha <= 0.f || !bMarkerHasDisplayPos)
+	{
+		return MaxLayer;
+	}
+
+	const int32 Layer = MaxLayer + 1;
+	const FVector2f C(MarkerDisplayPos);
+	const float S = MarkerDrawSize;
+	const float K = S / 11.f;	// 선 굵기 / 간격도 크기에 맞춰 (11 기준)
+	const FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry();
+	auto Diamond = [&C](float R) -> TArray<FVector2f>
+	{
+		return { C + FVector2f(0.f, -R), C + FVector2f(R, 0.f), C + FVector2f(0.f, R), C + FVector2f(-R, 0.f), C + FVector2f(0.f, -R) };
+	};
+	auto Draw = [&](TArray<FVector2f> Pts, const FLinearColor& Color, float Thick)
+	{
+		FSlateDrawElement::MakeLines(OutDrawElements, Layer, Geo, MoveTemp(Pts), ESlateDrawEffect::None, Color, true, Thick);
+	};
+	FLinearColor Gold = AccentColor;
+	Gold.A = Alpha;
+	const FLinearColor Shadow(0.f, 0.f, 0.f, 0.45f * Alpha);
+
+	// 천천히 숨 쉬는 바깥 링
+	const float Pulse = 0.5f + 0.5f * FMath::Sin(MarkerPulseTime * 2.2f);
+	FLinearColor Ring = Gold;
+	Ring.A = Alpha * (0.22f + 0.2f * Pulse);
+
+	// 그림자 → 바깥 링 → ◆ 외곽선 → 속 채운 작은 ◆
+	Draw(Diamond(S), Shadow, 4.5f * K);
+	Draw(Diamond(S + (5.f + Pulse * 1.5f) * K), Ring, 1.f * K);
+	Draw(Diamond(S), Gold, 1.8f * K);
+	for (float R = 1.f; R <= S * 0.42f; R += 1.f)
+	{
+		Draw(Diamond(R), Gold, 1.6f);
+	}
+
+	// 화면 밖이면 ◆ 바깥에 목표 방향을 가리키는 꺾쇠
+	if (MarkerArrowAlpha > 0.f)
+	{
+		const float A = FMath::DegreesToRadians(MarkerDisplayAngle);
+		const FVector2f Dir(FMath::Cos(A), FMath::Sin(A));
+		const FVector2f Side(-Dir.Y, Dir.X);
+		const float Head = 6.f * K;
+		const FVector2f Tip = C + Dir * (S + (13.f - (1.f - MarkerArrowAlpha) * 6.f) * K);
+		TArray<FVector2f> Chevron = { Tip - Dir * Head + Side * Head, Tip, Tip - Dir * Head - Side * Head };
+		FLinearColor ArrowShadow = Shadow;
+		ArrowShadow.A *= MarkerArrowAlpha;
+		FLinearColor ArrowColor = Gold;
+		ArrowColor.A *= MarkerArrowAlpha;
+		Draw(Chevron, ArrowShadow, 4.5f * K);
+		Draw(Chevron, ArrowColor, 2.2f * K);
+	}
+	return Layer;
 }
 
 void ULCOObjectiveGuideWidget::SetObjectiveDistance(float DistanceMeters)

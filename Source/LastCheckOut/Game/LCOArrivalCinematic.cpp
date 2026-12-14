@@ -2,6 +2,7 @@
 #include "Player/LCOPlayerController.h"
 #include "LastCheckOut.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 #include "LevelSequence.h"
 #include "LevelSequencePlayer.h"
@@ -205,6 +206,11 @@ void ALCOArrivalCinematic::NotifyReadyForDialogue()
 
 void ALCOArrivalCinematic::HandleDialogueNodeConfirmed(FName DialogueID, FName NodeID)
 {
+	if (DialogueID == TaxiDialogueID && NodeID == TaxiEndLineNode)
+	{
+		bTaxiShowedEndLine = true;
+	}
+
 	if (bPlayDialogueAfterPullBack || DialogueID != TaxiDialogueID || NodeID != PullBackStartNode)
 	{
 		return;
@@ -252,6 +258,12 @@ void ALCOArrivalCinematic::HandleDialogueFinished(FName DialogueID, bool bComple
 		// 이미 1인칭 (후진 → 1인칭 → 대화 순서) → 대화창이 닫힌 뒤 마지막 대사
 		if (bPlayDialogueAfterPullBack)
 		{
+			// 마지막 대사까지 택시 대화에서 이어서 나왔으면 바로 끝 (조작이 잠깐 풀리는 틈 없음)
+			if (bTaxiShowedEndLine)
+			{
+				GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::FinishCinematic);
+				return;
+			}
 			GetWorldTimerManager().SetTimer(StepTimer, this, &ThisClass::StartEndDialogue, 0.3f, false);
 			return;
 		}
@@ -368,6 +380,11 @@ void ALCOArrivalCinematic::StartEndDialogue()
 	{
 		return;
 	}
+	if (bTaxiShowedEndLine)
+	{
+		FinishCinematic();
+		return;
+	}
 
 	ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(this);
 	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -386,6 +403,12 @@ void ALCOArrivalCinematic::FinishCinematic()
 {
 	SetPlayerLocked(false);
 	SetHUDHidden(false);
+
+	// 도착 연출이 끝나면 이동 조작 설명 (한 번만, 조작이 풀린 뒤 표시)
+	if (ULCOTutorialSubsystem* Tutorials = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr)
+	{
+		Tutorials->RequestTutorial(ULCOTutorialSubsystem::MoveTutorialId);
+	}
 
 	if (ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(this))
 	{

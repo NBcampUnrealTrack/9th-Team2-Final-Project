@@ -173,11 +173,10 @@ TSharedRef<SWidget> ULCOEndingRouteWidget::RebuildWidget()
 	OptionFont.Size = 21;
 
 	const FText BackLabel = Text(TEXT("KEYHINT_BACK"), LOCTEXT("Back", "Back"));
-	const auto Keycap = [&Small](const FText& Label)
+	const auto Keycap = [this, &Small](const FText& Label)
 	{
 		static const FSlateRoundedBoxBrush KeycapBrush = LCOModalStyle::Outline(FLinearColor::Transparent, LCOModalStyle::Line);
-		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(5.f, 2.f))
-			[SNew(STextBlock).Font(Small).ColorAndOpacity(LCOModalStyle::Text).Text(Label)];
+		return ULCOGamepadGlyph::MakeSlateKeycap(this, Label, Small, LCOModalStyle::Text, &KeycapBrush, FMargin(5.f, 2.f));
 	};
 	TSharedRef<SHorizontalBox> Hint = SNew(SHorizontalBox);
 	if (!LCOControlHints::UsesGamepad(this))

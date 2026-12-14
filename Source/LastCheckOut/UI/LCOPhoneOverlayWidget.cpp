@@ -22,6 +22,7 @@
 #include "Player/LCOSenseComponent.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
 #include "UI/LCOTutorialSubsystem.h"
+#include "UI/LCOGamepadGlyph.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
@@ -573,6 +574,95 @@ namespace
 			Pen.Line(73.f, 19.f, 70.f, 22.f, AlphaThin * Link * 2.f, LineThin);
 			break;
 		}
+
+		// ---------------- 이동 ----------------
+		case ELCOTutorialPicto::MoveWalk:
+		{
+			// 가운데 사람(위에서 본 머리·어깨), 사방 화살표가 바깥으로 살짝 밀려나며 반복
+			Pen.DashedCircle(60.f, 60.f, 36.f, 2.3f, 5.7f, AlphaThin, LineThin);
+			Pen.FillWhite(FPicPen::ArcPts(60.f, 60.f, 10.f, 0.f, 360.f), AlphaFace);
+			Pen.Circle(60.f, 60.f, 10.f, 1.f, LineMain);
+			Pen.Arc(60.f, 60.f, 17.f, 200.f, 140.f, 0.6f, LineMain);
+			const float Push = Smooth(Phase(Time, 1.4f)) * 6.f;
+			for (int32 Dir = 0; Dir < 4; ++Dir)
+			{
+				const float A = FMath::DegreesToRadians(Dir * 90.f - 90.f);
+				const FVector2D D(FMath::Cos(A), FMath::Sin(A));
+				const FVector2D S(-D.Y, D.X);
+				const FVector2D Tip = FVector2D(60.f, 60.f) + D * (44.f + Push);
+				const float Alpha = Dir == 0 ? 1.f : 0.55f;
+				Pen.Lines({ Tip - D * 8.f + S * 7.f, Tip, Tip - D * 8.f - S * 7.f }, Alpha, LineMain);
+			}
+			break;
+		}
+		case ELCOTutorialPicto::MoveSprint:
+		{
+			// 앞으로 가는 큰 화살표 + 뒤로 흐르는 속도선, 아래 스태미나가 줄어듦
+			const float T = Phase(Time, 1.2f);
+			Pen.Lines({ FVector2D(58.f, 34.f), FVector2D(84.f, 56.f), FVector2D(58.f, 78.f) }, 1.f, LineMain + 0.6f);
+			Pen.Lines({ FVector2D(42.f, 34.f), FVector2D(68.f, 56.f), FVector2D(42.f, 78.f) }, 0.55f, LineMain);
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const float Y = 44.f + i * 12.f;
+				const float Shift = FMath::Fmod(T * 30.f + i * 10.f, 30.f);
+				const float X1 = 34.f - Shift;
+				Pen.Line(X1, Y, X1 + 14.f, Y, AlphaThin * 2.f * (1.f - Shift / 30.f), LineThin);
+			}
+			const float Stamina = 1.f - 0.7f * Smooth(Phase(Time, 3.f));
+			Pen.Loop(FPicPen::RoundRectPts(30.f, 92.f, 60.f, 7.f, 3.f), 0.6f, LineThin);
+			Pen.FillWhite({ FVector2D(31.5f, 93.5f), FVector2D(31.5f + 57.f * Stamina, 93.5f), FVector2D(31.5f + 57.f * Stamina, 97.5f), FVector2D(31.5f, 97.5f) }, 0.75f);
+			break;
+		}
+		case ELCOTutorialPicto::MoveLook:
+		{
+			// 걷기와 같은 위에서 본 사람, 시야 부채꼴이 좌우로 천천히 훑음 (바깥 호 = 돌릴 수 있는 범위)
+			const FVector2D Head(60.f, 74.f);
+			const float Gaze = -90.f + FMath::Sin(Time * 2.f * PI / 2.6f) * 24.f;
+			constexpr float ConeHalf = 25.f;
+			constexpr float ConeR = 46.f;
+
+			TArray<FVector2D> Cone = { Head };
+			Cone.Append(FPicPen::ArcPts(Head.X, Head.Y, ConeR, Gaze - ConeHalf, ConeHalf * 2.f));
+			Pen.FillWhite(Cone, AlphaFace, &Head);
+			for (const float Edge : { Gaze - ConeHalf, Gaze + ConeHalf })
+			{
+				const FVector2D D(FMath::Cos(FMath::DegreesToRadians(Edge)), FMath::Sin(FMath::DegreesToRadians(Edge)));
+				Pen.Lines({ Head + D * 14.f, Head + D * ConeR }, 0.5f, LineThin);
+			}
+			Pen.Arc(Head.X, Head.Y, ConeR, Gaze - ConeHalf, ConeHalf * 2.f, 1.f, LineMain);
+
+			// 돌릴 수 있는 범위 호 + 양 끝 꺾쇠
+			constexpr float RangeR = 53.f;
+			constexpr float RangeHalf = 58.f;
+			Pen.Arc(Head.X, Head.Y, RangeR, -90.f - RangeHalf, RangeHalf * 2.f, AlphaThin * 2.f, LineThin);
+			for (const float Sign : { -1.f, 1.f })
+			{
+				const float EndDeg = -90.f + Sign * RangeHalf;
+				const FVector2D P = Head + FVector2D(FMath::Cos(FMath::DegreesToRadians(EndDeg)), FMath::Sin(FMath::DegreesToRadians(EndDeg))) * RangeR;
+				const float TangentDeg = EndDeg + Sign * 90.f;
+				const FVector2D T(FMath::Cos(FMath::DegreesToRadians(TangentDeg)), FMath::Sin(FMath::DegreesToRadians(TangentDeg)));
+				const FVector2D N(-T.Y, T.X);
+				Pen.Lines({ P - T * 5.f + N * 4.5f, P, P - T * 5.f - N * 4.5f }, 0.55f, LineThin);
+			}
+
+			// 머리 + 어깨 (어깨도 시선 따라 살짝 돌아감)
+			Pen.FillWhite(FPicPen::ArcPts(Head.X, Head.Y, 10.f, 0.f, 360.f), AlphaFace);
+			Pen.Circle(Head.X, Head.Y, 10.f, 1.f, LineMain);
+			Pen.Arc(Head.X, Head.Y, 17.f, Gaze - 70.f, 140.f, 0.6f, LineMain);
+			break;
+		}
+		case ELCOTutorialPicto::MoveCrouch:
+		{
+			// 아래로 내려가는 꺾쇠 두 개 (반복) + 바닥선 위 작은 물건
+			const float Down = 0.5f - 0.5f * FMath::Cos(Phase(Time, 1.6f) * 2.f * PI);
+			const float Y = 26.f + Down * 8.f;
+			Pen.Lines({ FVector2D(40.f, Y), FVector2D(60.f, Y + 16.f), FVector2D(80.f, Y) }, 0.55f, LineMain);
+			Pen.Lines({ FVector2D(40.f, Y + 16.f), FVector2D(60.f, Y + 32.f), FVector2D(80.f, Y + 16.f) }, 1.f, LineMain + 0.6f);
+			Pen.Line(26.f, 92.f, 94.f, 92.f, AlphaThin * 2.f, LineThin);
+			Pen.FillWhite(FPicPen::RoundRectPts(53.f, 76.f, 14.f, 16.f, 2.f), AlphaFace);
+			Pen.Loop(FPicPen::RoundRectPts(53.f, 76.f, 14.f, 16.f, 2.f), 1.f, LineThin + 0.4f);
+			break;
+		}
 		default:
 			break;
 		}
@@ -716,6 +806,13 @@ UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* F
 
 UWidget* ULCOPhoneOverlayWidget::MakeKeyCap(const FText& Label)
 {
+	// 패드 모드: 패드 버튼 글자면 버튼 그림으로 (패드 종류 설정에 맞춤)
+	FKey PadKey;
+	if (LCOControlHints::UsesGamepad(this) && ULCOGamepadGlyph::FindKeyForLabel(Label, PadKey))
+	{
+		return ULCOGamepadGlyph::Create(WidgetTree, PadKey, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f));
+	}
+
 	UBorder* Cap = WidgetTree->ConstructWidget<UBorder>();
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
@@ -882,9 +979,6 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			Text(TEXT("NOTEBOOK_CLUES"), NSLOCTEXT("LCOPhoneTutorial", "Clues", "단서")),
 			Text(TEXT("NOTEBOOK_TESTIMONIES"), NSLOCTEXT("LCOPhoneTutorial", "Testimonies", "증언")),
 			Text(TEXT("NOTEBOOK_PHOTOS"), NSLOCTEXT("LCOPhoneTutorial", "Photos", "사진")));
-		const FText CombineTab = FText::Format(
-			Text(TEXT("PHONE_TUT_TAB_FORMAT"), NSLOCTEXT("LCOPhoneTutorial", "TabFormat", "{0} 탭")),
-			Text(TEXT("NOTEBOOK_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "Combine", "조합")));
 		Steps.Add({ ELCOTutorialPicto::NotebookOpen,
 			{ MakeKeyCap(ResolveKeyText(TEXT("Notebook"), EKeys::J)) },
 			Text(TEXT("PHONE_TUT_NOTEBOOK_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Cap", "수첩 열기")),
@@ -893,10 +987,79 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			{ Label(Kinds) },
 			Text(TEXT("PHONE_TUT_NOTEBOOK_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Cap", "조사 기록 다시 보기")),
 			Text(TEXT("PHONE_TUT_NOTEBOOK_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Sub", "모은 단서와 증언·사진이\n각 탭에 기록됩니다.")) });
-		Steps.Add({ ELCOTutorialPicto::NotebookCombine,
+		// 단서 조합은 산책로 조합 연습(Combine 카드)에서 따로 알려줌
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::CombineTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_COMBINE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "CombineTitle", "단서 조합"));
+		const FText CombineTab = FText::Format(
+			Text(TEXT("PHONE_TUT_TAB_FORMAT"), NSLOCTEXT("LCOPhoneTutorial", "TabFormat", "{0} 탭")),
+			Text(TEXT("NOTEBOOK_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "Combine", "조합")));
+		Steps.Add({ ELCOTutorialPicto::NotebookRecord,
 			{ Label(CombineTab) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Cap", "관련 있는 단서 연결")),
-			Text(TEXT("PHONE_TUT_NOTEBOOK_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Sub", "단서 두 개를 이어\n새 추리를 만드세요.")) });
+			Text(TEXT("PHONE_TUT_COMBINE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Combine1Cap", "조합 탭 열기")),
+			Text(TEXT("PHONE_TUT_COMBINE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Combine1Sub", "수첩의 조합 탭을 누르세요.")) });
+		Steps.Add({ ELCOTutorialPicto::NotebookCombine,
+			{ Label(Text(TEXT("NOTEBOOK_DEDUCTION_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "CombineButton", "연결하기"))) },
+			Text(TEXT("PHONE_TUT_COMBINE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Combine2Cap", "단서 두 개 연결")),
+			Text(TEXT("PHONE_TUT_COMBINE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Combine2Sub", "사고 경위서와 현장 사진을 골라\n연결하세요.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::MoveTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_MOVE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "MoveTitle", "이동"));
+		const bool bPad = LCOControlHints::UsesGamepad(this);
+		// 걷기: WASD / 왼쪽 스틱
+		TArray<UWidget*> WalkKeys;
+		if (bPad)
+		{
+			WalkKeys.Add(ULCOGamepadGlyph::Create(WidgetTree, EKeys::Gamepad_Left2D, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f)));
+		}
+		else
+		{
+			for (const TCHAR* Letter : { TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D") })
+			{
+				WalkKeys.Add(MakeKeyCap(FText::AsCultureInvariant(Letter)));
+			}
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveWalk, WalkKeys,
+			Text(TEXT("PHONE_TUT_MOVE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move1Cap", "걷기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_1_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move1SubPad", "왼쪽 스틱을 기울여\n원하는 방향으로 걷습니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move1Sub", "원하는 방향으로\n걸어 다닐 수 있습니다.")) });
+		// 달리기: Shift 홀드 / 달리기 버튼
+		TArray<UWidget*> SprintKeys = { MakeKeyCap(ResolveKeyText(TEXT("Sprint"), EKeys::LeftShift)) };
+		SprintKeys.Add(Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))));
+		Steps.Add({ ELCOTutorialPicto::MoveSprint, SprintKeys,
+			Text(TEXT("PHONE_TUT_MOVE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move2Cap", "달리기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_2_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move2SubPad", "걷는 중 왼쪽 스틱을 누르고 있으면\n달립니다. 스태미나를 소모합니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move2Sub", "달리는 동안\n스태미나를 소모합니다.")) });
+		// 둘러보기: 마우스 / 오른쪽 스틱
+		TArray<UWidget*> LookKeys;
+		if (bPad)
+		{
+			LookKeys.Add(ULCOGamepadGlyph::Create(WidgetTree, EKeys::Gamepad_Right2D, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f)));
+		}
+		else
+		{
+			LookKeys.Add(MakeKeyCap(Text(TEXT("PHONE_TUT_KEY_MOUSE"), NSLOCTEXT("LCOPhoneTutorial", "KeyMouse", "마우스"))));
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveLook, LookKeys,
+			Text(TEXT("PHONE_TUT_MOVE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move3Cap", "둘러보기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_3_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move3SubPad", "오른쪽 스틱으로\n시점을 돌립니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move3Sub", "마우스로\n시점을 돌립니다.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::CrouchTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_CROUCH_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "CrouchTitle", "앉기"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		TArray<UWidget*> CrouchKeys = { MakeKeyCap(ResolveKeyText(TEXT("Crouch"), EKeys::C)) };
+		// 누르고 있는 동안만 앉는 설정이면 "홀드"
+		if (Player && !Player->IsToggleCrouch())
+		{
+			CrouchKeys.Add(Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))));
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveCrouch, CrouchKeys,
+			Text(TEXT("PHONE_TUT_CROUCH_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Crouch1Cap", "자세 낮추기")),
+			Text(TEXT("PHONE_TUT_CROUCH_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Crouch1Sub", "몸을 낮추면 낮은 곳의 물건을\n집기 쉬워집니다.")) });
 	}
 	else if (TutorialId == ULCOTutorialSubsystem::PhoneSaveTutorialId)
 	{
@@ -912,7 +1075,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		Title = Text(TEXT("PHONE_TUT_FLASHLIGHT_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Flashlight", "손전등"));
 		Steps.Add({ ELCOTutorialPicto::FlashlightBeam,
 			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)),
-				Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "꾹"))) },
+				Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))) },
 			Text(TEXT("PHONE_TUT_FLASHLIGHT_CAP"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightCap", "손전등 켜기")),
 			Text(TEXT("PHONE_TUT_FLASHLIGHT_SUB"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightSub",
 				"퀵슬롯에서 손전등을 고르고\n키를 놓아 켜세요.\n같은 조작으로 끌 수 있습니다.")) });
@@ -946,7 +1109,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		PageIndex = 0;
 		Title = Text(TEXT("PHONE_TUT_CAMERA_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Camera", "카메라"));
 		Steps.Add({ ELCOTutorialPicto::CameraWheel,
-			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)), Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "꾹"))) },
+			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)), Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))) },
 			Text(TEXT("PHONE_TUT_CAMERA_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Cap", "카메라 장착")),
 			Text(TEXT("PHONE_TUT_CAMERA_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Sub", "퀵슬롯에서 카메라를 고르고\n키를 놓아 장착하세요.")) });
 		Steps.Add({ ELCOTutorialPicto::CameraAim,

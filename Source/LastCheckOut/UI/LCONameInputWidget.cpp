@@ -101,8 +101,8 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 		: FText::AsCultureInvariant(TEXT("Enter"));
 	auto Keycap = [&](const FText& Text, EVisibility KeycapVisibility = EVisibility::Visible) -> TSharedRef<SWidget>
 	{
-		return SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)).Visibility(KeycapVisibility)
-			[ SNew(STextBlock).Text(Text).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ];
+		return SNew(SBox).Visibility(KeycapVisibility)
+			[ ULCOGamepadGlyph::MakeSlateKeycap(this, Text, CapFont, LCOModalStyle::MutedText, &KeycapBrush, FMargin(7.f, 3.f)) ];
 	};
 
 	return SNew(SOverlay)
@@ -172,7 +172,7 @@ TSharedRef<SWidget> ULCONameInputWidget::RebuildWidget()
 							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
 							[ Keycap(FText::AsCultureInvariant(TEXT("Esc")), bGamepadHints ? EVisibility::Collapsed : EVisibility::Visible) ]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 7.f, 0.f)
-							[ SNew(SBorder).BorderImage(&KeycapBrush).Padding(FMargin(7.f, 3.f)) [ SNew(STextBlock).Text_UObject(this, &ThisClass::GetCancelKeycap).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ] ]
+							[ ULCOGamepadGlyph::MakeSlateKeycap(this, TAttribute<FText>::CreateWeakLambda(this, [this] { return GetCancelKeycap(); }), CapFont, LCOModalStyle::MutedText, &KeycapBrush, FMargin(7.f, 3.f)) ]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 							[ SNew(STextBlock).Text_UObject(this, &ThisClass::GetUIText, FName(TEXT("KEYHINT_CLOSE"))).Font(CapFont).ColorAndOpacity(LCOModalStyle::MutedText) ]
 						]

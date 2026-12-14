@@ -21,6 +21,15 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOSettingsChanged);
 // 키가 바뀌었을 때 (SwappedMappingName: 서로 교체된 액션, 교체가 없으면 None / 기본값 복원은 둘 다 None)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOKeyMappingChanged, FName, MappingName, FName, SwappedMappingName);
 
+// 패드 버튼 표시 방식 (버튼 위치는 같고 이름 / 그림만 다름)
+UENUM(BlueprintType)
+enum class ELCOGamepadStyle : uint8
+{
+	Xbox,
+	PlayStation,
+	Nintendo
+};
+
 // 키 변경 결과
 UENUM(BlueprintType)
 enum class ELCOKeyRemapResult : uint8
@@ -363,6 +372,13 @@ public:
 	FKey GetGamepadKey(FName Action) const;
 	static FKey GetGamepadKeyForWorld(const UObject* WorldContextObject, FName Action);
 	static FText GetGamepadButtonLabel(const FKey& Key);
+
+	// 패드 버튼 표시 방식 (설정 → 조작 → 패드). 저장되고, 바꾸면 OnControlHintModeChanged
+	ELCOGamepadStyle GetGamepadStyle() const;
+	void SetGamepadStyle(ELCOGamepadStyle Style);
+	static ELCOGamepadStyle GetCurrentGamepadStyle() { return CurrentGamepadStyle; }
+	static FText GetGamepadStyleName(ELCOGamepadStyle Style);
+	static inline ELCOGamepadStyle CurrentGamepadStyle = ELCOGamepadStyle::Xbox;
 	static bool CanBindGamepadKey(const FKey& Key);
 	ELCOKeyRemapResult RemapGamepadKey(FName Action, const FKey& Key, bool bAllowSwap);
 	void ResetGamepadKeys();

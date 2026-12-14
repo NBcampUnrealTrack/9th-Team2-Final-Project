@@ -29,12 +29,17 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
+#include "UI/LCONotebookUISubsystem.h"
+#include "UI/LCONotebookWidget.h"
 
 const FName ULCOTutorialSubsystem::CameraTutorialId(TEXT("Camera"));
 const FName ULCOTutorialSubsystem::NotebookTutorialId(TEXT("Notebook"));
 const FName ULCOTutorialSubsystem::FlashlightTutorialId(TEXT("Flashlight"));
 const FName ULCOTutorialSubsystem::UVLightTutorialId(TEXT("UVLight"));
 const FName ULCOTutorialSubsystem::PhoneSaveTutorialId(TEXT("PhoneSave"));
+const FName ULCOTutorialSubsystem::CombineTutorialId(TEXT("Combine"));
+const FName ULCOTutorialSubsystem::MoveTutorialId(TEXT("Move"));
+const FName ULCOTutorialSubsystem::CrouchTutorialId(TEXT("Crouch"));
 
 namespace
 {
@@ -44,6 +49,9 @@ namespace
 	const FName SensePracticePending(TEXT("TUT_SensePracticePending"));
 	const FName TrySenseObjective(TEXT("OBJECTIVE_TUTORIAL_TRY_SENSE"));
 	const FName TakePracticeItemObjective(TEXT("OBJECTIVE_TUTORIAL_TAKE_SENSE_ITEM"));
+	const FName CheckNotebookObjective(TEXT("OBJECTIVE_TUTORIAL_CHECK_NOTEBOOK"));
+	const FName CombineLeaveBlockLine(TEXT("TUT_BLOCK_CHECK_NOTEBOOK"));
+	const FName CombineCloseBlockLine(TEXT("TUT_BLOCK_COMBINE_FIRST"));
 
 	ALCOFieldItem* SpawnFallbackSensePracticeItem(const ALCOPhone& Phone, const APawn& Pawn)
 	{
@@ -328,6 +336,10 @@ void ULCOTutorialSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded
 		PendingTutorials.Remove(SenseTutorialId);
 		CleanupSensePractice(false, false);
 	}
+	if (bCombinePracticeActive && CombineWorld.Get() == World)
+	{
+		EndCombinePractice(false);
+	}
 }
 
 void ULCOTutorialSubsystem::HandleNotebookEntryAdded(const FLCONotebookEntry& Entry)
@@ -358,6 +370,16 @@ void ULCOTutorialSubsystem::HandleWorldTickStart(UWorld* World, ELevelTick /*Tic
 
 void ULCOTutorialSubsystem::ConfinePracticePawn(UWorld* World)
 {
+	// 단서 조합 연습: E02 촬영 지점 둘레 (수첩이 열려 있으면 일시정지라 상관없음)
+	if (bCombinePracticeActive && CombineWorld.Get() == World)
+	{
+		APawn* Pawn = CombinePawn.Get();
+		if (Pawn && Pawn->GetWorld() == World && ConfineToCircle(Pawn, CombineCenter, CombineRadius))
+		{
+			ShowPracticeLine(Pawn, CombineLeaveBlockLine, true);
+		}
+	}
+
 	if (!IsSensePracticeActive(World)) return;
 	const ALCOPhone* Phone = PracticePhone.Get();
 	APawn* Pawn = PracticePawn.Get();
@@ -366,11 +388,53 @@ void ULCOTutorialSubsystem::ConfinePracticePawn(UWorld* World)
 	// 반지름 = 직감 최대 범위 - 1m (수평 거리만 봄)
 	const ULCOSenseComponent* Sense = Pawn->FindComponentByClass<ULCOSenseComponent>();
 	const double Radius = FMath::Max(100.0, static_cast<double>(Sense ? Sense->GetScanRadius() : 1440.f) - 100.0);
-	const FVector Center = Phone->GetActorLocation();
+	if (ConfineToCircle(Pawn, Phone->GetActorLocation(), Radius))
+	{
+		// 막는 대사 (기존 직감 연습 대사)
+		ShowPracticeLine(Pawn, GetSensePracticeBlockerLine(World), true);
+	}
+
+	CheckCrouchTutorialVolume(World, Pawn);
+}
+
+void ULCOTutorialSubsystem::CheckCrouchTutorialVolume(UWorld* World, APawn* Pawn)
+{
+	// 능력을 쓴 뒤 ~ 아이템을 줍기 전, 한 번만
+	if (!bPracticeSenseUsed || !PracticeItem.IsValid() || HasShownTutorial(CrouchTutorialId)
+		|| PendingTutorials.Contains(CrouchTutorialId) || ActiveTutorialId == CrouchTutorialId) return;
+
+	if (CrouchVolumesWorld.Get() != World)
+	{
+		CrouchVolumesWorld = World;
+		CrouchVolumes.Reset();
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TutorialCrouch"))) CrouchVolumes.Add(*It);
+		}
+	}
+	// 캡슐 중심이 아니라 몸 전체(캡슐 범위)가 볼륨에 닿으면 (서 있으면 중심이 볼륨 위로 나가서 앉아야만 뜨던 문제)
+	const FBox PawnBox = Pawn->GetComponentsBoundingBox(false);
+	for (const TWeakObjectPtr<AActor>& Weak : CrouchVolumes)
+	{
+		const AActor* Volume = Weak.Get();
+		if (!Volume) continue;
+		// 충돌 모양(상자)만으로 범위 계산 (에디터 아이콘 등 제외)
+		const FBox Box = Volume->GetComponentsBoundingBox(false);
+		if (Box.IsValid && PawnBox.IsValid && Box.Intersect(PawnBox))
+		{
+			RequestTutorial(CrouchTutorialId);
+			return;
+		}
+	}
+}
+
+bool ULCOTutorialSubsystem::ConfineToCircle(APawn* Pawn, const FVector& Center, double Radius)
+{
+	if (!Pawn) return false;
 	FVector Location = Pawn->GetActorLocation();
 	const FVector2D Offset(Location.X - Center.X, Location.Y - Center.Y);
 	const double Distance = Offset.Size();
-	if (Distance <= Radius || Distance < KINDA_SMALL_NUMBER) return;
+	if (Distance <= Radius || Distance < KINDA_SMALL_NUMBER) return false;
 
 	// 원 가장자리로 되돌리고 바깥 방향 속도만 지움 (벽에 미끄러지듯 둘레를 따라 걸을 수 있음)
 	const FVector2D Dir = Offset / Distance;
@@ -387,11 +451,15 @@ void ULCOTutorialSubsystem::ConfinePracticePawn(UWorld* World)
 			if (OutSpeed > 0.0) Movement->Velocity -= Outward * OutSpeed;
 		}
 	}
+	return true;
+}
 
-	// 막는 대사 (기존 직감 연습 대사, 3초에 한 번)
-	const double Now = World->GetTimeSeconds();
-	const FName LineKey = GetSensePracticeBlockerLine(World);
-	if (LineKey.IsNone() || Now - LastConfineLineTime < 3.0) return;
+void ULCOTutorialSubsystem::ShowPracticeLine(APawn* Pawn, FName LineKey, bool bThrottle)
+{
+	if (!Pawn || LineKey.IsNone()) return;
+	// 일시정지 중(수첩)에도 연타 방지가 되도록 실제 시간 기준
+	const double Now = FPlatformTime::Seconds();
+	if (bThrottle && Now - LastConfineLineTime < 3.0) return;
 	LastConfineLineTime = Now;
 
 	const ULCOLocalizationSubsystem* Localization = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
@@ -399,6 +467,79 @@ void ULCOTutorialSubsystem::ConfinePracticePawn(UWorld* World)
 	FText Line = Localization->GetDialogueText(LineKey);
 	if (Line.IsEmpty() || Line.ToString().Equals(LineKey.ToString())) Line = Localization->GetUIText(LineKey);
 	ULCOMonologueSubsystem::ShowMonologueImmediate(Pawn, Line);
+}
+
+void ULCOTutorialSubsystem::StartCombinePractice(APawn* Pawn, const FVector& Center, float Radius, FName EntryA, FName EntryB, FName ResultEntry, FSimpleDelegate OnFinished)
+{
+	if (!Pawn || ResultEntry.IsNone()) return;
+	bCombinePracticeActive = true;
+	bCombineCardShown = false;
+	CombinePawn = Pawn;
+	CombineWorld = Pawn->GetWorld();
+	CombineCenter = Center;
+	CombineRadius = FMath::Max(100.0, static_cast<double>(Radius));
+	CombineEntryA = EntryA;
+	CombineEntryB = EntryB;
+	CombineResult = ResultEntry;
+	OnCombinePracticeFinished = MoveTemp(OnFinished);
+	UpdateSensePracticeObjective(CheckNotebookObjective);
+
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOTutorialSubsystem] Combine practice start: %s + %s -> %s (Radius %.0f)"),
+		*EntryA.ToString(), *EntryB.ToString(), *ResultEntry.ToString(), CombineRadius);
+}
+
+bool ULCOTutorialSubsystem::HasCombinePracticeResult() const
+{
+	const ULCONotebookSubsystem* Notebook = GetGameInstance()->GetSubsystem<ULCONotebookSubsystem>();
+	return Notebook && Notebook->HasEntry(CombineResult);
+}
+
+bool ULCOTutorialSubsystem::IsCombinePracticeEntry(FName EntryID) const
+{
+	return bCombinePracticeActive && !EntryID.IsNone() && (EntryID == CombineEntryA || EntryID == CombineEntryB)
+		&& !HasCombinePracticeResult();
+}
+
+bool ULCOTutorialSubsystem::BlockNotebookCloseWithHint(const UObject* WorldContextObject)
+{
+	if (!bCombinePracticeActive || HasCombinePracticeResult()) return false;
+	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (CombineWorld.Get() != World) return false;
+	ShowPracticeLine(CombinePawn.Get(), CombineCloseBlockLine, false);
+	return true;
+}
+
+void ULCOTutorialSubsystem::NotifyNotebookOpened(APlayerController* PC)
+{
+	if (!bCombinePracticeActive || bCombineCardShown || !PC || PC->GetWorld() != CombineWorld.Get() || ActiveCard) return;
+	bCombineCardShown = true;
+	bCombineCardPending = true;
+	CombineCardShowTime = FPlatformTime::Seconds() + 0.35;
+	CombineCardPC = PC;
+	EnsureTicker();
+}
+
+void ULCOTutorialSubsystem::NotifyNotebookClosed()
+{
+	if (bCombinePracticeActive && HasCombinePracticeResult())
+	{
+		EndCombinePractice(true);
+	}
+}
+
+void ULCOTutorialSubsystem::EndCombinePractice(bool bNotify)
+{
+	if (!bCombinePracticeActive) return;
+	bCombinePracticeActive = false;
+	bCombineCardShown = false;
+	bCombineCardPending = false;
+	CombinePawn.Reset();
+	CombineWorld.Reset();
+	UpdateSensePracticeObjective(NAME_None);
+	FSimpleDelegate Finished = MoveTemp(OnCombinePracticeFinished);
+	OnCombinePracticeFinished.Unbind();
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOTutorialSubsystem] Combine practice end (Notify = %s)"), bNotify ? TEXT("true") : TEXT("false"));
+	if (bNotify) Finished.ExecuteIfBound();
 }
 
 void ULCOTutorialSubsystem::BindInventory(UWorld* World)
@@ -533,6 +674,22 @@ bool ULCOTutorialSubsystem::Tick(float DeltaTime)
 		return true;
 	}
 
+	// 단서 조합 카드 (수첩 위)
+	if (bCombineCardPending)
+	{
+		if (FPlatformTime::Seconds() < CombineCardShowTime) return true;
+		bCombineCardPending = false;
+		APlayerController* PC = CombineCardPC.Get();
+		ULCONotebookUISubsystem* NotebookUI = PC ? ULocalPlayer::GetSubsystem<ULCONotebookUISubsystem>(PC->GetLocalPlayer()) : nullptr;
+		const ULCONotebookWidget* Notebook = NotebookUI ? NotebookUI->GetNotebookWidget() : nullptr;
+		if (bCombinePracticeActive && Notebook && Notebook->IsNotebookOpen())
+		{
+			ShowCard(PC, CombineTutorialId);
+			return true;
+		}
+		bCombineCardShown = false;	// 그사이 닫혔으면 다음에 열 때 다시
+	}
+
 	// 이미 본 튜토리얼은 대기열에서 제거
 	PendingTutorials.RemoveAll([this](FName Id) { return HasShownTutorial(Id); });
 	if (PendingTutorials.Num() == 0)
@@ -624,8 +781,18 @@ void ULCOTutorialSubsystem::CloseCard(bool bImmediate)
 	if (APlayerController* PC = ActivePlayerController.Get())
 	{
 		if (bPausedByCard) UGameplayStatics::SetGamePaused(PC, false);
-		PC->SetInputMode(FInputModeGameOnly());
-		PC->SetShowMouseCursor(false);
+		// 수첩 위에 뜬 카드(단서 조합): 닫으면 수첩 조작으로 돌아감
+		ULCONotebookUISubsystem* NotebookUI = ULocalPlayer::GetSubsystem<ULCONotebookUISubsystem>(PC->GetLocalPlayer());
+		ULCONotebookWidget* Notebook = NotebookUI ? NotebookUI->GetNotebookWidget() : nullptr;
+		if (Notebook && Notebook->IsNotebookOpen())
+		{
+			Notebook->RestoreInputAfterOverlay();
+		}
+		else
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->SetShowMouseCursor(false);
+		}
 		PC->FlushPressedKeys();
 	}
 

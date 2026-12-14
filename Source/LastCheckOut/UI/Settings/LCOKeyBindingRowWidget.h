@@ -7,6 +7,7 @@
 
 class UTextBlock;
 class UInputKeySelector;
+class ULCOGamepadGlyph;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOKeyBindingRowKeySelected, FName, MappingName, FKey, NewKey);
 
@@ -26,6 +27,7 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ActionNameText;
@@ -37,6 +39,17 @@ private:
 	UFUNCTION()
 	void HandleKeySelected(FInputChord SelectedKey);
 
+	// 패드 줄이면 키 이름 글자 대신 버튼 그림 (키를 고르는 중에는 글자)
+	void RefreshPadGlyph();
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOGamepadGlyph> PadGlyph;
+
 	FName MappingName;
+	FKey CurrentKey;
+	bool bGamepadRow = false;
+	bool bGlyphShown = false;
+	bool bHasOriginalTextStyle = false;
+	FTextBlockStyle OriginalTextStyle;
 	bool bUpdatingKey = false;
 };

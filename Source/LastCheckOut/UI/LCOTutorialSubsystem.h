@@ -37,6 +37,9 @@ public:
 	static const FName FlashlightTutorialId;
 	static const FName UVLightTutorialId;
 	static const FName PhoneSaveTutorialId;
+	static const FName CombineTutorialId;
+	static const FName MoveTutorialId;
+	static const FName CrouchTutorialId;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -47,6 +50,18 @@ public:
 	void StartSensePractice(ALCOPhone* Phone, APawn* Pawn);
 	bool IsSensePracticeActive(const UWorld* World) const;
 	FName GetSensePracticeBlockerLine(const UWorld* World) const;
+
+	// ---------- 단서 조합 연습 (산책로 사진 E02 뒤) ----------
+	// Center 둘레 Radius 밖으로 못 나감. 수첩을 열면 조합 튜토 카드, EntryA / EntryB가 맥동
+	// ResultEntry(추리)를 만든 뒤 플레이어가 수첩을 닫으면 끝나고 OnFinished 호출
+	void StartCombinePractice(APawn* Pawn, const FVector& Center, float Radius, FName EntryA, FName EntryB, FName ResultEntry, FSimpleDelegate OnFinished);
+	bool IsCombinePracticeActive() const { return bCombinePracticeActive; }
+	// 맥동시킬 항목인지 (결과 추리를 만들면 false)
+	bool IsCombinePracticeEntry(FName EntryID) const;
+	// 연습 중이고 아직 조합 전이면 수첩 닫기를 막고 안내 독백 (true = 막음)
+	bool BlockNotebookCloseWithHint(const UObject* WorldContextObject);
+	void NotifyNotebookOpened(APlayerController* PC);
+	void NotifyNotebookClosed();
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Tutorial")
 	bool HasShownTutorial(FName TutorialId) const;
@@ -84,6 +99,12 @@ private:
 	void BindInventory(UWorld* World);
 	// 직감 연습 중에는 전화기 둘레(직감 최대 범위 - 1m) 밖으로 못 나가게 막음
 	void ConfinePracticePawn(UWorld* World);
+	// Center 둘레 Radius(수평) 밖이면 가장자리로 되돌림 (true = 되돌림)
+	static bool ConfineToCircle(APawn* Pawn, const FVector& Center, double Radius);
+	// 막는 독백 (3초에 한 번, 대사 CSV 우선 → UI.csv)
+	void ShowPracticeLine(APawn* Pawn, FName LineKey, bool bThrottle);
+	bool HasCombinePracticeResult() const;
+	void EndCombinePractice(bool bNotify);
 
 	// Existing-save fallback after loading, independent of deduction availability.
 	void CheckNotebookTutorial();
@@ -113,7 +134,27 @@ private:
 	TWeakObjectPtr<ALCOFieldItem> PracticeItem;
 	TWeakObjectPtr<ALCOWaypointMarker> PracticeMarker;
 	bool bPracticeSenseUsed = false;
+	// 직감 연습: 능력을 쓴 뒤 아이템을 줍기 전에 태그 "TutorialCrouch" 볼륨에 들어가면 앉기 카드
+	void CheckCrouchTutorialVolume(UWorld* World, APawn* Pawn);
+	TArray<TWeakObjectPtr<AActor>> CrouchVolumes;
+	TWeakObjectPtr<UWorld> CrouchVolumesWorld;
 	double LastConfineLineTime = -1000.0;
+
+	// 단서 조합 연습
+	bool bCombinePracticeActive = false;
+	bool bCombineCardShown = false;
+	// 수첩이 열리는 연출·첫 포커스가 끝난 뒤 카드를 띄움
+	bool bCombineCardPending = false;
+	double CombineCardShowTime = 0.0;
+	TWeakObjectPtr<APlayerController> CombineCardPC;
+	TWeakObjectPtr<APawn> CombinePawn;
+	TWeakObjectPtr<UWorld> CombineWorld;
+	FVector CombineCenter = FVector::ZeroVector;
+	double CombineRadius = 1200.0;
+	FName CombineEntryA;
+	FName CombineEntryB;
+	FName CombineResult;
+	FSimpleDelegate OnCombinePracticeFinished;
 	FName ActiveTutorialId;
 	bool bPausedByCard = false;
 	bool bCloseRequested = false;

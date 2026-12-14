@@ -14,6 +14,8 @@
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
+#include "UI/LCOSenseUISubsystem.h"
+#include "Engine/LocalPlayer.h"
 
 
 ULCOCameraCaptureComponent::ULCOCameraCaptureComponent()
@@ -554,12 +556,23 @@ void ULCOCameraCaptureComponent::TakePhotoAndBroadcast(FName EntryID, UTexture2D
         return;
     }
 
+    // 직감 화면 효과(회색 시야 / 파동)는 사진에 안 남게 찍는 동안만 끔 (직감 사진 표시는 UI라 원래 안 찍힘)
+    ULCOSenseUISubsystem* SenseUI = nullptr;
+    if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+    {
+        const APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController());
+        SenseUI = ULocalPlayer::GetSubsystem<ULCOSenseUISubsystem>(PC ? PC->GetLocalPlayer() : nullptr);
+    }
+    if (SenseUI) SenseUI->SetPhotoCaptureSuppressed(true);
+    TWeakObjectPtr<ULCOSenseUISubsystem> WeakSenseUI(SenseUI);
+
     // 스크린샷은 이번 프레임을 그릴 때 찍혀서 콜백으로 옴 (UI 제외라 플래시 / 뷰파인더는 안 찍힘)
     TWeakObjectPtr<ULCOCameraCaptureComponent> WeakThis(this);
     TWeakObjectPtr<UTexture2D> WeakFallback(FallbackImage);
     PhotoSubsystem->RequestScreenPhoto(EntryID, PhotoResolution,
-        [WeakThis, WeakFallback, EntryID, Title, Description](UTexture2D* Photo)
+        [WeakThis, WeakFallback, WeakSenseUI, EntryID, Title, Description](UTexture2D* Photo)
         {
+            if (ULCOSenseUISubsystem* Sense = WeakSenseUI.Get()) Sense->SetPhotoCaptureSuppressed(false);
             if (ULCOCameraCaptureComponent* Self = WeakThis.Get())
             {
                 Self->OnPhotoCaptured.Broadcast(EntryID, Photo ? Photo : WeakFallback.Get(), Title, Description);

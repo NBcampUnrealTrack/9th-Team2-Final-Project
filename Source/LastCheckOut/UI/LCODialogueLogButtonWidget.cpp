@@ -61,12 +61,14 @@ void ULCODialogueLogButtonWidget::RefreshLogKeycap()
 	if (!LCOControlHints::UsesGamepad(this))
 	{
 		KeyText->SetText(FText::AsCultureInvariant(TEXT("L")));
+		ULCOGamepadGlyph::SyncTextBlock(KeyText);
 		return;
 	}
 	const FKey Key = LCOControlHints::GetDialogueLogGamepadKey(this);
 	const FText Label = ULCOGameSettingsSubsystem::GetGamepadButtonLabel(Key);
 	KeyText->SetText(Key == EKeys::Gamepad_LeftThumbstick ? Label
 		: FText::Format(FText::AsCultureInvariant(TEXT("D-pad {0}")), Label));
+	ULCOGamepadGlyph::SyncTextBlock(KeyText);
 }
 
 void ULCODialogueLogButtonWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -123,16 +125,17 @@ void ULCODialogueLogButtonWidget::BuildWidgetTree()
 		LabelSlot->SetPadding(FMargin(6.f, 2.f, 10.f, 2.f));
 	}
 
-	// 키 안내 "L" (작은 테두리 칸)
+	// 키 안내 "L": 다른 화면 키캡(아래 안내 바 Esc 등)과 같은 모양 (속 비우고 얇은 테두리)
+	const FLinearColor KeyColor(0.686f, 0.658f, 0.604f, 1.f);
 	UBorder* KeyBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	KeyBadge->SetBrushColor(FLinearColor(1.f, 1.f, 1.f, 0.18f));
-	KeyBadge->SetPadding(FMargin(6.f, 1.f));
+	UWidget* KeyBadgeBox = LCOKeycapStyle::Wrap(WidgetTree, KeyBadge);
 	KeyText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	KeyText->SetFont(KeyFont);
-	RefreshLogKeycap();
-	KeyText->SetColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.92f, 0.90f, 1.f)));
+	KeyText->SetJustification(ETextJustify::Center);
+	KeyText->SetColorAndOpacity(FSlateColor(KeyColor));
 	KeyBadge->SetContent(KeyText);
-	if (UHorizontalBoxSlot* KeySlot = Content->AddChildToHorizontalBox(KeyBadge))
+	RefreshLogKeycap();
+	if (UHorizontalBoxSlot* KeySlot = Content->AddChildToHorizontalBox(KeyBadgeBox))
 	{
 		KeySlot->SetVerticalAlignment(VAlign_Center);
 	}

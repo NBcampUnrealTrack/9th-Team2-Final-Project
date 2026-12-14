@@ -5,6 +5,8 @@
 #include "LCOInteractionWidget.generated.h"
 
 class UTextBlock;
+class UWidget;
+class ULCOGamepadGlyph;
 
 UCLASS()
 class LASTCHECKOUT_API ULCOInteractionWidget : public UUserWidget
@@ -37,4 +39,14 @@ private:
 
 	bool bWantShown = false;
 	float FadeAlpha = 0.f;
+
+	// 키 상자 (Border_KeyCap): 키보드는 글자, 패드는 버튼 그림으로 바꿔 끼움
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> KeyCapText;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> KeyCapGlyphBox;
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOGamepadGlyph> KeyCapGlyph;
+	FLinearColor KeyCapBrushColor = FLinearColor::White;
+	bool bKeyCapBrushSaved = false;
 };

@@ -81,6 +81,7 @@ void ULCOPhoneMenuWidget::RefreshMenuTexts()
 		BackKeycap->SetText(LCOControlHints::UsesGamepad(this)
 			? LCOControlHints::GetGamepadActionLabel(this, TEXT("PadBack"))
 			: FText::AsCultureInvariant(TEXT("Esc")));
+		ULCOGamepadGlyph::SyncTextBlock(BackKeycap);
 	}
 	if (Txt_MenuTitle)
 	{

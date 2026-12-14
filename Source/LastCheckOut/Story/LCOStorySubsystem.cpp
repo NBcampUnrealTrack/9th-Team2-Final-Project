@@ -136,9 +136,9 @@ void ULCOStorySubsystem::BuildUnlockRules()
 	AddUnlockRule(F::T01, {}, {});                         // 기본 대화
 	AddUnlockRule(F::T02, {}, { F::K01 });
 	AddUnlockRule(F::T03, {}, {});                         // 기본 대화
-	AddUnlockRule(F::T04, { TEXT("E01") }, {});
+	AddUnlockRule(F::T04, { TEXT("E01"), TEXT("E02") }, {});   // 산책로 사진(E02) 뒤 (그전엔 산책로부터)
 	AddUnlockRule(F::T05, { TEXT("E02") }, {});
-	AddUnlockRule(F::T06, { TEXT("E01") }, {});
+	AddUnlockRule(F::T06, {}, { F::K08 });                // 사고 경위서 + 현장 사진 조합 뒤 (산책로 조합 튜토)
 	AddUnlockRule(F::T07, { TEXT("E01") }, {});
 	AddUnlockRule(F::T08, {}, { F::T01 });
 	AddUnlockRule(F::T09, {}, { F::K02 });

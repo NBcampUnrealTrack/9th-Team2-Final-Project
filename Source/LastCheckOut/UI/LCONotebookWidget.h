@@ -111,11 +111,17 @@ public:
 	// 위젯에 직접 적힌 고정 문구(탭 이름, 조합 안내, 이전/다음 등)를 현재 언어로 다시 씀
 	void RefreshStaticLabels();
 
+	// 수첩 위에 뜬 카드(튜토리얼)가 닫힌 뒤 수첩 조작(UI 모드 · 포커스)으로 되돌림
+	void RestoreInputAfterOverlay();
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	// 단서 조합 연습 중 대상 단서 테두리 빛 (글씨는 그대로)
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	// ---------- 키보드 ----------
 	// Tab / Shift+Tab 큰 탭 전환, 지도 탭 ←→(A/D) 층 전환, 검색창 Enter/Esc 나가기, 여닫는 연출 중 입력 무시
@@ -892,6 +898,12 @@ private:
 	// 키보드 포커스로 지나갈 때 읽음 처리: 같은 항목에 FocusReadDelay초 머물면 (포커스가 떠나면 취소)
 	void StartReadDwell(int32 ItemIndex, bool bDeduction);
 	void CancelReadDwell();
+
+	// 단서 조합 연습 중 대상 단서(조합 후보) 맥동
+	void UpdateCombinePracticePulse();
+	bool bCombinePulseApplied = false;
+	// 맥동 중인 조합 후보 (NativePaint에서 테두리 빛)
+	TArray<TWeakObjectPtr<UWidget>> CombinePulseItems;
 	FTSTicker::FDelegateHandle ReadDwellTickerHandle;
 	int32 ReadDwellIndex = INDEX_NONE;
 	bool bReadDwellDeduction = false;
@@ -985,6 +997,9 @@ private:
 	TObjectPtr<UVerticalBox> ObjectiveRightRows;
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> ObjectiveDescriptionRows;
+	// 목표 페이지 제목 (다른 탭의 Txt_PageTitle과 같은 모양)
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ObjectivePageTitle;
 	FString ObjectiveDescriptionSource;
 	float ObjectiveDescriptionWidth = -1.f;
 	int32 ObjectivePageIndex = INDEX_NONE;

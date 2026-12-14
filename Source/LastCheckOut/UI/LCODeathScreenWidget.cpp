@@ -84,11 +84,9 @@ TSharedRef<SWidget> ULCODeathScreenWidget::RebuildWidget()
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						SNew(SBorder).BorderImage(&Keycap).Padding(FMargin(5.f, 2.f))
-						[
-							SNew(STextBlock).Font(Font(14)).ColorAndOpacity(LCOModalStyle::Text)
-							.Text_Lambda([this] { return LCOControlHints::GetConfirmKeyDisplayText(this); })
-						]
+						ULCOGamepadGlyph::MakeSlateKeycap(this,
+							TAttribute<FText>::CreateWeakLambda(this, [this] { return LCOControlHints::GetConfirmKeyDisplayText(this); }),
+							Font(14), LCOModalStyle::Text, &Keycap, FMargin(5.f, 2.f))
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 					[SNew(STextBlock).Font(Font(14)).Text(Next).ColorAndOpacity(LCOModalStyle::Text)]

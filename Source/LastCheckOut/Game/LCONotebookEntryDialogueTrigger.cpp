@@ -18,6 +18,7 @@
 #include "UI/LCOCameraUISubsystem.h"
 #include "UI/LCOCameraUIWidget.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 ALCONotebookEntryDialogueTrigger::ALCONotebookEntryDialogueTrigger()
@@ -129,6 +130,12 @@ void ALCONotebookEntryDialogueTrigger::TryPlayDialogue()
 		FinishWaiting();
 		return;
 	}
+
+	// 대사 전에 수첩 조합 연습 (끝나면 HandleCombinePracticeFinished에서 다시 기다렸다가 대사)
+	if (TryStartCombinePractice())
+	{
+		return;
+	}
 	const bool bStarted = Dialogue->StartDialogue(DialogueID, DialogueStartNode, UGameplayStatics::GetPlayerPawn(this, 0));
 	FinishWaiting();
 	if (!bStarted)
@@ -141,6 +148,43 @@ void ALCONotebookEntryDialogueTrigger::TryPlayDialogue()
 	if (!OnceStateFlag.IsNone())
 	{
 		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>()) Story->SetStateFlag(OnceStateFlag);
+	}
+}
+
+bool ALCONotebookEntryDialogueTrigger::TryStartCombinePractice()
+{
+	if (bPracticeDone || PracticeResultEntry.IsNone()) return false;
+	const ULCONotebookSubsystem* Notebook = BoundNotebook.Get();
+	if (!Notebook || Notebook->HasEntry(PracticeResultEntry)) return false;
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	ULCOTutorialSubsystem* Tutorials = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	if (!Pawn || !Tutorials) return false;
+
+	// 연습 중에는 수첩(J)을 써야 하므로 입력 제한을 풂
+	FinishWaiting();
+	const FVector Center = IsValid(PracticeCenter) ? PracticeCenter->GetActorLocation() : Pawn->GetActorLocation();
+	Tutorials->StartCombinePractice(Pawn, Center, PracticeRadius,
+		PracticeEntryA, PracticeEntryB.IsNone() ? RequiredNotebookEntry : PracticeEntryB, PracticeResultEntry,
+		FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCombinePracticeFinished));
+	return true;
+}
+
+void ALCONotebookEntryDialogueTrigger::HandleCombinePracticeFinished()
+{
+	bPracticeDone = true;
+	if (bHasPlayed || IsOnceFlagSet()) return;
+
+	// 처음과 같은 방식으로 입력을 막고 기다렸다가 대사
+	bPending = true;
+	BeginInputRestriction();
+	if (DelayAfterPractice > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(DialogueTimer, this, &ThisClass::TryPlayDialogue, DelayAfterPractice, false);
+	}
+	else
+	{
+		DialogueTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::TryPlayDialogue);
 	}
 }
 

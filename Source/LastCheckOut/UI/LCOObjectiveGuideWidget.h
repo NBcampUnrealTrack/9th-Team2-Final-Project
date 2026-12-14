@@ -85,6 +85,8 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	// ---------- 목표 문구 (좌측 상단) ----------
 
@@ -221,6 +223,18 @@ protected:
 	// 화면 가장자리에서 화살표까지 여백 (px)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "0.0"))
 	float EdgeMargin = 60.f;
+
+	// 화면 밖 목표를 가리킬 때 화살표를 가장자리에서 이만큼(화면 중심~가장자리 거리 비율) 더 안쪽에 둠
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "0.0", ClampMax = "0.9"))
+	float EdgeInsetFraction = 0.2f;
+
+	// 마커가 화면 안 ↔ 가장자리로 옮겨갈 때 따라가는 속도 (클수록 빠름)
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "1.0"))
+	float MarkerFollowSpeed = 12.f;
+
+	// 코드로 그리는 마커 크기 (◆ 중심~꼭짓점, px). 이미지(MarkerIconBrush)를 넣으면 이미지 사용
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "4.0"))
+	float MarkerDrawSize = 22.f;
 
 	// 플레이어가 이 거리 안으로 들어오면 마커가 완전히 사라짐 (cm)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Guide|Marker", meta = (ClampMin = "0.0", Units = "cm"))
@@ -392,6 +406,14 @@ private:
 	TArray<FHintRow> HintRows;
 
 	TWeakObjectPtr<ALCOWaypointMarker> Marker;
+
+	// 마커 표시 상태 (부드럽게 따라가기 + 코드 그리기용)
+	FVector2D MarkerDisplayPos = FVector2D::ZeroVector;
+	float MarkerDisplayAngle = 0.f;
+	float MarkerArrowAlpha = 0.f;
+	float MarkerPaintOpacity = 0.f;
+	float MarkerPulseTime = 0.f;
+	bool bMarkerHasDisplayPos = false;
 	FName ExplicitObjectiveKey;
 
 	bool bStarted = false;

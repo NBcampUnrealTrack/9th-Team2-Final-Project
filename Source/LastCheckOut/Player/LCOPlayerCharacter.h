@@ -80,6 +80,9 @@ public:
 
 	ALCOPlayerCharacter();
 
+	// 웅크리기 방식 (true: 누를 때마다 전환, false: 누르고 있는 동안만). 튜토 카드 표시용
+	bool IsToggleCrouch() const { return bToggleCrouch; }
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void UnPossessed() override;
@@ -90,6 +93,9 @@ public:
 	// 카메라를 다 들고 뷰파인더 화면에 들어가 있는지 (드는 중에는 false)
 	UFUNCTION(BlueprintPure, Category = "LCO|Camera")
 	bool IsInViewfinder() const { return bInViewfinder; }
+
+	// 뷰파인더 줌 조절 (+ = 줌아웃, - = 줌인). 마우스 휠 / 패드 십자키 위아래 (LCOPlayerController::InputKey)
+	void AdjustViewfinderZoom(float Direction);
 
 	// 뷰파인더에 들어가거나 나올 때 (카메라 UI 표시용)
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Camera")
@@ -418,6 +424,8 @@ protected:
 	void PlayPickupMontage();
 	// 줍기 몽타주(서서 / 앉아서)가 재생 중인지 (빠지기 시작했으면 false)
 	bool IsPlayingPickupMontage() const;
+	// 줍는 몽타주를 부드럽게 끊음 (앉기 / 일어서기 입력이 들어왔을 때)
+	void StopPickupMontage();
 	// 웅크렸을 때 발이 벽에 박히지 않게 몸 메시를 밀어냄
 	void UpdateMeshWallPush(float DeltaSeconds);
 	// 줍는 동안 눌러 둔 웅크리기 / 일어서기를 줍기가 끝나면 적용
@@ -768,6 +776,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
 	float ViewfinderZoomFOV = 20.f;
 
+	// 뷰파인더에서 휠 / 십자키로 줌아웃할 수 있는 최대 시야각 (기본 뷰파인더 시야각에 더해짐)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
+	float ViewfinderZoomOutMaxFOV = 30.f;
+
+	// 뷰파인더에서 휠 위 / 십자키 위로 더 줌인할 수 있는 최대 시야각 (기본 뷰파인더 시야각에서 빠짐)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.0"))
+	float ViewfinderZoomInMaxFOV = 30.f;
+
+	// 휠 한 칸 / 십자키 한 번에 바뀌는 줌아웃 정도 (0~1, 최대 줌아웃 대비 비율)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float ViewfinderZoomOutStep = 0.2f;
+
+	// 줌이 목표값으로 따라가는 속도
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder", meta = (ClampMin = "0.1"))
+	float ViewfinderZoomOutSpeed = 10.f;
+
 	// 뷰파인더 줌인 / 줌아웃 속도 (작을수록 천천히 빨려 들어감)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|Viewfinder")
 	float ViewfinderZoomSpeed = 6.f;
@@ -850,7 +874,17 @@ protected:
 	
 	// 1인칭으로 웅크리고 가만히 있을 때 팔 숨김 (손이 카메라 앞에 떠 보이는 것 방지)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
-	bool bHideArmsWhileCrouched = true;
+	// [2026-12-15] 기본 끔 (수정 전 true): 숨기면 아래를 보고 있을 때 팔이 갑자기 사라져서. 손이 떠 보이면 다시 켜기
+	bool bHideArmsWhileCrouched = false;
+
+	// [2026-12-15] 위 팔 숨김을 앉기 / 일어서기 자세 전환에 맞춰 늦게 적용 (팔이 허공에서 툭 튀어나오는 것 방지). 0 / 0 = 수정 전 (바로 숨김 / 바로 보임)
+	// 앉은 뒤 이 시간이 지나야 숨김 (그 전에 일어서면 계속 보임)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float CrouchArmsHideDelay = 0.3f;
+
+	// 일어선 뒤 이 시간이 지나야 다시 보임 (팔이 아래에서 올라와 자리를 잡을 즈음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float StandArmsShowDelay = 0.35f;
 	
 	// 1인칭 눈 위치를 몸 앞쪽으로 당기는 거리 (목 / 머리 안쪽 단면이 보이지 않게)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
@@ -897,6 +931,36 @@ protected:
 	// 몸 따라가기 중 머리의 좌우 움직임도 따라갈지 (끄면 앞뒤 숙임만 따라감, 웅크려 옆걸음 때 좌우로 흔들리는 것 방지)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson")
 	bool bBodyFollowSideways = false;
+
+	// [2026-12-15 앉기 위화감 수정] 웅크렸을 때(루팅 제외) 머리의 앞뒤 위치를 따라가는 비율
+	// 1 = 수정 전과 동일. 1보다 작으면 아래를 볼 때 카메라가 몸 뒤로 빠져 가슴이 부풀어 보임 → 1 유지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0", ClampMax = "1"))
+	float CrouchBodyFollowForwardScale = 1.f;
+
+	// [2026-12-15 앉기 위화감 수정] 앉기 / 일어서기 직후(CrouchTransitionTime 동안) 카메라 높이가 따라가는 속도
+	// 수정 전에는 CameraHeightInterpSpeed(10)를 그대로 씀. 원래대로 돌리려면 10
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float CrouchCameraHeightInterpSpeed = 3.f;	// 1차 5 → 2차 3 (가벼움 완화)
+
+	// [2026-12-15 앉기 무게감] 앉기 / 일어서기 직후 카메라가 잠깐 더 내려갔다 돌아오는 깊이 (cm, 무릎에 체중이 실리는 느낌). 0 = 끔 (수정 전)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float CrouchCameraDip = 3.f;
+
+	// 위 출렁임이 이어지는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0.05"))
+	float CrouchCameraDipTime = 0.55f;
+
+	// [2026-12-15] 1인칭에서 아래를 볼수록 눈을 앞으로 내미는 거리 (cm, 끝까지 내려다볼 때 최대). 고개를 숙이는 느낌 + 가슴이 코앞에서 부풀어 보이는 것 완화. 0 = 끔 (수정 전)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float LookDownForwardOffset = 5.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float CrouchTransitionTime = 0.8f;
+
+	// [2026-12-15 앉기 위화감 수정] 웅크렸을 때(루팅 제외) 머리 위치를 따라가는 속도
+	// 수정 전에는 BodyFollowHeadInterpSpeed(6)를 그대로 씀. 원래대로 돌리려면 6
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera|FirstPerson", meta = (ClampMin = "0"))
+	float CrouchBodyFollowHeadInterpSpeed = 3.f;
 
 	// ---------- 헤드밥 (1인칭) ----------
 
@@ -1027,7 +1091,17 @@ protected:
 
 	// 웅크리기 / 일어서기를 다시 누를 수 있기까지 시간 (초). C 연타로 앉았다 일어났다 촐싹거리는 것 방지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
-	float CrouchToggleCooldown = 0.2f;
+	// [2026-12-15] 0 = 쿨타임 없음 (수정 전 0.2). 연타해도 입력은 바로 받고, 자세 / 카메라는 지금 위치에서 이어서 움직임
+	float CrouchToggleCooldown = 0.f;
+
+	// [2026-12-15 앉기 위화감 수정] 줍는 동작 중 앉기 / 일어서기를 누르면 줍는 동작을 끊고 바로 적용
+	// false = 수정 전과 동일 (줍는 동작이 끝날 때까지 기다렸다가 적용)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
+	bool bCancelPickupOnCrouchInput = true;
+
+	// 위에서 줍는 동작을 끊을 때 빠지는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float PickupCancelBlendOutTime = 0.4f;	// 일어서기 블렌드(ABP_LCOPlayer BlendTime_1 = 0.4초)와 맞춤
 
 	// 웅크렸을 때 발 / 무릎이 캡슐 밖으로 나가 벽에 박히면 몸 메시를 벽 반대쪽으로 살짝 밀어냄 (보이는 것만, 충돌 캡슐은 그대로)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Crouch")
@@ -1111,7 +1185,9 @@ private:
 	void MoveWithGamepad(const FInputActionValue& Value);
 	void StopGamepadMove();
 	void LookWithGamepad(const FInputActionValue& Value);
-	void ToggleGamepadSprint();
+	// 패드 달리기: 누르고 있는 동안만 (키보드 Shift와 같음)
+	void StartGamepadSprint();
+	void StopGamepadSprint();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> GamepadMappingContext;
@@ -1141,6 +1217,12 @@ private:
 	float SprintBobAlpha = 0.f;
 	// 마지막으로 웅크리기 / 일어서기를 누른 시간 (연타 방지)
 	float LastCrouchToggleTime = -100.f;
+	// 실제로 앉거나 일어선 시각 (카메라 높이를 천천히 따라가는 데 씀)
+	float LastCrouchChangeTime = -100.f;
+	// 앉기 / 일어서기 출렁임 (ApplyCameraHeight에서 높이에 더함)
+	float CrouchDipOffset = 0.f;
+	// 앉아서 팔을 숨긴 상태 (일어선 뒤 StandArmsShowDelay 동안 유지)
+	bool bArmsCrouchHidden = false;
 	// 줍는 동안 누른 웅크리기 입력 (줍기가 끝나면 적용). bPendingCrouchState: true 웅크리기 / false 일어서기
 	bool bHasPendingCrouch = false;
 	bool bPendingCrouchState = false;
@@ -1164,6 +1246,10 @@ private:
 	bool bEnteringViewfinder = false;
 	// 손에 든 카메라 쪽으로 다가간 정도 0 ~ 1 (1이면 카메라에 눈을 댄 위치)
 	float ViewfinderZoomInAlpha = 0.f;
+
+	// 뷰파인더 줌 목표 (-1 = 최대 줌인, 0 = 기본 줌, 1 = 최대 줌아웃) / 부드럽게 따라가는 현재값
+	float ViewfinderZoomOutTarget = 0.f;
+	float ViewfinderZoomOutAlpha = 0.f;
 	// 뷰파인더에 들어가기 직전 어두워지는 연출을 이미 시작했는지
 	bool bViewfinderDipStarted = false;
 	// BP에서 정한 손 카메라 원래 상대 위치 (보정값은 이 위에 더함)
@@ -1239,6 +1325,14 @@ private:
 	void RefreshTimedBuffs();
 	static float GetBuffRemainingTime(const TArray<FTimedBuffEntry>& Buffs, double Now);
 	FTimerHandle MaxStaminaBuffTimer;
+
+	// 헤어 strands가 꺼진 설정(r.HairStrands.Strands 0)에서는 플레이어 헤어를 카드 LOD로 고정
+	// (플레이어 헤어는 LOD0~1이 strands라 그대로 두면 안 보임)
+	// Hair_S_SweptUp은 카드 메시가 LOD1 / LOD3에만 있음 (LOD1은 strands 타입이라 안 보임, LOD2는 카드 타입인데 메시가 없음)
+	static constexpr int32 HairCardsFallbackLOD = 3;
+	void RefreshHairCardsFallback();
+	FTimerHandle HairCardsFallbackTimer;
+	int32 AppliedHairForcedLOD = -2;
 	
 
 	// 버프 화면 효과 진행도 (0 ~ 1)

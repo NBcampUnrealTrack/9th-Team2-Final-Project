@@ -760,6 +760,39 @@ void ULCOSenseUISubsystem::Tick(float DeltaTime)
 {
 	UpdateSensePostProcessEffect(DeltaTime);
 	UpdateSenseRevealGrading(DeltaTime);
+	if (bPhotoCaptureSuppressed)
+	{
+		// 촬영 콜백이 오지 않아도 1초 뒤에는 원래대로
+		if (FPlatformTime::Seconds() > PhotoSuppressUntil) SetPhotoCaptureSuppressed(false);
+		else ApplyPhotoCaptureSuppression();
+	}
+}
+
+void ULCOSenseUISubsystem::SetPhotoCaptureSuppressed(bool bSuppressed)
+{
+	bPhotoCaptureSuppressed = bSuppressed;
+	if (bSuppressed) PhotoSuppressUntil = FPlatformTime::Seconds() + 1.0;
+	ApplyPhotoCaptureSuppression();
+}
+
+void ULCOSenseUISubsystem::ApplyPhotoCaptureSuppression()
+{
+	// 카메라에 붙은 직감 효과 두 가지(파동 / 회색 시야)의 섞는 비율만 바꿈 (끝나면 원래 값으로)
+	for (UCameraComponent* Camera : { SensePostProcessCameraComponent.Get(), SenseRevealGradingCamera.Get() })
+	{
+		if (!Camera) continue;
+		for (FWeightedBlendable& Blendable : Camera->PostProcessSettings.WeightedBlendables.Array)
+		{
+			if (SensePostProcessMID && Blendable.Object == SensePostProcessMID)
+			{
+				Blendable.Weight = bPhotoCaptureSuppressed ? 0.f : (CurrentEffectStrength > 0.f ? 1.f : 0.f);
+			}
+			else if (SenseRevealGradingMID && Blendable.Object == SenseRevealGradingMID)
+			{
+				Blendable.Weight = bPhotoCaptureSuppressed ? 0.f : 1.f;
+			}
+		}
+	}
 }
 
 TStatId ULCOSenseUISubsystem::GetStatId() const

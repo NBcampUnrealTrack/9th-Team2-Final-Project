@@ -279,7 +279,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 			}
 
 			const FText KeyLabel = LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F);
-			FString HintString = FString::Printf(TEXT("[%s] %s"), *KeyLabel.ToString(), *NextText.ToString());
+			FString HintString = FString::Printf(TEXT("[{0}] %s"), *NextText.ToString());
 			if (!ContinueHintArrow.IsEmpty())
 			{
 				HintString += TEXT(" ") + ContinueHintArrow;
@@ -291,16 +291,14 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 					HintString += TEXT("  /  ") + Localization->GetUIText(TEXT("DIALOGUE_HINT_SKIP_READ")).ToString();
 				}
 			}
-			Text_ContinueHint->SetText(FText::FromString(HintString));
+			// 패드 모드면 [키] 자리를 버튼 그림으로
+			ULCOGamepadGlyph::SyncTextWithKey(Text_ContinueHint, FText::FromString(HintString), KeyLabel);
 		}
 	}
 
 	// 기존 코드가 대사 표시 시점에 직접 보이게 바꾸므로, 매 프레임 실제 상태를 원하는 상태로 맞춤
 	const ESlateVisibility WantedVisibility = bShouldShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-	if (Text_ContinueHint->GetVisibility() != WantedVisibility)
-	{
-		Text_ContinueHint->SetVisibility(WantedVisibility);
-	}
+	ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, WantedVisibility);
 
 	if (!bContinueHintShown)
 	{
@@ -314,6 +312,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 		ContinueHintElapsed = 0.f;
 		Text_ContinueHint->SetRenderOpacity(TypingOpacity);
 		Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
+		ULCOGamepadGlyph::MirrorRenderState(Text_ContinueHint);
 		return;
 	}
 
@@ -322,6 +321,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 	const float FadeIn = FMath::Clamp(ContinueHintElapsed / ReadyFadeSeconds, 0.f, 1.f);
 	Text_ContinueHint->SetRenderOpacity(FMath::Lerp(TypingOpacity, 1.f, FadeIn));
 	Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
+	ULCOGamepadGlyph::MirrorRenderState(Text_ContinueHint);
 }
 
 void ULCODialogueWidget::NativeDestruct()
@@ -1536,7 +1536,7 @@ void ULCODialogueWidget::ShowCurrentLine()
 
 	if (Text_ContinueHint)
 	{
-		Text_ContinueHint->SetVisibility(!bAutoAdvanceActive && !ActiveNodeID.IsNone() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, !bAutoAdvanceActive && !ActiveNodeID.IsNone() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -2188,7 +2188,7 @@ void ULCODialogueWidget::RefreshChoices()
 	}
 	if (Text_ContinueHint)
 	{
-		Text_ContinueHint->SetVisibility(ESlateVisibility::Collapsed);
+		ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, ESlateVisibility::Collapsed);
 	}
 }
 

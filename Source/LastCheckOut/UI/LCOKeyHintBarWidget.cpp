@@ -60,23 +60,16 @@ void ULCOKeyHintBarWidget::BuildWidgetTree()
 	Row->SetVisibility(ESlateVisibility::HitTestInvisible);
 	auto MakeKeycap = [&](const FName& Name, const FText& Text, UTextBlock*& OutText)
 	{
+		// 키캡 공통 규격 (LCOKeycapStyle)
 		UBorder* Cap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
-		FSlateBrush Brush;
-		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
-		Brush.TintColor = FSlateColor(FLinearColor::Transparent);
-		Brush.OutlineSettings.CornerRadii = FVector4(2.f, 2.f, 2.f, 2.f);
-		Brush.OutlineSettings.Width = 1.f;
-		Brush.OutlineSettings.Color = FSlateColor(FLinearColor(0.686f, 0.658f, 0.604f, 0.6f));
-		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-		Brush.OutlineSettings.bUseBrushTransparency = false;
-		Cap->SetBrush(Brush);
-		Cap->SetPadding(FMargin(6.f, 1.f, 6.f, 1.f));
+		UWidget* CapBox = LCOKeycapStyle::Wrap(WidgetTree, Cap);
 		OutText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		OutText->SetFont(FSlateFontInfo(FontAsset, 12));
+		OutText->SetFont(FSlateFontInfo(FontAsset, LCOKeycapStyle::FontSize));
 		OutText->SetColorAndOpacity(FSlateColor(KeyColor));
+		OutText->SetJustification(ETextJustify::Center);
 		OutText->SetText(Text);
 		Cap->SetContent(OutText);
-		if (UHorizontalBoxSlot* CapSlot = Row->AddChildToHorizontalBox(Cap))
+		if (UHorizontalBoxSlot* CapSlot = Row->AddChildToHorizontalBox(CapBox))
 		{
 			CapSlot->SetVerticalAlignment(VAlign_Center);
 			CapSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));

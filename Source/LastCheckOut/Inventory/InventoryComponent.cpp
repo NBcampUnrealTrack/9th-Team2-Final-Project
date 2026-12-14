@@ -401,13 +401,6 @@ bool UInventoryComponent::UseItem(FName ItemID)
 
 	case EItemType::KeyItem:
 
-		// 호텔 평면도 사용
-		if (ItemID == FName("HotelFloorPlan"))
-		{
-			// TODO: 지도 UI 열기
-			return true;
-		}
-
 		// RoomKey는 일반 UseItem으로 사용하지 않음
 		// 문과 상호작용할 때 HasItem()으로 보유 여부 확인
 		return false;

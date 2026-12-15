@@ -16,6 +16,10 @@
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
 #include "Components/TextBlock.h"
+#include "Components/Border.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/BorderSlot.h"
 #include "Components/WrapBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
@@ -116,6 +120,16 @@ void ULCONotebookListItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouse
 
 void ULCONotebookListItemWidget::ApplyFocusVisual()
 {
+	if (bObjectiveCardStyle)
+	{
+		if (Img_Focus) Img_Focus->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	if (bArrowUnderlineStyle)
+	{
+		if (Img_Focus) Img_Focus->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
 	if (Img_Focus)
 	{
 		Img_Focus->SetVisibility((bFocused && !bHovered) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
@@ -133,8 +147,47 @@ void ULCONotebookListItemWidget::SetItemData(int32 InItemIndex, const FText& InT
 	SetSelected(false);
 }
 
+void ULCONotebookListItemWidget::AddCombinePracticePin(const FSlateBrush& PinBrush)
+{
+	if (!WidgetTree || !WidgetTree->RootWidget) return;
+
+	UWidget* ItemContent = WidgetTree->RootWidget;
+	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UImage* Pin = WidgetTree->ConstructWidget<UImage>();
+	FSlateBrush Brush = PinBrush;
+	Brush.SetImageSize(FVector2D(14.f, 14.f));
+	Pin->SetBrush(Brush);
+	Pin->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	UHorizontalBoxSlot* PinSlot = Row->AddChildToHorizontalBox(Pin);
+	PinSlot->SetPadding(FMargin(0.f, 0.f, 7.f, 0.f));
+	PinSlot->SetVerticalAlignment(VAlign_Center);
+	Row->AddChildToHorizontalBox(ItemContent)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	WidgetTree->RootWidget = Row;
+}
+
 void ULCONotebookListItemWidget::SetSelected(bool bInSelected)
 {
+	if (bObjectiveCardStyle)
+	{
+		ApplyObjectiveCardSelected(bInSelected);
+		OnSelectedChanged(bInSelected);
+		return;
+	}
+	if (bArrowUnderlineStyle)
+	{
+		if (Img_Selected) Img_Selected->SetVisibility(ESlateVisibility::Collapsed);
+		if (Txt_Arrow) Txt_Arrow->SetVisibility(bInSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		if (Img_Underline) Img_Underline->SetVisibility(bInSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		// 선택 안 된 항목은 흐린 잉크
+		if (Txt_Title)
+		{
+			const FLinearColor Ink = ArrowStyleInkColor.GetSpecifiedColor();
+			Txt_Title->SetColorAndOpacity(bInSelected ? ArrowStyleInkColor : FSlateColor(FLinearColor(Ink.R, Ink.G, Ink.B, Ink.A * 0.5f)));
+		}
+		OnSelectedChanged(bInSelected);
+		return;
+	}
 	if (Img_Selected)
 	{
 		Img_Selected->SetVisibility(bInSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
@@ -302,6 +355,248 @@ void ULCONotebookListItemWidget::ConfigureObjectiveLine(float Pitch, const FSlat
 	UHorizontalBoxSlot* TitleSlot = Content->AddChildToHorizontalBox(Txt_Title);
 	TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	TitleSlot->SetVerticalAlignment(VAlign_Top);
+	// 체크박스와 글자 사이 간격
+	if (bShowCheckbox) TitleSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+}
+
+void ULCONotebookListItemWidget::ConfigureArrowUnderlineStyle(const FLinearColor& AccentColor, const FSlateBrush* StrokeBrush, const FLinearColor& StrokeColor)
+{
+	if (bArrowUnderlineStyle || !WidgetTree || !Btn_Item || !Txt_Title) return;
+	UHorizontalBox* Content = Cast<UHorizontalBox>(Btn_Item->GetContent());
+	if (!Content) return;
+	bArrowUnderlineStyle = true;
+	if (Img_Selected) Img_Selected->SetVisibility(ESlateVisibility::Collapsed);
+	if (Img_Focus) Img_Focus->SetVisibility(ESlateVisibility::Collapsed);
+
+	// 왼쪽 정렬
+	Txt_Title->SetJustification(ETextJustify::Left);
+	ArrowStyleInkColor = Txt_Title->GetColorAndOpacity();
+
+	// ▶ (선택 안 됐을 때도 자리는 차지 → 글자 위치가 흔들리지 않음)
+	Txt_Arrow = WidgetTree->ConstructWidget<UTextBlock>();
+	FSlateFontInfo ArrowFont = Txt_Title->GetFont();
+	ArrowFont.Size = FMath::Max(8, FMath::RoundToInt(ArrowFont.Size * 0.6f));
+	Txt_Arrow->SetFont(ArrowFont);
+	Txt_Arrow->SetColorAndOpacity(FSlateColor(AccentColor));
+	Txt_Arrow->SetText(FText::FromString(TEXT("\u25B6")));
+	Content->InsertChildAt(0, Txt_Arrow);
+	if (UHorizontalBoxSlot* ArrowSlot = Cast<UHorizontalBoxSlot>(Txt_Arrow->Slot))
+	{
+		ArrowSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+		ArrowSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	// 제목 + 밑줄 (밑줄 길이 = 글자 길이)
+	UHorizontalBoxSlot* OldTitleSlot = Cast<UHorizontalBoxSlot>(Txt_Title->Slot);
+	const int32 TitleIndex = Content->GetChildIndex(Txt_Title);
+	Txt_Title->RemoveFromParent();
+	UOverlay* TitleStack = WidgetTree->ConstructWidget<UOverlay>();
+	Img_Underline = WidgetTree->ConstructWidget<UImage>();
+	if (StrokeBrush)
+	{
+		// 붓선: 글자 아래쪽 절반에 깔아 형광펜으로 그은 느낌 (글자보다 뒤)
+		FSlateBrush Stroke = *StrokeBrush;
+		Img_Underline->SetBrush(Stroke);
+		Img_Underline->SetColorAndOpacity(StrokeColor);
+		UOverlaySlot* StrokeSlot = TitleStack->AddChildToOverlay(Img_Underline);
+		StrokeSlot->SetHorizontalAlignment(HAlign_Fill);
+		StrokeSlot->SetVerticalAlignment(VAlign_Fill);
+		StrokeSlot->SetPadding(FMargin(-6.f, 14.f, -10.f, 0.f));
+	}
+	else
+	{
+		FSlateBrush LineBrush;
+		LineBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		LineBrush.TintColor = FSlateColor(FLinearColor::White);
+		LineBrush.OutlineSettings.CornerRadii = FVector4(1.5f, 1.5f, 1.5f, 1.5f);
+		LineBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		LineBrush.ImageSize = FVector2D(1.f, 3.f);
+		Img_Underline->SetBrush(LineBrush);
+		Img_Underline->SetColorAndOpacity(FLinearColor(AccentColor.R, AccentColor.G, AccentColor.B, AccentColor.A * 0.85f));
+		UOverlaySlot* LineSlot = TitleStack->AddChildToOverlay(Img_Underline);
+		LineSlot->SetHorizontalAlignment(HAlign_Fill);
+		LineSlot->SetVerticalAlignment(VAlign_Bottom);
+		LineSlot->SetPadding(FMargin(-2.f, 0.f, -4.f, 2.f));
+	}
+	UOverlaySlot* TextSlot = TitleStack->AddChildToOverlay(Txt_Title);
+	TextSlot->SetHorizontalAlignment(HAlign_Left);
+	TextSlot->SetVerticalAlignment(VAlign_Center);
+	Content->InsertChildAt(FMath::Max(0, TitleIndex), TitleStack);
+	if (UHorizontalBoxSlot* StackSlot = Cast<UHorizontalBoxSlot>(TitleStack->Slot))
+	{
+		StackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		StackSlot->SetHorizontalAlignment(HAlign_Left);
+		StackSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	(void)OldTitleSlot;
+	SetSelected(false);
+}
+
+void ULCONotebookListItemWidget::SetStamp(const FText& StampText, const FLinearColor& StampColor)
+{
+	if (!WidgetTree || !Btn_Item || !Txt_Title) return;
+	UHorizontalBox* Content = Cast<UHorizontalBox>(Btn_Item->GetContent());
+	if (!Content) return;
+	if (!StampWidget)
+	{
+		UBorder* Stamp = WidgetTree->ConstructWidget<UBorder>();
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+		Brush.OutlineSettings.CornerRadii = FVector4(3.f, 3.f, 3.f, 3.f);
+		Brush.OutlineSettings.Width = 2.f;
+		Brush.OutlineSettings.Color = FSlateColor(StampColor);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
+		Stamp->SetBrush(Brush);
+		Stamp->SetPadding(FMargin(8.f, 0.f, 8.f, 0.f));
+		Stamp->SetHorizontalAlignment(HAlign_Center);
+		Stamp->SetVerticalAlignment(VAlign_Center);
+		Txt_Stamp = WidgetTree->ConstructWidget<UTextBlock>();
+		FSlateFontInfo StampFont = Txt_Title->GetFont();
+		StampFont.Size = FMath::Max(8, FMath::RoundToInt(StampFont.Size * 0.8f));
+		Txt_Stamp->SetFont(StampFont);
+		Txt_Stamp->SetColorAndOpacity(FSlateColor(StampColor));
+		Stamp->SetContent(Txt_Stamp);
+		// 손으로 찍은 도장처럼 살짝 기울임
+		Stamp->SetRenderTransformAngle(-6.f);
+		Content->AddChild(Stamp);
+		if (UHorizontalBoxSlot* StampSlot = Cast<UHorizontalBoxSlot>(Stamp->Slot))
+		{
+			StampSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+			StampSlot->SetVerticalAlignment(VAlign_Center);
+		}
+		StampWidget = Stamp;
+	}
+	Txt_Stamp->SetText(StampText);
+	StampWidget->SetVisibility(StampText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void ULCONotebookListItemWidget::ConfigureObjectiveCard(const FText& Subtitle, const FSlateFontInfo& TitleFont, const FSlateFontInfo& SubFont, const FSlateColor& Ink)
+{
+	if (!WidgetTree || !Btn_Item || !Txt_Title) return;
+	CardInk = Ink.GetSpecifiedColor();
+
+	auto Solid = [](const FLinearColor& Color, float Radius)
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Color);
+		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		return Brush;
+	};
+
+	if (!bObjectiveCardStyle)
+	{
+		bObjectiveCardStyle = true;
+		for (UImage* Image : {Img_Selected.Get(), Img_Focus.Get(), Img_NewMark.Get(), Img_CheckBox.Get(), Img_CheckMark.Get()})
+		{
+			if (Image) Image->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		// 루트 = 카드(뒤) + 투명 버튼(앞, 클릭 / 포커스)
+		UOverlay* Layers = WidgetTree->ConstructWidget<UOverlay>();
+		WidgetTree->RootWidget = Layers;
+		CardRoot = Layers;
+
+		CardBorder = WidgetTree->ConstructWidget<UBorder>();
+		CardBorder->SetPadding(FMargin(0.f));
+		UOverlaySlot* CardSlot = Layers->AddChildToOverlay(CardBorder);
+		CardSlot->SetHorizontalAlignment(HAlign_Fill);
+		CardSlot->SetVerticalAlignment(VAlign_Fill);
+
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		CardBorder->SetContent(Row);
+
+		// 왼쪽 붉은 띠 (선택일 때만)
+		USizeBox* AccentBox = WidgetTree->ConstructWidget<USizeBox>();
+		AccentBox->SetWidthOverride(5.f);
+		UBorder* Accent = WidgetTree->ConstructWidget<UBorder>();
+		Accent->SetBrush(Solid(FLinearColor(0.62f, 0.13f, 0.11f, 0.95f), 1.f));
+		AccentBox->SetContent(Accent);
+		if (UHorizontalBoxSlot* AccentSlot = Row->AddChildToHorizontalBox(AccentBox))
+		{
+			AccentSlot->SetVerticalAlignment(VAlign_Fill);
+		}
+		CardAccent = AccentBox;
+
+		UVerticalBox* Texts = WidgetTree->ConstructWidget<UVerticalBox>();
+		if (UHorizontalBoxSlot* TextsSlot = Row->AddChildToHorizontalBox(Texts))
+		{
+			TextsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			TextsSlot->SetPadding(FMargin(16.f, 10.f, 14.f, 12.f));
+		}
+		Txt_Title->RemoveFromParent();
+		Txt_Title->SetMargin(FMargin(0.f));
+		Txt_Title->SetJustification(ETextJustify::Left);
+		Txt_Title->SetAutoWrapText(true);
+		Txt_Title->SetWrapTextAt(0.f);
+		Txt_Title->SetLineHeightPercentage(1.f);
+		Txt_Title->SetTextOverflowPolicy(ETextOverflowPolicy::Clip);
+		Texts->AddChildToVerticalBox(Txt_Title);
+		Txt_CardSub = WidgetTree->ConstructWidget<UTextBlock>();
+		Txt_CardSub->SetAutoWrapText(true);
+		if (UVerticalBoxSlot* SubSlot = Texts->AddChildToVerticalBox(Txt_CardSub))
+		{
+			SubSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+		}
+
+		// 버튼은 투명하게 맨 앞 (클릭 / 패드 포커스는 그대로)
+		Btn_Item->RemoveFromParent();
+		FButtonStyle Style = Btn_Item->GetStyle();
+		FSlateBrush None;
+		None.DrawAs = ESlateBrushDrawType::NoDrawType;
+		Style.SetNormal(None);
+		Style.SetHovered(None);
+		Style.SetPressed(None);
+		Style.SetDisabled(None);
+		Style.NormalPadding = Style.PressedPadding = FMargin(0.f);
+		Btn_Item->SetStyle(Style);
+		UOverlaySlot* ButtonSlot = Layers->AddChildToOverlay(Btn_Item);
+		ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
+		ButtonSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	Txt_Title->SetFont(TitleFont);
+	Txt_CardSub->SetFont(SubFont);
+	Txt_CardSub->SetText(Subtitle);
+	Txt_CardSub->SetVisibility(Subtitle.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	ApplyObjectiveCardSelected(false);
+}
+
+void ULCONotebookListItemWidget::ApplyObjectiveCardSelected(bool bSelected)
+{
+	if (!bObjectiveCardStyle || !CardBorder) return;
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.OutlineSettings.CornerRadii = FVector4(2.f, 2.f, 2.f, 2.f);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	if (bSelected)
+	{
+		// 밝은 메모 카드 + 은은한 테두리 (오른쪽 페이지 카드와 같은 종이색)
+		Brush.TintColor = FSlateColor(FLinearColor(0.985f, 0.962f, 0.902f, 1.f));
+		Brush.OutlineSettings.Width = 1.f;
+		Brush.OutlineSettings.Color = FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.12f));
+	}
+	else
+	{
+		// 흐린 카드 + 연한 테두리
+		Brush.TintColor = FSlateColor(FLinearColor(0.93f, 0.89f, 0.80f, 0.55f));
+		Brush.OutlineSettings.Width = 1.f;
+		Brush.OutlineSettings.Color = FSlateColor(FLinearColor(0.55f, 0.48f, 0.38f, 0.35f));
+	}
+	Brush.OutlineSettings.bUseBrushTransparency = false;
+	CardBorder->SetBrush(Brush);
+	if (CardAccent) CardAccent->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	if (CardRoot)
+	{
+		CardRoot->SetRenderTransformAngle(bSelected ? -1.f : 0.f);
+		CardRoot->SetRenderTranslation(FVector2D(bSelected ? 10.f : 0.f, 0.f));
+	}
+	const FLinearColor Ink = CardInk;
+	if (Txt_Title) Txt_Title->SetColorAndOpacity(FSlateColor(bSelected ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, Ink.A * 0.55f)));
+	if (Txt_CardSub) Txt_CardSub->SetColorAndOpacity(FSlateColor(FLinearColor(Ink.R, Ink.G, Ink.B, Ink.A * (bSelected ? 0.75f : 0.45f))));
 }
 
 void ULCONotebookListItemWidget::SetCheckboxVisible(bool bInVisible)

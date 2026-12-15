@@ -1,6 +1,12 @@
 #include "UI/Settings/LCOGraphicsSettingsPanel.h"
 
 #include "Components/Button.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
 #include "Components/CheckBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
@@ -66,6 +72,62 @@ namespace
 	}
 }
 
+TSharedRef<SWidget> ULCOGraphicsSettingsPanel::RebuildWidget()
+{
+	BuildDynamicResolutionRow();
+	return Super::RebuildWidget();
+}
+
+// 모션 블러 줄을 복제해 바로 아래에 동적 해상도 줄을 만든다 (WBP 수정 없이)
+void ULCOGraphicsSettingsPanel::BuildDynamicResolutionRow()
+{
+	if (DynamicResolutionCheckBox || !WidgetTree || !MotionBlurText || !MotionBlurCheckBox) return;
+
+	const USizeBox* ExistingSize = Cast<USizeBox>(GetWidgetFromName(TEXT("RowSize_MotionBlurRow")));
+	const UBorder* ExistingBorder = Cast<UBorder>(GetWidgetFromName(TEXT("MotionBlurRow")));
+	const UHorizontalBox* ExistingContents = Cast<UHorizontalBox>(MotionBlurText->GetParent());
+	const USizeBox* ExistingControl = Cast<USizeBox>(MotionBlurCheckBox->GetParent());
+	const UImage* ExistingDivider = Cast<UImage>(GetWidgetFromName(TEXT("Img_Div_MotionBlurRow")));
+	UVerticalBox* Layout = ExistingSize ? Cast<UVerticalBox>(ExistingSize->GetParent()) : nullptr;
+	if (!Layout || !ExistingBorder || !ExistingContents || !ExistingControl || !ExistingDivider)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOGraphicsSettingsPanel] DynamicResolution row not built (MotionBlur row layout differs)"));
+		return;
+	}
+
+	USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>();
+	RowSize->SetHeightOverride(ExistingSize->GetHeightOverride());
+	UBorder* Row = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DynamicResolutionRow"));
+	Row->SetBrush(ExistingBorder->Background);
+	Row->SetBrushColor(ExistingBorder->GetBrushColor());
+	Row->SetPadding(ExistingBorder->GetPadding());
+	RowSize->AddChild(Row, ExistingBorder->Slot);
+
+	UHorizontalBox* Contents = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Row->AddChild(Contents, ExistingContents->Slot);
+
+	DynamicResolutionText = WidgetTree->ConstructWidget<UTextBlock>();
+	DynamicResolutionText->SetFont(MotionBlurText->GetFont());
+	DynamicResolutionText->SetColorAndOpacity(MotionBlurText->GetColorAndOpacity());
+	Contents->AddChild(DynamicResolutionText, MotionBlurText->Slot);
+
+	USizeBox* Control = WidgetTree->ConstructWidget<USizeBox>();
+	Control->SetWidthOverride(ExistingControl->GetWidthOverride());
+	Contents->AddChild(Control, ExistingControl->Slot);
+	DynamicResolutionCheckBox = WidgetTree->ConstructWidget<UCheckBox>();
+	DynamicResolutionCheckBox->SetWidgetStyle(MotionBlurCheckBox->GetWidgetStyle());
+	Control->AddChild(DynamicResolutionCheckBox, MotionBlurCheckBox->Slot);
+
+	UImage* Divider = WidgetTree->ConstructWidget<UImage>();
+	FSlateBrush DividerBrush = ExistingDivider->GetBrush();
+	DividerBrush.SetImageSize(FVector2D(DividerBrush.GetImageSize().X, 2.f));
+	Divider->SetBrush(DividerBrush);
+	Divider->SetVisibility(ExistingDivider->GetVisibility());
+	const int32 InsertionIndex = Layout->GetChildIndex(ExistingDivider) + 1;
+	Layout->InsertChildAt(InsertionIndex, RowSize, ExistingSize->Slot);
+	Layout->InsertChildAt(InsertionIndex + 1, Divider, ExistingDivider->Slot);
+}
+
 void ULCOGraphicsSettingsPanel::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -110,6 +172,11 @@ void ULCOGraphicsSettingsPanel::RefreshLocalizedTexts()
 	SetUIText(VSyncText, TEXT("SETTINGS_VSYNC"));
 	SetUIText(FrameRateLimitText, TEXT("SETTINGS_FRAME_LIMIT"));
 	SetUIText(MotionBlurText, TEXT("SETTINGS_MOTION_BLUR"));
+	SetUIText(DynamicResolutionText, TEXT("SETTINGS_DYNAMIC_RESOLUTION"));
+	if (DynamicResolutionCheckBox)
+	{
+		DynamicResolutionCheckBox->SetToolTipText(GetUIText(TEXT("SETTINGS_DYNAMIC_RESOLUTION_TIP")));
+	}
 	SetUIText(ResetGraphicsButtonText, TEXT("SETTINGS_RESET_DEFAULTS"));
 	
 	InitializeGraphicsOptions();
@@ -283,6 +350,21 @@ void ULCOGraphicsSettingsPanel::HandleFrameRateLimitSelectionChanged(FString Sel
 	}
 }
 
+void ULCOGraphicsSettingsPanel::HandleDynamicResolutionChanged(bool bIsChecked)
+{
+	if (bUpdatingControls)
+	{
+		return;
+	}
+
+	if (ULCOGameSettingsSubsystem* GameSettings = GetGameSettingsSubsystem())
+	{
+		bChangingSettings = true;
+		GameSettings->SetDynamicResolutionEnabled(bIsChecked);
+		bChangingSettings = false;
+	}
+}
+
 void ULCOGraphicsSettingsPanel::HandleMotionBlurChanged(bool bIsChecked)
 {
 	if (bUpdatingControls)
@@ -408,6 +490,11 @@ void ULCOGraphicsSettingsPanel::BindControls()
 		MotionBlurCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleMotionBlurChanged);
 		MotionBlurCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleMotionBlurChanged);
 	}
+	if (DynamicResolutionCheckBox)
+	{
+		DynamicResolutionCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleDynamicResolutionChanged);
+		DynamicResolutionCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleDynamicResolutionChanged);
+	}
 
 	if (ResetGraphicsButton)
 	{
@@ -467,6 +554,11 @@ void ULCOGraphicsSettingsPanel::UnbindControls()
 	if (MotionBlurCheckBox)
 	{
 		MotionBlurCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleMotionBlurChanged);
+	}
+
+	if (DynamicResolutionCheckBox)
+	{
+		DynamicResolutionCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleDynamicResolutionChanged);
 	}
 
 	if (ResetGraphicsButton)
@@ -576,6 +668,12 @@ void ULCOGraphicsSettingsPanel::InitializeBrightness()
 	{
 		bUpdatingControls = true;
 		MotionBlurCheckBox->SetIsChecked(GameSettings->IsMotionBlurEnabled());
+		bUpdatingControls = false;
+	}
+	if (GameSettings && DynamicResolutionCheckBox)
+	{
+		bUpdatingControls = true;
+		DynamicResolutionCheckBox->SetIsChecked(GameSettings->IsDynamicResolutionEnabled());
 		bUpdatingControls = false;
 	}
 

@@ -18,6 +18,9 @@ class LASTCHECKOUT_API ULCOSettingsPanelBase : public UUserWidget
 	GENERATED_BODY()
 
 protected:
+	// 줄 구분선(Img_Div_*)을 2px로 (1px 선은 설정창이 작게 줄어들면 일부 줄에서 사라짐)
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 

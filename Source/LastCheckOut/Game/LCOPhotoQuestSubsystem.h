@@ -179,6 +179,9 @@ private:
 	bool bReportRewardDeferred = false;
 
 	FTimerHandle RewardTimer;
+	FTimerHandle OutdoorDoneDialogueTimer;
+
+	void TryPlayOutdoorDoneDialogue(FName SpotID);
 
 	// 다 찍었으면 보고 가능 플래그 켜기
 	void UpdateReadyToReport();

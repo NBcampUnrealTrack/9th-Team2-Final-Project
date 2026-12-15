@@ -34,6 +34,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Sound/SoundBase.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/RenderingCommon.h"
+#include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -888,14 +892,19 @@ int32 ULCOObjectiveGuideWidget::NativePaint(const FPaintArgs& Args, const FGeome
 	const FVector2f C(MarkerDisplayPos);
 	const float S = MarkerDrawSize;
 	const float K = S / 11.f;	// 선 굵기 / 간격도 크기에 맞춰 (11 기준)
-	const FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry();
-	auto Diamond = [&C](float R) -> TArray<FVector2f>
+	const float LayoutScale = FMath::Max(AllottedGeometry.GetAccumulatedLayoutTransform().GetScale(), UE_SMALL_NUMBER);
+	auto DrawDiamond = [&](float Radius, const FLinearColor& Fill, const FLinearColor& Outline, float OutlinePixels)
 	{
-		return { C + FVector2f(0.f, -R), C + FVector2f(R, 0.f), C + FVector2f(0.f, R), C + FVector2f(-R, 0.f), C + FVector2f(0.f, -R) };
-	};
-	auto Draw = [&](TArray<FVector2f> Pts, const FLinearColor& Color, float Thick)
-	{
-		FSlateDrawElement::MakeLines(OutDrawElements, Layer, Geo, MoveTemp(Pts), ESlateDrawEffect::None, Color, true, Thick);
+		// Slate treats the ends of a polyline as separate caps even when they share a point.
+		// A rotated box gives the diamond a continuous outline at all four corners.
+		const float OutlineWidth = OutlinePixels / LayoutScale;
+		const FVector2f Size(Radius * FMath::Sqrt(2.f) + OutlineWidth);
+		FSlateBrush Brush = MakeRoundedBrush(Fill, Outline, OutlineWidth, 0.f);
+		Brush.OutlineSettings.bUseBrushTransparency = false;
+		FSlateDrawElement::MakeRotatedBox(OutDrawElements, Layer,
+			AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(C - Size * 0.5f)),
+			&Brush, ESlateDrawEffect::NoPixelSnapping, UE_PI * 0.25f, TOptional<FVector2f>(),
+			FSlateDrawElement::RelativeToElement, Fill);
 	};
 	FLinearColor Gold = AccentColor;
 	Gold.A = Alpha;
@@ -907,29 +916,65 @@ int32 ULCOObjectiveGuideWidget::NativePaint(const FPaintArgs& Args, const FGeome
 	Ring.A = Alpha * (0.22f + 0.2f * Pulse);
 
 	// 그림자 → 바깥 링 → ◆ 외곽선 → 속 채운 작은 ◆
-	Draw(Diamond(S), Shadow, 4.5f * K);
-	Draw(Diamond(S + (5.f + Pulse * 1.5f) * K), Ring, 1.f * K);
-	Draw(Diamond(S), Gold, 1.8f * K);
-	for (float R = 1.f; R <= S * 0.42f; R += 1.f)
-	{
-		Draw(Diamond(R), Gold, 1.6f);
-	}
+	DrawDiamond(S, FLinearColor::Transparent, Shadow, 4.5f * K);
+	DrawDiamond(S + (5.f + Pulse * 1.5f) * K, FLinearColor::Transparent, Ring, 1.f * K);
+	DrawDiamond(S, FLinearColor::Transparent, Gold, 1.8f * K);
+	DrawDiamond(S * 0.42f, Gold, Gold, 0.f);
 
-	// 화면 밖이면 ◆ 바깥에 목표 방향을 가리키는 꺾쇠
-	if (MarkerArrowAlpha > 0.f)
+	// 화면 밖이면 마름모 바깥에 목표 방향을 가리키는 꺾쇠
+	if (MarkerArrowAlpha > 0.f && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
 	{
 		const float A = FMath::DegreesToRadians(MarkerDisplayAngle);
 		const FVector2f Dir(FMath::Cos(A), FMath::Sin(A));
 		const FVector2f Side(-Dir.Y, Dir.X);
 		const float Head = 6.f * K;
 		const FVector2f Tip = C + Dir * (S + (13.f - (1.f - MarkerArrowAlpha) * 6.f) * K);
-		TArray<FVector2f> Chevron = { Tip - Dir * Head + Side * Head, Tip, Tip - Dir * Head - Side * Head };
-		FLinearColor ArrowShadow = Shadow;
-		ArrowShadow.A *= MarkerArrowAlpha;
-		FLinearColor ArrowColor = Gold;
-		ArrowColor.A *= MarkerArrowAlpha;
-		Draw(Chevron, ArrowShadow, 4.5f * K);
-		Draw(Chevron, ArrowColor, 2.2f * K);
+		const FSlateResourceHandle Brush = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")));
+		const FSlateRenderTransform& Transform = AllottedGeometry.GetAccumulatedRenderTransform();
+
+		auto DrawChevron = [&](const FLinearColor& Color, float StrokePixels)
+		{
+			// Fill both strokes as one polygon so Slate cannot split their sharp join into two caps.
+			constexpr SlateIndex PointCount = 6;
+			const float HalfWidth = FMath::Min(StrokePixels * 0.5f / LayoutScale, Head * 0.65f);
+			const float Feather = FMath::Min(1.f / LayoutScale, Head * 0.1f);
+			TArray<FSlateVertex> Vertices;
+			Vertices.Reserve(PointCount * 2);
+			auto AddContour = [&](float Expansion, const FColor& Tint)
+			{
+				const float Corner = (HalfWidth + Expansion) / FMath::Sqrt(2.f);
+				const float End = Head + Expansion / FMath::Sqrt(2.f);
+				const FVector2f Points[PointCount] = {
+					FVector2f(-End + Corner, End + Corner),
+					FVector2f(2.f * Corner, 0.f),
+					FVector2f(-End + Corner, -End - Corner),
+					FVector2f(-End - Corner, -End + Corner),
+					FVector2f(-2.f * Corner, 0.f),
+					FVector2f(-End - Corner, End - Corner),
+				};
+				for (const FVector2f& Point : Points)
+				{
+					const FVector2f Position = Tip + Dir * Point.X + Side * Point.Y;
+					Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, Position, FVector2f::ZeroVector, Tint));
+				}
+			};
+			AddContour(0.f, Color.ToFColor(true));
+			AddContour(Feather, Color.CopyWithNewOpacity(0.f).ToFColor(true));
+
+			TArray<SlateIndex> Indices = { 0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4 };
+			Indices.Reserve(Indices.Num() + PointCount * 6);
+			for (SlateIndex Index = 0; Index < PointCount; ++Index)
+			{
+				const SlateIndex Next = (Index + 1) % PointCount;
+				const SlateIndex Outer = Index + PointCount;
+				const SlateIndex OuterNext = Next + PointCount;
+				Indices.Append({ Index, Outer, OuterNext, Index, OuterNext, Next });
+			}
+			FSlateDrawElement::MakeCustomVerts(OutDrawElements, Layer, Brush, Vertices, Indices, nullptr, 0, 0);
+		};
+
+		DrawChevron(Shadow.CopyWithNewOpacity(Shadow.A * MarkerArrowAlpha), 4.5f * K);
+		DrawChevron(Gold.CopyWithNewOpacity(Gold.A * MarkerArrowAlpha), 2.2f * K);
 	}
 	return Layer;
 }

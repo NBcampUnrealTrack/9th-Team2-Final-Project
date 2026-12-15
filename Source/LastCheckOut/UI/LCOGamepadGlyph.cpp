@@ -371,14 +371,13 @@ int32 LCOGamepadGlyphPrivate::PaintGlyphKey(const FKey& Key, const FLinearColor&
 		}
 		else if (bPS)
 		{
-			// 세로로 긴 작은 버튼: Create(점 6개) / Options(줄 3개)
+			// 세로로 긴 작은 버튼: Create(위로 퍼지는 짧은 사선 3줄) / Options(가로줄 3개)
 			Pen.Lines(FGlyphPen::RoundRect(-10, -17, 20, 34, 7), 2.4f);
 			if (bLeftSpecial)
 			{
-				for (const FVector2D& D : { FVector2D(-3.5, -8), FVector2D(3.5, -8), FVector2D(-3.5, -1), FVector2D(3.5, -1), FVector2D(-3.5, 6), FVector2D(3.5, 6) })
-				{
-					Pen.Dot(D.X, D.Y, 1.6);
-				}
+				Pen.Line(0, -9, 0, 1, 2.2f);
+				Pen.Line(-6, -6, -2.5, 3, 2.2f);
+				Pen.Line(6, -6, 2.5, 3, 2.2f);
 			}
 			else
 			{

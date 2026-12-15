@@ -385,6 +385,15 @@ protected:
 private:
 	void RefreshKeyHints();
 
+	// 닫기 힌트 옆에 줌 힌트 (키보드: 휠 / 패드: 십자키 ↑↓) - C++에서 생성
+	void BuildZoomHint();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Txt_Keycap_Zoom;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Txt_HintZoom;
+
 	UFUNCTION()
 	void HandleLanguageChanged(FName NewLanguage);
 

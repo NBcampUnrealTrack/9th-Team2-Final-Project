@@ -6,9 +6,13 @@
 #include "HAL/IConsoleManager.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
+#include "Notebook/LCOPhotoSubsystem.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "UI/LCOMonologueSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOCameraUISubsystem.h"
+#include "UI/LCOCameraUIWidget.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -22,7 +26,6 @@ namespace
 {
 	const FName ProgressOutdoorKey = TEXT("PHOTO_PROGRESS_OUTDOOR");
 	const FName ProgressMainKey = TEXT("PHOTO_PROGRESS_MAIN");
-	const FName OutdoorDoneKey = TEXT("PHOTO_OUTDOOR_DONE");
 	const FName AllDoneKey = TEXT("PHOTO_ALL_DONE");
 
 	const FName RewardBlockReason = TEXT("PhotoQuestReward");
@@ -100,6 +103,7 @@ void ULCOPhotoQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULCOPhotoQuestSubsystem::Deinitialize()
 {
+	if (UWorld* World = GetLocalPlayer()->GetWorld()) World->GetTimerManager().ClearTimer(OutdoorDoneDialogueTimer);
 	if (ULCONotebookSubsystem* Notebook = GetGameInstanceSafe()->GetSubsystem<ULCONotebookSubsystem>())
 	{
 		Notebook->OnNotebookChanged.RemoveDynamic(this, &ThisClass::RefreshProgressFromNotebook);
@@ -413,7 +417,11 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 		if (IsOutdoorComplete())
 		{
 			if (ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>()) Story->SetStateFlag(TEXT("PhotoQuest_OutdoorDone"));
-			ShowMonologueKey(OutdoorDoneKey);
+			if (UWorld* World = GetLocalPlayer()->GetWorld())
+			{
+				World->GetTimerManager().SetTimer(OutdoorDoneDialogueTimer,
+					FTimerDelegate::CreateUObject(this, &ThisClass::TryPlayOutdoorDoneDialogue, SpotID), 0.1f, true);
+			}
 		}
 		return;
 	}
@@ -448,8 +456,42 @@ void ULCOPhotoQuestSubsystem::HandleSpotCaptured(FName SpotID)
 	}
 }
 
+void ULCOPhotoQuestSubsystem::TryPlayOutdoorDoneDialogue(FName SpotID)
+{
+	UWorld* World = GetLocalPlayer()->GetWorld();
+	if (!World) return;
+
+	if (!IsInProgress() || !IsOutdoorComplete())
+	{
+		World->GetTimerManager().ClearTimer(OutdoorDoneDialogueTimer);
+		return;
+	}
+
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	APlayerController* PC = LocalPlayer->GetPlayerController(World);
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	ULCODialogueSubsystem* Dialogue = LocalPlayer->GetSubsystem<ULCODialogueSubsystem>();
+	if (!Pawn || !Dialogue || PC->bShowMouseCursor || UGameplayStatics::IsGamePaused(World) || Dialogue->IsDialogueActive()) return;
+
+	const ULCOPhotoSubsystem* Photos = ULCOPhotoSubsystem::Get(World);
+	const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>();
+	const ULCOCameraUIWidget* CameraWidget = CameraUI ? CameraUI->GetCameraUIWidget() : nullptr;
+	if ((Photos && Photos->IsPhotoPending(SpotID)) || (CameraWidget && CameraWidget->IsCaptureFlashPlaying())) return;
+
+	World->GetTimerManager().ClearTimer(OutdoorDoneDialogueTimer);
+	if (ULCOQuickSlotComponent* QuickSlot = Pawn->FindComponentByClass<ULCOQuickSlotComponent>())
+	{
+		QuickSlot->SetCameraEquipped(false);
+	}
+	if (!Dialogue->StartDialogue(TEXT("Outdoor"), TEXT("OUTDOOR_PHOTO_DONE_01"), Pawn))
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOPhotoQuest] Could not start the outdoor photo completion dialogue"));
+	}
+}
+
 void ULCOPhotoQuestSubsystem::ResetForTest()
 {
+	if (UWorld* World = GetLocalPlayer()->GetWorld()) World->GetTimerManager().ClearTimer(OutdoorDoneDialogueTimer);
 	if (ULCOStorySubsystem* Story = GetGameInstanceSafe()->GetSubsystem<ULCOStorySubsystem>())
 	{
 		Story->ClearStateFlag(StateFlag_Accepted);

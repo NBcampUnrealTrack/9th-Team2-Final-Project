@@ -10,6 +10,7 @@ class UBillboardComponent;
 class ULCONotebookSubsystem;
 class ALCOPlayerController;
 class ULCOCameraCaptureComponent;
+class ULCODialogueSubsystem;
 class ULCOQuickSlotComponent;
 class UTexture2D;
 
@@ -55,12 +56,12 @@ protected:
 	FLCOScareCondition Condition;
 
 	// ---------- 단서 조합 연습 (대사 전에 수첩에서 단서 조합) ----------
-	// 비우면 사용 안 함. 이 추리가 아직 없으면 대사 대신 조합 연습을 먼저 하고,
+	// 비우면 사용 안 함. 이 추리가 아직 없으면 설정된 대사 전에 조합 연습을 하고,
 	// 추리를 만든 뒤 수첩을 닫으면 DelayAfterPractice 뒤 원래 대사 (기다리는 동안 입력 제한은 위와 같음)
 	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice")
 	FName PracticeResultEntry;
 
-	// 맥동시킬 두 단서 (B를 비우면 RequiredNotebookEntry)
+	// 연습에서 안내할 두 단서 (B를 비우면 RequiredNotebookEntry)
 	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice")
 	FName PracticeEntryA;
 
@@ -98,8 +99,8 @@ private:
 	void TryPlayDialogue();
 	void RetryWhenReady();
 	bool IsOnceFlagSet() const;
-	// 조합 연습을 먼저 해야 하면 시작하고 true
-	bool TryStartCombinePractice();
+	// Leaves the configured dialogue pending while the intro or practice is running.
+	bool TryStartCombinePractice(ULCODialogueSubsystem& Dialogue);
 	void HandleCombinePracticeFinished();
 
 	TWeakObjectPtr<ULCONotebookSubsystem> BoundNotebook;
@@ -114,4 +115,5 @@ private:
 	bool bPending = false;
 	bool bHasPlayed = false;
 	bool bPracticeDone = false;
+	bool bCombineIntroAttempted = false;
 };

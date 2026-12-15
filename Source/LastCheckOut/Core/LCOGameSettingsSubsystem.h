@@ -135,6 +135,20 @@ struct FLCOGraphicsPreset
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	int32 CSMMaxCascades = 0;
 
+	// 루멘 씬 갱신 분산 (0 = 스케일러빌리티 값 유지). 클수록 / 작을수록 가벼움 대신 조명 변화 반영이 느려짐
+	// ini에 없으면 InitializeGraphicsPresets에서 매우 낮음 / 낮음만 기본값을 채움 (보통 이상은 그대로)
+	// r.LumenScene.DirectLighting.UpdateFactor (클수록 가벼움)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 LumenDirectLightingUpdateFactor = 0;
+
+	// r.LumenScene.Radiosity.UpdateFactor (클수록 가벼움)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	int32 LumenRadiosityUpdateFactor = 0;
+
+	// r.LumenScene.SurfaceCache.CardCaptureRefreshFraction (작을수록 가벼움)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float LumenCardCaptureRefreshFraction = 0.f;
+
 	// r.RayTracing.Enable
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	bool bRayTracing = true;
@@ -158,6 +172,14 @@ struct FLCOGraphicsPreset
 	// r.ViewDistanceScale
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
 	float ViewDistanceScale = 1.f;
+
+	// 동적 해상도(DRS) 범위 % (r.DynamicRes.Min / MaxScreenPercentage). 최소 0 = 이 프리셋은 DRS 안 씀 (저사양 모드)
+	// ini에 없으면 InitializeGraphicsPresets에서 프리셋 번호별 기본값을 채움
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float DynamicResMinPercentage = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
+	float DynamicResMaxPercentage = 0.f;
 
 	// r.SkylightIntensityMultiplier
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Settings|Graphics")
@@ -317,6 +339,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
 	void SetMotionBlurEnabled(bool bEnable);
 
+	// 동적 해상도 (즉시 적용 + 저장). 저사양 모드에서는 켜져 있어도 적용 안 됨
+	UFUNCTION(BlueprintPure, Category = "LCO|Settings|Graphics")
+	bool IsDynamicResolutionEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LCO|Settings|Graphics")
+	void SetDynamicResolutionEnabled(bool bEnable);
+
 	// 게임플레이 (즉시 적용 + 저장)
 
 	// 마우스 감도. 1.0 기본, MinLookSensitivity ~ MaxLookSensitivity 범위로 제한
@@ -459,6 +488,8 @@ public:
 	// 그래픽 품질 프리셋 개수 / 기본값 (중간)
 	static constexpr int32 NumGraphicsPresets = 6;
 	static constexpr int32 DefaultGraphicsPreset = 3;
+	// 첫 실행 / 기본값 초기화 시 프레임 제한
+	static constexpr float DefaultFrameRateLimit = 60.f;
 
 private:
 	// 맵이 열리고 플레이어 컨트롤러(= 새 PlayerCameraManager)가 생길 때 카메라 흔들림 설정 적용
@@ -489,6 +520,12 @@ private:
 	// 모션 블러 콘솔 변수 적용
 	void ApplyMotionBlur() const;
 
+	// 동적 해상도 콘솔 변수 적용 (프리셋 범위 + 프레임 제한 기준 목표 프레임 시간)
+	void ApplyDynamicResolution(int32 Preset) const;
+
+	// 모니터 주사율 (프레임 제한이 없을 때 동적 해상도 목표)
+	static float GetMonitorRefreshRate();
+
 	// 지금 조종 중인 캐릭터 (메인 메뉴 등 캐릭터가 없으면 nullptr)
 	ALCOPlayerCharacter* GetCurrentPlayer() const;
 
@@ -518,6 +555,9 @@ private:
 	void ApplyPresetCVars(int32 Preset) const;
 	void RestoreCSMMaxCascadesOverride() const;
 	mutable TOptional<int32> CSMMaxCascadesBeforeOverride;
+	// 루멘 덮어쓰기 전 값 (RestoreCSMMaxCascadesOverride에서 같이 복구)
+	mutable TMap<FString, FString> LumenBeforeOverride;
+	void ApplyLumenOverride(const TCHAR* Name, const FString& Value) const;
 	mutable TOptional<int32> MegaLightsBeforeRayTracingOverride;
 
 	// 패키징 게임 시작 시에만 활성 디바이스 프로파일에 텍스처 상한 적용.
@@ -582,6 +622,9 @@ private:
 
 	// 마지막으로 확정된 프리셋 (되돌리기 기준, 세이브에 저장)
 	int32 ConfirmedGraphicsPreset = DefaultGraphicsPreset;
+
+	// 지금 실제로 적용된 프리셋 (ApplyPresetCVars 기준, 동적 해상도 토글에 사용)
+	mutable int32 AppliedGraphicsPreset = DefaultGraphicsPreset;
 
 	// LCO_Settings 파일을 불러왔는지 (없으면 새 사용자)
 	bool bSettingsFileLoaded = false;

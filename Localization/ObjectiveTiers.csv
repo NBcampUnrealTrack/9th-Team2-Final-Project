@@ -2,6 +2,7 @@ Track,Tier,ObjectiveKey,Target,Requires,SkipIf,Note
 Fall,0,__START__,,GUIDE:OBJECTIVE_C1_FIND_TRAIL_SPOT,,이 조건이 맞으면 실족사 줄기를 이 표가 맡음 (그 전은 맵 마커)
 Fall,1,OBJECTIVE_C1_CHECK_REPORT,E01,,,경위서
 Fall,1,OBJECTIVE_C1_COMPARE_SCENE,E02,,,현장 사진
+Fall,2,OBJECTIVE_C1_REPORT_AFTER_TRAIL,,E01&E02&(MAP:Test_Hotel|MAP:Test_Hotel1),C1_ReportedAfterTrail|T06|K14,산책로 복귀 후 회사 보고
 Fall,2,OBJECTIVE_C1_ASK_WITNESSES,T06,,,프론트
 Fall,2,OBJECTIVE_C1_FIND_WITNESS,T04,,,벨보이
 Fall,2,OBJECTIVE_C1_LINK_TESTIMONY,K14,T04&T06,,증언 조합

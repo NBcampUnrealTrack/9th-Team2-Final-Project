@@ -131,8 +131,7 @@ void ALCONotebookEntryDialogueTrigger::TryPlayDialogue()
 		return;
 	}
 
-	// 대사 전에 수첩 조합 연습 (끝나면 HandleCombinePracticeFinished에서 다시 기다렸다가 대사)
-	if (TryStartCombinePractice())
+	if (TryStartCombinePractice(*Dialogue))
 	{
 		return;
 	}
@@ -151,7 +150,7 @@ void ALCONotebookEntryDialogueTrigger::TryPlayDialogue()
 	}
 }
 
-bool ALCONotebookEntryDialogueTrigger::TryStartCombinePractice()
+bool ALCONotebookEntryDialogueTrigger::TryStartCombinePractice(ULCODialogueSubsystem& Dialogue)
 {
 	if (bPracticeDone || PracticeResultEntry.IsNone()) return false;
 	const ULCONotebookSubsystem* Notebook = BoundNotebook.Get();
@@ -160,6 +159,17 @@ bool ALCONotebookEntryDialogueTrigger::TryStartCombinePractice()
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 	ULCOTutorialSubsystem* Tutorials = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
 	if (!Pawn || !Tutorials) return false;
+
+	if (RequiredNotebookEntry == FName(TEXT("E02")) && !bCombineIntroAttempted)
+	{
+		bCombineIntroAttempted = true;
+		if (Dialogue.StartDialogue(FName(TEXT("Outdoor")), FName(TEXT("OUTDOOR_COMBINE_INTRO_01")), Pawn))
+		{
+			// TryPlayDialogue waits until the dialogue UI has closed before starting practice.
+			RetryWhenReady();
+			return true;
+		}
+	}
 
 	// 연습 중에는 수첩(J)을 써야 하므로 입력 제한을 풂
 	FinishWaiting();

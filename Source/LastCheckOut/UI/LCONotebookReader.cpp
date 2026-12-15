@@ -1,6 +1,7 @@
 #include "UI/LCONotebookWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
@@ -14,9 +15,13 @@
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Localization/LCOLocalizationSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
 #include "UI/LCONotebookListItemWidget.h"
 
@@ -205,6 +210,14 @@ void ULCONotebookWidget::BuildEntryReader()
 	UHorizontalBox* LeftFooter = WidgetTree->ConstructWidget<UHorizontalBox>();
 	CastChecked<UVerticalBoxSlot>(AddFixed(Left, LeftFooter, 1.f)->Slot)->SetHorizontalAlignment(HAlign_Center);
 	ReaderBack = AddButton(LeftFooter, Btn_DetailPrev, TEXT("NOTEBOOK_READER_LIST"), ReaderBackFocus);
+	FButtonStyle BackStyle = ReaderBack->GetStyle();
+	const FLinearColor BackBorder(0.29f, 0.22f, 0.15f, 0.65f);
+	BackStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, BackBorder, 1.f));
+	BackStyle.SetHovered(FSlateRoundedBoxBrush(BackBorder.CopyWithNewOpacity(0.08f), 0.f, BackBorder.CopyWithNewOpacity(0.9f), 1.f));
+	BackStyle.SetPressed(FSlateRoundedBoxBrush(BackBorder.CopyWithNewOpacity(0.16f), 0.f, BackBorder.CopyWithNewOpacity(0.9f), 1.f));
+	BackStyle.SetNormalPadding(FMargin(12.f, 3.f));
+	BackStyle.SetPressedPadding(FMargin(12.f, 3.f));
+	ReaderBack->SetStyle(BackStyle);
 	ReaderBack->OnClicked.AddDynamic(this, &ThisClass::ReturnToEntryList);
 
 	UHorizontalBox* RightFooter = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -227,6 +240,31 @@ void ULCONotebookWidget::OpenEntryReader(int32 ItemIndex)
 	ReaderTitle->SetText(GetEntryTitle(Entry));
 	ReaderMeta->SetText(BuildDetailMetaText(Entry));
 	ReaderDescription = GetEntryDescription(Entry).ToString();
+	ReaderHintText.Reset();
+	ReaderComparisonMarkup.Reset();
+	ReaderComparisonLength = 0;
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		const FName HintKey(*(Entry.EntryID.ToString() + TEXT("_READER_HINT")));
+		ReaderHintText = Localization->GetNotebookText(HintKey).ToString().TrimStartAndEnd();
+	}
+	const bool bDeduction = CurrentTab == ELCONotebookTab::Deduction;
+	const UTextBlock* BoldTitle = Txt_DeductionResultTitle ? Txt_DeductionResultTitle.Get() : Txt_DetailTitle.Get();
+	if (!ReaderComparisonStyles && BoldTitle && (bDeduction || !ReaderHintText.IsEmpty()))
+	{
+		ReaderComparisonStyles = CreateDeductionComparisonStyles(*Txt_DetailDescription, *BoldTitle);
+	}
+	if (bDeduction && ReaderComparisonStyles)
+	{
+		const FString Body = ReaderDescription.TrimStart();
+		ReaderComparisonMarkup = GetDeductionComparison(Entry, Body, ReaderComparisonLength).ToString();
+		if (ReaderComparisonLength > 0)
+		{
+			ReaderDescription = Body;
+		}
+	}
 
 	UTexture2D* Texture = ULCOPhotoSubsystem::ResolveEntryImage(this, Entry);
 	ReaderPhotoFrame->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -264,6 +302,84 @@ void ULCONotebookWidget::ShowNextReaderPage()
 	UpdateReaderPages(true);
 }
 
+TArray<FString> ULCONotebookWidget::WrapReaderComparison(float Width) const
+{
+	if (ReaderComparisonLength == 0 || !ReaderComparisonStyles)
+	{
+		return {};
+	}
+	const FRichTextStyleRow* EvidenceStyle = ReaderComparisonStyles->FindRow<FRichTextStyleRow>(TEXT("Evidence"), TEXT("Notebook reader"));
+	if (!EvidenceStyle)
+	{
+		return {};
+	}
+
+	const FString OpenTag = TEXT("<Evidence>");
+	const FString CloseTag = TEXT("</>");
+	TArray<FIntPoint, TInlineAllocator<2>> Ranges;
+	FString PlainOpening;
+	int32 MarkupOffset = 0;
+	while (true)
+	{
+		const int32 Start = ReaderComparisonMarkup.Find(OpenTag, ESearchCase::CaseSensitive, ESearchDir::FromStart, MarkupOffset);
+		if (Start == INDEX_NONE)
+		{
+			PlainOpening += ReaderComparisonMarkup.Mid(MarkupOffset);
+			break;
+		}
+		const int32 Content = Start + OpenTag.Len();
+		const int32 End = ReaderComparisonMarkup.Find(CloseTag, ESearchCase::CaseSensitive, ESearchDir::FromStart, Content);
+		if (End == INDEX_NONE)
+		{
+			return {};
+		}
+
+		PlainOpening += ReaderComparisonMarkup.Mid(MarkupOffset, Start - MarkupOffset);
+		const int32 RangeStart = PlainOpening.Len();
+		PlainOpening += ReaderComparisonMarkup.Mid(Content, End - Content);
+		Ranges.Emplace(RangeStart, PlainOpening.Len());
+		MarkupOffset = End + CloseTag.Len();
+	}
+	if (Ranges.IsEmpty() || PlainOpening.Len() != ReaderComparisonLength)
+	{
+		return {};
+	}
+
+	// Reserve enough width for the bold runs, then reopen the tags on each ruled line.
+	TArray<FString> Lines = WrapTextLines(PlainOpening, Width, EvidenceStyle->TextStyle.Font);
+	auto EscapeText = [](const FString& Text)
+	{
+		return Text.Replace(TEXT("&"), TEXT("&amp;")).Replace(TEXT("<"), TEXT("&lt;")).Replace(TEXT(">"), TEXT("&gt;"));
+	};
+	int32 SourceOffset = 0;
+	for (FString& Line : Lines)
+	{
+		const int32 Start = PlainOpening.Find(Line, ESearchCase::CaseSensitive, ESearchDir::FromStart, SourceOffset);
+		if (Start == INDEX_NONE)
+		{
+			return {};
+		}
+		const int32 End = Start + Line.Len();
+		int32 Offset = Start;
+		FString Markup;
+		for (const FIntPoint& Range : Ranges)
+		{
+			const int32 BoldStart = FMath::Max(Start, Range.X);
+			const int32 BoldEnd = FMath::Min(End, Range.Y);
+			if (BoldStart < BoldEnd)
+			{
+				Markup += EscapeText(PlainOpening.Mid(Offset, BoldStart - Offset));
+				Markup += OpenTag + EscapeText(PlainOpening.Mid(BoldStart, BoldEnd - BoldStart)) + CloseTag;
+				Offset = BoldEnd;
+			}
+		}
+		Markup += EscapeText(PlainOpening.Mid(Offset, End - Offset));
+		Line = MoveTemp(Markup);
+		SourceOffset = End;
+	}
+	return Lines;
+}
+
 void ULCONotebookWidget::UpdateReaderPages(bool bForce)
 {
 	const FVector2D Left = ReaderLeftBody->GetCachedGeometry().GetLocalSize();
@@ -278,7 +394,63 @@ void ULCONotebookWidget::UpdateReaderPages(bool bForce)
 	const int32 LeftCount = bHasMeasuredLayout ? FMath::FloorToInt(Left.Y / Spacing) : 6;
 	const int32 RightCount = bHasMeasuredLayout ? FMath::FloorToInt(Right.Y / Spacing) : 15;
 	const int32 SpreadLines = LeftCount + RightCount;
-	const TArray<FString> Lines = WrapTextLines(ReaderDescription, Width * 0.97f, Txt_DetailDescription->GetFont());
+	const TArray<FString> ComparisonLines = WrapReaderComparison(Width * 0.97f);
+	const int32 NumComparisonLines = ComparisonLines.Num();
+	const FString Body = NumComparisonLines > 0 ? ReaderDescription.Mid(ReaderComparisonLength) : ReaderDescription;
+	const FRichTextStyleRow* HintStyle = ReaderComparisonStyles && !ReaderHintText.IsEmpty()
+		? ReaderComparisonStyles->FindRow<FRichTextStyleRow>(TEXT("Evidence"), TEXT("Notebook reader hint"))
+		: nullptr;
+	const FSlateFontInfo& BodyFont = Txt_DetailDescription->GetFont();
+	TArray<FString> Lines;
+	int32 HintStart = INDEX_NONE;
+	int32 HintCount = 0;
+	if (HintStyle)
+	{
+		TArray<FString> Paragraphs;
+		Body.ParseIntoArrayLines(Paragraphs, false);
+		const int32 HintIndex = Paragraphs.FindLastByPredicate([this](const FString& Paragraph)
+		{
+			return Paragraph.TrimStartAndEnd().Equals(ReaderHintText, ESearchCase::CaseSensitive);
+		});
+		for (int32 Index = 0; Index < Paragraphs.Num(); ++Index)
+		{
+			if (Paragraphs[Index].IsEmpty())
+			{
+				Lines.Add(FString());
+				continue;
+			}
+			const bool bHint = Index == HintIndex;
+			TArray<FString> ParagraphLines = WrapTextLines(Paragraphs[Index], Width * 0.97f,
+				bHint ? HintStyle->TextStyle.Font : BodyFont);
+			if (bHint)
+			{
+				HintStart = Lines.Num();
+				HintCount = ParagraphLines.Num();
+			}
+			Lines.Append(MoveTemp(ParagraphLines));
+		}
+	}
+	else
+	{
+		Lines = WrapTextLines(Body, Width * 0.97f, BodyFont);
+	}
+	if (NumComparisonLines > 0)
+	{
+		// The leading line break ends the comparison; subsequent blank lines still belong to the body.
+		if (!Lines.IsEmpty() && Lines[0].IsEmpty())
+		{
+			Lines.RemoveAt(0);
+			if (HintCount > 0)
+			{
+				--HintStart;
+			}
+		}
+		Lines.Insert(ComparisonLines, 0);
+		if (HintCount > 0)
+		{
+			HintStart += NumComparisonLines;
+		}
+	}
 	const int32 PageCount = FMath::Max(1, FMath::DivideAndRoundUp(Lines.Num(), SpreadLines));
 	const ESlateVisibility PagerVisibility = PageCount > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
 	ReaderPrev->SetVisibility(PagerVisibility);
@@ -286,19 +458,31 @@ void ULCONotebookWidget::UpdateReaderPages(bool bForce)
 	ReaderNext->SetVisibility(PagerVisibility);
 	ReaderPage = FMath::Clamp(ReaderPage, 0, PageCount - 1);
 
-	auto FillPage = [this, &Lines, Spacing](UVerticalBox* Body, int32 Start, int32 Count)
+	auto FillPage = [this, &Lines, &BodyFont, Spacing, NumComparisonLines, HintStyle, HintStart, HintCount](UVerticalBox* Body, int32 Start, int32 Count)
 	{
 		Body->ClearChildren();
 		const int32 End = FMath::Min(Start + Count, Lines.Num());
 		for (int32 Index = Start; Index < End; ++Index)
 		{
-			UTextBlock* Line = WidgetTree->ConstructWidget<UTextBlock>();
-			Line->SetFont(Txt_DetailDescription->GetFont());
-			Line->SetColorAndOpacity(Txt_DetailDescription->GetColorAndOpacity());
-			Line->SetText(FText::FromString(Lines[Index]));
 			USizeBox* Ruler = WidgetTree->ConstructWidget<USizeBox>();
 			Ruler->SetHeightOverride(Spacing);
-			Ruler->SetContent(Line);
+			if (Index < NumComparisonLines)
+			{
+				URichTextBlock* Line = WidgetTree->ConstructWidget<URichTextBlock>();
+				Line->SetTextStyleSet(ReaderComparisonStyles);
+				Line->SetAutoWrapText(false);
+				Line->SetText(FText::FromString(Lines[Index]));
+				Ruler->SetContent(Line);
+			}
+			else
+			{
+				UTextBlock* Line = WidgetTree->ConstructWidget<UTextBlock>();
+				const bool bHint = HintStyle && Index >= HintStart && Index < HintStart + HintCount;
+				Line->SetFont(bHint ? HintStyle->TextStyle.Font : BodyFont);
+				Line->SetColorAndOpacity(Txt_DetailDescription->GetColorAndOpacity());
+				Line->SetText(FText::FromString(Lines[Index]));
+				Ruler->SetContent(Line);
+			}
 			Body->AddChildToVerticalBox(Ruler);
 		}
 	};

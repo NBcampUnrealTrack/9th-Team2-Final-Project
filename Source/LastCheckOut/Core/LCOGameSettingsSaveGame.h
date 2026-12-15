@@ -41,6 +41,10 @@ public:
 	UPROPERTY()
 	bool bMotionBlur = true;
 
+	// 동적 해상도 (DRS). 프리셋의 최소 / 최대 해상도 사이에서 GPU 부하에 맞춰 자동 조절
+	UPROPERTY()
+	bool bDynamicResolution = true;
+
 	// 누락된 구버전 필드는 0으로 읽어 인덱스를 한 번만 마이그레이션한다.
 	UPROPERTY()
 	int32 GraphicsPresetVersion = 0;

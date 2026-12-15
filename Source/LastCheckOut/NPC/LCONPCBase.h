@@ -109,7 +109,46 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Movement", meta = (ClampMin = "50.0"))
 	float NPCMaxAcceleration = 350.f;
 
+	// ---------- 거리별 최적화 [2026-12-15] (0.2초마다 플레이어 거리 / 화면 표시 여부로 판단) ----------
+	// 전부 끄려면 bDistancePerformance = false (수정 전 동작)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance")
+	bool bDistancePerformance = true;
+
+	// 애니메이션(숨겨진 구동 메시) 갱신 간격: 화면에 안 보임 / 멀리 / 중간 거리. 가까우면 매 프레임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0"))
+	float PerfOffscreenAnimInterval = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfAnimMidDistance = 1500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfAnimFarDistance = 3000.f;
+
+	// 이보다 멀면 얼굴 애니메이션을 0.1초 간격으로
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfFaceDistance = 800.f;
+
+	// 이보다 멀면 옷 시뮬레이션 정지
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfClothDistance = 1500.f;
+
+	// 이 거리 안(가까운 거리 제외)에서는 LOD를 LOD1 이상으로 유지 (낮은 LOD에서 옷이 팔을 못 따라가는 문제). 밖은 자동
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfLODHoldDistance = 3000.f;
+
+	// 이보다 가까우면 LOD 자동 (LOD0 / LOD1)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0", Units = "cm"))
+	float PerfLODNearDistance = 300.f;
+
+	// 위 거리에서 유지할 LOD (0 = 최고 품질). LOD1도 옷이 어색하면 0으로
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NPC|Performance", meta = (ClampMin = "0"))
+	int32 PerfHeldLOD = 1;
+
 private:
+	FTimerHandle PerformanceTimerHandle;
+	bool bPerfClothSuspended = false;
+	int32 PerfForcedLOD = -1;
+	void UpdateDistancePerformance();
 	// 배율을 곱하기 전의 속도와 현재 배율
 	float BaseMoveSpeed = 0.f;
 	float MoveSpeedScale = 1.f;

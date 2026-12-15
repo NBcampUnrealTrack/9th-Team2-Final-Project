@@ -20,6 +20,7 @@
 #include "Story/LCOStoryIDs.h"
 #include "Interaction/LCODoor.h"
 #include "TimerManager.h"
+#include "Components/LODSyncComponent.h"
 #include "UI/LCOTutorialSubsystem.h"
 
 void ALCONPCBase::SetPosture(ENPCPosture NewPosture)
@@ -138,6 +139,12 @@ void ALCONPCBase::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 거리별 최적화: NPC마다 시작 시점을 흩어서 같은 프레임에 몰리지 않게
+	if (bDistancePerformance)
+	{
+		GetWorldTimerManager().SetTimer(PerformanceTimerHandle, this, &ThisClass::UpdateDistancePerformance, 0.2f, true, FMath::FRandRange(0.05f, 0.25f));
+	}
+
 	// 앉을 의자와는 충돌하지 않게 한다. 의자와 겹쳐 배치해도 첫 틱에 밀려나거나 올라타지 않는다.
 	if (SeatActor)
 	{
@@ -205,8 +212,75 @@ void ALCONPCBase::BeginPlay()
 	}
 }
 
+void ALCONPCBase::UpdateDistancePerformance()
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	USkeletalMeshComponent* Driver = GetMesh();
+	if (!Player || !Driver)
+	{
+		return;
+	}
+	const float Distance = FVector::Dist(GetActorLocation(), Player->GetActorLocation());
+
+	// 보이는 메시(몸 / 얼굴 / 옷)가 최근에 그려졌는지 (구동 메시는 숨겨져 있어서 제외)
+	TInlineComponentArray<USkeletalMeshComponent*> Meshes(this);
+	bool bRendered = false;
+	USkeletalMeshComponent* Face = nullptr;
+	for (USkeletalMeshComponent* SkeletalMesh : Meshes)
+	{
+		if (SkeletalMesh == Driver) continue;
+		if (SkeletalMesh->GetFName() == TEXT("Face")) Face = SkeletalMesh;
+		if (SkeletalMesh->IsVisible() && SkeletalMesh->WasRecentlyRendered(0.3f)) bRendered = true;
+	}
+
+	// 1) 애니메이션 갱신 간격 (보이는 메시들은 구동 메시 포즈를 따라가므로 같이 줄어듦)
+	float AnimInterval = 0.f;
+	if (!bRendered) AnimInterval = PerfOffscreenAnimInterval;
+	else if (Distance > PerfAnimFarDistance) AnimInterval = 1.f / 15.f;
+	else if (Distance > PerfAnimMidDistance) AnimInterval = 1.f / 30.f;
+	if (!FMath::IsNearlyEqual(Driver->GetComponentTickInterval(), AnimInterval))
+	{
+		Driver->SetComponentTickInterval(AnimInterval);
+	}
+
+	// 2) 얼굴 애니메이션 (멀면 표정 / 입모양이 안 보임)
+	if (Face)
+	{
+		const float FaceInterval = (Distance > PerfFaceDistance || !bRendered) ? 0.1f : 0.f;
+		if (!FMath::IsNearlyEqual(Face->GetComponentTickInterval(), FaceInterval))
+		{
+			Face->SetComponentTickInterval(FaceInterval);
+		}
+	}
+
+	// 3) 옷 시뮬레이션
+	const bool bSuspendCloth = Distance > PerfClothDistance || !bRendered;
+	if (bSuspendCloth != bPerfClothSuspended)
+	{
+		bPerfClothSuspended = bSuspendCloth;
+		for (USkeletalMeshComponent* SkeletalMesh : Meshes)
+		{
+			if (SkeletalMesh == Driver) continue;
+			if (bSuspendCloth) SkeletalMesh->SuspendClothingSimulation();
+			else SkeletalMesh->ResumeClothingSimulation();
+		}
+	}
+
+	// 4) LOD: 가까운 거리 ~ PerfLODHoldDistance는 LOD1 유지 (그 밖 / 아주 가까우면 자동)
+	if (ULODSyncComponent* LODSync = FindComponentByClass<ULODSyncComponent>())
+	{
+		const int32 DesiredLOD = (Distance > PerfLODNearDistance && Distance <= PerfLODHoldDistance) ? PerfHeldLOD : -1;
+		if (DesiredLOD != PerfForcedLOD)
+		{
+			PerfForcedLOD = DesiredLOD;
+			LODSync->ForcedLOD = DesiredLOD;
+		}
+	}
+}
+
 void ALCONPCBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(PerformanceTimerHandle);
 	if (ActorHasTag(LCOStoryIDs::BellboyArrivalTag))
 	{
 		UGameInstance* GI = GetGameInstance();

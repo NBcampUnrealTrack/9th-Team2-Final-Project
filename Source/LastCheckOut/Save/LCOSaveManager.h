@@ -34,7 +34,7 @@ public:
 	bool GetSlotSummary(int32 Slot, FName& Chapter, FDateTime& SavedTime) const;
 	bool SlotExists(int32 Slot) const;
 	bool DeleteSaveSlot(int32 Slot);
-	bool SaveGameToSlot(int32 Slot);
+	bool SaveGameToSlot(int32 Slot, FName StateFlagOnSuccess = NAME_None);
 	void RequestDeductionAutosave();
 	bool SaveCheckpoint();
 	bool HasSavedDialogueLine(const FString& Line) const;
@@ -101,7 +101,7 @@ private:
 	static FString GetSlotName(int32 Slot);
 	static FString GetReadableSlotName(int32 Slot);
 	const TSet<FString>& GetSavedDialogueLines() const;
-	bool WriteSlot(int32 Slot);
+	bool WriteSlot(int32 Slot, FName StateFlagOnSuccess = NAME_None);
 	ULCOSaveGame* CaptureSaveData(bool bRefillSenseCharges);
 	ULCOSaveGame* CaptureSlotSaveData();
 	void StartSlotWrite(int32 Slot, ULCOSaveGame* SaveData);
@@ -110,6 +110,8 @@ private:
 	void HandleEndingRetryTravelFinished(bool bSuccess);
 	mutable TOptional<TSet<FString>> SavedDialogueLines;
 	TArray<FString> PendingSavedDialogueLines;
+	FName PendingSavedStateFlag;
+	TWeakObjectPtr<UWorld> PendingStateFlagWorld;
 	TWeakObjectPtr<UWorld> DeductionAutosaveWorld;
 	TWeakObjectPtr<UWorld> CheckpointWorld;
 

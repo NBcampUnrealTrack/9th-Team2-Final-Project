@@ -111,6 +111,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowAlign")
 	bool bHidePlayerWhileViewing = true;
 
+	// 확대 보기를 나간 뒤 플레이어를 다시 보이게 하기까지 더 기다리는 시간.
+	// 카메라 복귀(PuzzleView의 ViewBlendTime)가 끝난 뒤 이만큼 더 숨겨 둔다. (복귀 중 카메라가 몸을 통과해 보이는 것 방지)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Puzzle|ShadowAlign", meta = (EditCondition = "bHidePlayerWhileViewing", ClampMin = "0.0", Units = "s"))
+	float UnhidePlayerExtraDelay = 0.15f;
+
 	// 연결된 램프가 켜져 있어야 투영 광원이 켜지고 정답 판정 (비우면 항상 켜짐)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Puzzle|ShadowAlign|Light")
 	TObjectPtr<ALCOSwitch> ProjectionLamp;
@@ -193,4 +198,7 @@ private:
 
 	// 확대 보기 때문에 숨긴 플레이어 (원래 숨겨져 있던 경우는 건드리지 않음)
 	TWeakObjectPtr<APawn> HiddenPlayerPawn;
+
+	// 확대 보기를 나간 뒤 플레이어를 다시 보이게 하는 타이머
+	FTimerHandle UnhidePlayerTimer;
 };

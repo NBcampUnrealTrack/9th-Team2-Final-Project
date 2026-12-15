@@ -440,6 +440,13 @@ void ALCOPuzzle_ShadowAlign::HandleViewEntered()
 		return;
 	}
 
+	// 나가는 중(숨김 해제 대기)에 다시 들어오면 해제를 취소하고 계속 숨겨 둔다.
+	GetWorldTimerManager().ClearTimer(UnhidePlayerTimer);
+	if (HiddenPlayerPawn.IsValid())
+	{
+		return;
+	}
+
 	// 1인 게임: 보기를 시작한 플레이어 = 0번 플레이어
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (Pawn && !Pawn->IsHidden())
@@ -451,11 +458,38 @@ void ALCOPuzzle_ShadowAlign::HandleViewEntered()
 
 void ALCOPuzzle_ShadowAlign::HandleViewExited()
 {
-	RestoreHiddenPlayer();
+	if (!HiddenPlayerPawn.IsValid())
+	{
+		return;
+	}
+
+	// 카메라가 플레이어에게 다 돌아온 뒤에 보이게 한다. 바로 풀면 복귀하는 동안 카메라가 몸 안을 지나며 보인다.
+	// ViewBlendTime은 protected라 리플렉션으로 읽는다. (PuzzleView 파일은 수정하지 않음)
+	float BlendTime = 0.f;
+	if (const ULCOPuzzleViewComponent* View = FindComponentByClass<ULCOPuzzleViewComponent>())
+	{
+		if (const FFloatProperty* Prop = FindFProperty<FFloatProperty>(ULCOPuzzleViewComponent::StaticClass(), TEXT("ViewBlendTime")))
+		{
+			BlendTime = Prop->GetPropertyValue_InContainer(View);
+		}
+	}
+	const float Delay = BlendTime + UnhidePlayerExtraDelay;
+	if (Delay <= KINDA_SMALL_NUMBER)
+	{
+		RestoreHiddenPlayer();
+		return;
+	}
+
+	GetWorldTimerManager().SetTimer(UnhidePlayerTimer, this, &ThisClass::RestoreHiddenPlayer, Delay, false);
 }
 
 void ALCOPuzzle_ShadowAlign::RestoreHiddenPlayer()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(UnhidePlayerTimer);
+	}
+
 	if (APawn* Pawn = HiddenPlayerPawn.Get())
 	{
 		Pawn->SetActorHiddenInGame(false);

@@ -11,6 +11,7 @@
 #include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Engine/GameInstance.h"
+#include "Components/AudioComponent.h"
 #include "Components/BillboardComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/TimelineComponent.h"
@@ -186,6 +187,7 @@ void ALCOPowerOutageEvent::EnterDark()
 		*GetName(), SwapHideActors.Num(), SwapShowActors.Num(), OutageOnlyActors.Num(), LockedDoorIndices.Num());
 
 	OnPowerOut();
+	OnOutageStateChanged.Broadcast();
 
 	if (!DialogueID.IsNone())
 	{
@@ -300,6 +302,7 @@ void ALCOPowerOutageEvent::RestorePower(bool bAnimate)
 	ApplyPhaseVisuals();
 
 	SyncBasementObjective();
+	OnOutageStateChanged.Broadcast();
 
 	// Log Test
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOPowerOutage] %s: Power restored (Animate = %s)"), *GetName(), bAnimate ? TEXT("true") : TEXT("false"));
@@ -370,6 +373,11 @@ void ALCOPowerOutageEvent::ApplyPhaseVisuals()
 	LCOScare::SetActorsVisible(SwapHideActors, !bSwapped);
 	LCOScare::SetActorsVisible(SwapShowActors, bSwapped);
 	LCOScare::SetActorsVisible(OutageOnlyActors, bDark);
+	if (Phase == EPhase::Dark || Phase == EPhase::Restored)
+	{
+		// 정전 전에는 손대지 않음 (자동 재생 그대로)
+		SetStoppedActorsRunning(!bDark);
+	}
 
 	if (Phase != EPhase::Flickering)
 	{
@@ -445,6 +453,32 @@ void ALCOPowerOutageEvent::SetLightsEnabled(bool bEnabled)
 		for (ULightComponent* Light : Lights)
 		{
 			Light->SetVisibility(bEnabled);
+		}
+	}
+}
+
+void ALCOPowerOutageEvent::SetStoppedActorsRunning(bool bRunning)
+{
+	for (AActor* Machine : OutageStoppedActors)
+	{
+		if (!IsValid(Machine))
+		{
+			continue;
+		}
+
+		TArray<UAudioComponent*> Sounds;
+		Machine->GetComponents<UAudioComponent>(Sounds);
+		for (UAudioComponent* Sound : Sounds)
+		{
+			if (!bRunning)
+			{
+				Sound->Stop();
+			}
+			else if (Sound->bAutoActivate && !Sound->IsPlaying())
+			{
+				// 원래 자동 재생되던 소리만 다시 켬
+				Sound->Play();
+			}
 		}
 	}
 }

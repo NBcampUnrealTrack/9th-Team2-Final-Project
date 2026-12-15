@@ -504,7 +504,7 @@ void ALCOTaxiIntroDirector::SetIntroInputRestricted(bool bRestricted)
 	}
 	IntroRestrictionController = LCOPC;
 	LCOPC->SetActionRestricted(true, this);
-	LCOPC->SetDialogueLogBlocked(true, this);
+	// 택시 안에서도 대화 기록(L)은 열 수 있게 둠 (막지 않음)
 }
 
 void ALCOTaxiIntroDirector::LockPlayerInput()

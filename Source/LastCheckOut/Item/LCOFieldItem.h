@@ -26,6 +26,8 @@ class LASTCHECKOUT_API ALCOFieldItem : public AActor, public ILCOInteractionRece
 
 public:
 	ALCOFieldItem();
+	bool IsSensePracticeItem() const;
+	void SetSensePracticeState(bool bVisible, bool bPickupEnabled);
 
 	// ILCOInteractionReceiver
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) override;
@@ -99,6 +101,7 @@ protected:
 	bool bPickedUp = false;
 
 private:
+	bool bSensePracticePickupEnabled = false;
 	bool HasPickupCondition() const;
 
 	UFUNCTION()

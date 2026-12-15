@@ -113,10 +113,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|StaminaBar", meta = (ClampMin = "0.0"))
 	float RegenBuffBlendSeconds = 0.3f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "LCO|StaminaBar")
+	FLinearColor RegenBuffColor = FLinearColor(0.28f, 0.85f, 0.40f, 0.95f);
+
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|StaminaBar", meta = (ClampMin = "0.0"))
 	float FillInterpSpeed = 12.f;
 
 private:
+	bool IsBellboyChaseActive() const;
 	bool IsSuppressed(FString* OutReasons = nullptr) const;
 	void StartVisibilityFade(bool bVisible, float Duration);
 

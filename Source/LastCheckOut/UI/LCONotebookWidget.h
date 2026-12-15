@@ -111,11 +111,17 @@ public:
 	// 위젯에 직접 적힌 고정 문구(탭 이름, 조합 안내, 이전/다음 등)를 현재 언어로 다시 씀
 	void RefreshStaticLabels();
 
+	// 수첩 위에 뜬 카드(튜토리얼)가 닫힌 뒤 수첩 조작(UI 모드 · 포커스)으로 되돌림
+	void RestoreInputAfterOverlay();
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	// 단서 조합 연습 중 대상 단서 테두리 빛 (글씨는 그대로)
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	// ---------- 키보드 ----------
 	// Tab / Shift+Tab 큰 탭 전환, 지도 탭 ←→(A/D) 층 전환, 검색창 Enter/Esc 나가기, 여닫는 연출 중 입력 무시
@@ -334,6 +340,20 @@ protected:
 	// 수첩 줄 간격 (Txt_DetailDescription 줄 높이와 맞춤)
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage")
 	float DetailLineHeight = 37.87f;
+
+	// Objective-tab layout in Slate units (about 35px per ruled line at 1920x1080).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "1.0"))
+	float ObjectiveLeftLinePitch = 35.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "0.0"))
+	float ObjectiveLeftFirstLineOffset = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "1.0"))
+	float ObjectiveRightLinePitch = 35.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Notebook|ObjectiveLayout", meta = (ClampMin = "0.0"))
+	float ObjectiveRightFirstLineOffset = 0.f;
+
 
 	// 레이아웃 크기를 아직 모를 때 쓰는 한 페이지 줄 수
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Notebook|DetailPage", meta = (ClampMin = "1"))
@@ -724,6 +744,9 @@ private:
 	//   빈 값 / 형식 오류 : 회색 아님 (형식 오류는 경고 로그 1회)
 	bool IsEntryDone(const FLCONotebookEntry& Entry) const;
 
+	void BuildObjectivePage();
+	void UpdateObjectiveDescriptionLayout();
+	void RefreshObjectiveTrackDetail();
 	void RebuildObjectiveCategoryList(const TArray<FLCONotebookEntry>& Objectives);
 	void SelectObjectiveCategory(int32 CategoryIndex);
 	bool CanStepObjectiveCategory() const;
@@ -875,6 +898,12 @@ private:
 	// 키보드 포커스로 지나갈 때 읽음 처리: 같은 항목에 FocusReadDelay초 머물면 (포커스가 떠나면 취소)
 	void StartReadDwell(int32 ItemIndex, bool bDeduction);
 	void CancelReadDwell();
+
+	// 단서 조합 연습 중 대상 단서(조합 후보) 맥동
+	void UpdateCombinePracticePulse();
+	bool bCombinePulseApplied = false;
+	// 맥동 중인 조합 후보 (NativePaint에서 테두리 빛)
+	TArray<TWeakObjectPtr<UWidget>> CombinePulseItems;
 	FTSTicker::FDelegateHandle ReadDwellTickerHandle;
 	int32 ReadDwellIndex = INDEX_NONE;
 	bool bReadDwellDeduction = false;
@@ -958,7 +987,26 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULCONotebookListItemWidget>> ObjectiveCategoryItemWidgets;
-	bool bObjectiveSubquestCategory = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> ObjectiveLeftScroll;
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> ObjectiveRightScroll;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveLeftRows;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveRightRows;
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ObjectiveDescriptionRows;
+	// 목표 페이지 제목 (다른 탭의 Txt_PageTitle과 같은 모양)
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ObjectivePageTitle;
+	FString ObjectiveDescriptionSource;
+	float ObjectiveDescriptionWidth = -1.f;
+	int32 ObjectivePageIndex = INDEX_NONE;
+	bool bObjectivePaperLinesApplied = false;
+	TMap<TWeakObjectPtr<UImage>, FVector4> ObjectiveSavedPaperLines;
+	ELCOObjectiveTrack SelectedObjectiveTrack = ELCOObjectiveTrack::Main;
+	TArray<ELCOObjectiveTrack> ObjectiveCategoryTracks;
 	bool bObjectiveCategoryFilterActive = false;
 	bool bPreferTrackedObjectiveSelection = false;
 

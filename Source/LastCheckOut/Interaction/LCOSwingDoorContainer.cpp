@@ -10,8 +10,9 @@
 
 ALCOSwingDoorContainer::ALCOSwingDoorContainer()
 {
-	// 문 애니메이션 중에만 실질적인 작업을 함 (UI를 닫아 Close()될 때도 감지해야 하므로 Tick 유지)
+	// 문 상태가 바뀌면 Tick을 켜고, 소리와 회전을 처리한 뒤 끔
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	Hinge = CreateDefaultSubobject<USceneComponent>(TEXT("Hinge"));
 	Hinge->SetupAttachment(RootComponent);
@@ -53,6 +54,7 @@ void ALCOSwingDoorContainer::BeginPlay()
 	Super::BeginPlay();
 
 	SnapDoorToState();
+	SetActorTickEnabled(false);
 }
 
 void ALCOSwingDoorContainer::LoadActorState_Implementation(const FLCOActorSaveState& State)
@@ -60,6 +62,12 @@ void ALCOSwingDoorContainer::LoadActorState_Implementation(const FLCOActorSaveSt
 	Super::LoadActorState_Implementation(State);
 
 	SnapDoorToState();
+	SetActorTickEnabled(false);
+}
+
+void ALCOSwingDoorContainer::NotifyOpenStateChanged()
+{
+	SetActorTickEnabled(true);
 }
 
 void ALCOSwingDoorContainer::HandleUnlockedInteraction(AActor* Interactor)
@@ -115,6 +123,10 @@ void ALCOSwingDoorContainer::Tick(float DeltaSeconds)
 	const float Target = bOpen ? 1.f : 0.f;
 	if (DoorAlpha == Target)
 	{
+		if (bDoorShownOpen == IsOpen())
+		{
+			SetActorTickEnabled(false);
+		}
 		return;
 	}
 

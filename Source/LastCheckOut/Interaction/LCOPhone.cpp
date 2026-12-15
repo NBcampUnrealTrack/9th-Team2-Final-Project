@@ -1,9 +1,11 @@
 #include "Interaction/LCOPhone.h"
 #include "AI/Chasing/LCOChasingManager.h"
 #include "EngineUtils.h"
+#include "Notebook/LCONotebookSubsystem.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Save/LCOSaveManager.h"
 #include "UI/LCODialogueSubsystem.h"
+#include "UI/LCOTutorialSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -19,7 +21,7 @@ ALCOPhone::ALCOPhone()
 
 void ALCOPhone::HandleInteraction_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor)
 {
-	if (IsMenuOpen() || IsInCall())
+	if (IsMenuOpen() || IsInCall() || IsCallInteractionCoolingDown() || IsStoryInteractionBlocked())
 	{
 		return;
 	}
@@ -35,7 +37,7 @@ void ALCOPhone::HandleInteraction_Implementation(ULCOInteractComponent* SourceCo
 bool ALCOPhone::StartCall()
 {
 	AActor* Caller = ConsumeMenuUser();
-	if (!IsValid(Caller) || IsInCall())
+	if (!IsValid(Caller) || IsInCall() || IsStoryInteractionBlocked())
 	{
 		return false;
 	}
@@ -96,6 +98,12 @@ bool ALCOPhone::SaveAtPhoneInSlot(int32 Slot)
 	return RequestSave(Slot);
 }
 
+bool ALCOPhone::SaveBeforeCallInSlot(int32 Slot)
+{
+	// Keep the menu caller until StartCall consumes it after the save has succeeded.
+	return IsMenuOpen() && !IsInCall() && !IsStoryInteractionBlocked() && CanCall() && RequestSave(Slot);
+}
+
 void ALCOPhone::CloseMenu()
 {
 	ConsumeMenuUser();
@@ -146,6 +154,7 @@ bool ALCOPhone::StartCallDialogue(AActor* Caller, const FLCOPhoneCallEntry& Entr
 	}
 
 	// 대화창이 바로 닫혀도 종료를 받을 수 있도록 먼저 바인딩
+	bStartingFirstSeniorCall = Entry.DialogueID == FName(TEXT("WorkSenior")) && !DialogueSubsystem->HasCompletedWorkSeniorCall();
 	BoundDialogueSubsystem = DialogueSubsystem;
 	DialogueSubsystem->OnDialogueFinished.AddUniqueDynamic(this, &ALCOPhone::HandleDialogueFinished);
 
@@ -181,7 +190,7 @@ void ALCOPhone::HandleDialogueFinished(FName DialogueID, bool bCompletedNormally
 
 bool ALCOPhone::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
-	return IsMenuOpen() || IsInCall() || !CanSave();
+	return IsMenuOpen() || IsInCall() || IsCallInteractionCoolingDown() || IsStoryInteractionBlocked() || !CanSave();
 }
 
 FText ALCOPhone::GetInteractionPrompt_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
@@ -197,6 +206,8 @@ void ALCOPhone::FinishCall(bool bCompletedNormally)
 	}
 
 	const int32 EntryIndex = ActiveEntryIndex;
+	const bool bFirstSeniorCall = bStartingFirstSeniorCall;
+	bStartingFirstSeniorCall = false;
 	AActor* Caller = ActiveCaller.Get();
 
 	ActiveEntryIndex = INDEX_NONE;
@@ -208,6 +219,14 @@ void ALCOPhone::FinishCall(bool bCompletedNormally)
 	if (bCompletedNormally && CallEntries.IsValidIndex(EntryIndex))
 	{
 		ApplyCallResult(CallEntries[EntryIndex]);
+		if (bFirstSeniorCall && GetGameInstance())
+		{
+			BlockInteractionAfterCall();
+			if (ULCOTutorialSubsystem* Tutorials = GetGameInstance()->GetSubsystem<ULCOTutorialSubsystem>())
+			{
+				Tutorials->StartSensePractice(this, Cast<APawn>(Caller));
+			}
+		}
 
 		// WorkSenior saves only through the explicit company-report action.
 		if (bSaveOnCallFinished && CallEntries[EntryIndex].DialogueID != FName(TEXT("WorkSenior")))
@@ -218,6 +237,47 @@ void ALCOPhone::FinishCall(bool bCompletedNormally)
 
 	OnCallFinished(Caller, bCompletedNormally);
 	OnCallFinishedDelegate.Broadcast(this, Caller, bCompletedNormally);
+}
+
+void ALCOPhone::BlockInteractionAfterCall()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		constexpr double InteractionCooldown = 1.5;
+		InteractionBlockedUntil = World->GetTimeSeconds() + InteractionCooldown;
+	}
+}
+
+bool ALCOPhone::IsCallInteractionCoolingDown() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() < InteractionBlockedUntil;
+}
+
+bool ALCOPhone::SupportsWorkSeniorCalls() const
+{
+	return CallEntries.ContainsByPredicate([](const FLCOPhoneCallEntry& Entry)
+	{
+		return Entry.DialogueID == FName(TEXT("WorkSenior"));
+	});
+}
+
+bool ALCOPhone::IsStoryInteractionBlocked() const
+{
+	const UGameInstance* Instance = GetGameInstance();
+	const ULCOTutorialSubsystem* Tutorials = Instance ? Instance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	return (Tutorials && Tutorials->IsSensePracticeActive(GetWorld()))
+		|| (SupportsWorkSeniorCalls() && !HasManagerBriefing());
+}
+
+bool ALCOPhone::HasManagerBriefing() const
+{
+	// The handover event also preserves the milestone if a later story section removes E01.
+	const UGameInstance* Instance = GetGameInstance();
+	const ULCONotebookSubsystem* Notebook = Instance ? Instance->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	const ULCOStorySubsystem* Story = Instance ? Instance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	return (Notebook && (Notebook->HasEntry(TEXT("E01")) || Notebook->HasReceivedDialogueEvent(TEXT("GIVE_E01"))))
+		|| (Story && Story->IsObjectiveCompleted(TEXT("OBJECTIVE_C1_MEET_MANAGER")));
 }
 
 int32 ALCOPhone::FindAvailableCallIndex() const
@@ -238,6 +298,11 @@ bool ALCOPhone::IsEntryAvailable(const FLCOPhoneCallEntry& Entry) const
 	const UGameInstance* GameInstance = GetGameInstance();
 	const ULCOStorySubsystem* Story = GameInstance ? GameInstance->GetSubsystem<ULCOStorySubsystem>() : nullptr;
 	if (!Story)
+	{
+		return false;
+	}
+
+	if (Entry.DialogueID == FName(TEXT("WorkSenior")) && !HasManagerBriefing())
 	{
 		return false;
 	}

@@ -32,6 +32,17 @@ struct FLCOObjectiveDefinition
 	UPROPERTY(EditAnywhere) FName CompleteStateFlag;
 };
 
+// Runtime-only rows; order in the CSV is preserved within each tier.
+struct FLCOObjectiveTierRow
+{
+	ELCOObjectiveTrack Track = ELCOObjectiveTrack::Main;
+	int32 Tier = 0;
+	FName ObjectiveKey;
+	FName Target;
+	FString Requires;
+	FString SkipIf;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOTrackedTrackChanged, ELCOObjectiveTrack, Track);
 
 /**
@@ -62,6 +73,7 @@ public:
 	ULCOObjectiveGuideSubsystem();
 	UFUNCTION(BlueprintCallable, Category = "LCO|ObjectiveGuide")
 	void SetTrackedTrack(ELCOObjectiveTrack Track);
+	void SetTutorialObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker = nullptr);
 	bool IsObjectiveTrackingLocked() const;
 	UFUNCTION(BlueprintPure, Category = "LCO|ObjectiveGuide")
 	ELCOObjectiveTrack GetTrackedTrack() const { return TrackedTrack; }
@@ -71,6 +83,11 @@ public:
 	FOnLCOTrackedTrackChanged OnTrackedTrackChanged;
 	const TMap<ELCOObjectiveTrack, FName>& GetCurrentObjectiveKeys() const { return CurrentObjectiveKeys; }
 	void RestoreObjectiveTracks(ELCOObjectiveTrack Track, const TMap<ELCOObjectiveTrack, FName>& Keys);
+
+	bool IsTrackStarted(ELCOObjectiveTrack Track) const;
+	bool IsTrackComplete(ELCOObjectiveTrack Track) const;
+	TArray<FName> GetCompletedObjectivesForTrack(ELCOObjectiveTrack Track) const;
+	void DumpObjectives() const;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -105,6 +122,13 @@ public:
 	void NotifyLeavingMapByTransition();
 
 private:
+	void LoadObjectiveTiers();
+	bool EvaluateTierCondition(const FString& Expression) const;
+	bool IsTierRowComplete(const FLCOObjectiveTierRow& Row) const;
+	bool ReconcileTierObjectives();
+	TArray<FLCOObjectiveTierRow> ObjectiveTiers;
+	bool bPastTrackStarted = false;
+
 	// 목표 문구 키를 달성 기록에 추가 (중복 무시)
 	void RecordGuideObjectiveCompleted(const ALCOWaypointMarker* Marker);
 
@@ -128,7 +152,7 @@ private:
 
 	// 상태가 바뀔 때마다 호출: 표시 중이면 달성 확인, 아니면 다음에 표시할 마커를 고름
 	void RefreshGuide();
-	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None);
+	void ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey = NAME_None, bool bSyncNotebook = true);
 	void RecordObjectiveKey(FName Key, bool bFromDefinition = false);
 	const FLCOObjectiveDefinition* FindObjectiveDefinition(FName Key) const;
 	bool HasObjectiveDefinitions(ELCOObjectiveTrack Track) const;
@@ -140,6 +164,7 @@ private:
 	UPROPERTY(Config, EditAnywhere, Category = "LCO|ObjectiveGuide")
 	TArray<FLCOObjectiveDefinition> ObjectiveDefinitions;
 	ELCOObjectiveTrack TrackedTrack = ELCOObjectiveTrack::Main;
+	TOptional<ELCOObjectiveTrack> TrackBeforeTrackingLock;
 	TMap<ELCOObjectiveTrack, FName> CurrentObjectiveKeys;
 	TMap<FName, ELCOObjectiveTrack> KnownObjectiveTracks;
 	FName DisplayedObjectiveKey;
@@ -201,6 +226,9 @@ private:
 
 	// 지금 표시 중인 마커
 	TWeakObjectPtr<ALCOWaypointMarker> ActiveMarker;
+	TWeakObjectPtr<ALCOWaypointMarker> TutorialMarker;
+	FName TutorialObjectiveKey;
+	TWeakObjectPtr<UWorld> TutorialObjectiveWorld;
 
 	TWeakObjectPtr<UInventoryComponent> BoundInventory;
 

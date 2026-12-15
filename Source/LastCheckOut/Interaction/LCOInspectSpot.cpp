@@ -4,6 +4,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "Game/LCOPowerOutageEvent.h"
 #include "Game/LCOViewFocusComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
@@ -43,6 +44,10 @@ void ALCOInspectSpot::BeginPlay()
 {
 	InspectBox->SetHighlightActors(HighlightActors);
 	Super::BeginPlay();
+	if (IsValid(PowerOutage))
+	{
+		OutageChangedHandle = PowerOutage->OnOutageStateChanged.AddUObject(this, &ThisClass::HandleOutageStateChanged);
+	}
 	ApplyInspectedState();
 }
 
@@ -50,6 +55,11 @@ void ALCOInspectSpot::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	InspectBox->SetFocused(false);
 	ReleaseInspection();
+	if (IsValid(PowerOutage) && OutageChangedHandle.IsValid())
+	{
+		PowerOutage->OnOutageStateChanged.Remove(OutageChangedHandle);
+	}
+	OutageChangedHandle.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -74,12 +84,19 @@ void ALCOInspectSpot::HandleInteraction_Implementation(ULCOInteractComponent* So
 		return;
 	}
 
+	ActiveMode = GetCurrentMode();
+	const FName StartNode = GetStartNodeForMode(ActiveMode);
+	if (StartNode.IsNone())
+	{
+		return;
+	}
+
 	BoundDialogueSubsystem = DialogueSubsystem;
 	ActiveDialogueID = DialogueID;
 	bInspectionActive = true;
 	DialogueSubsystem->OnDialogueFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
 	ViewFocus->StartFocus(this, FocusDuration);
-	if (!DialogueSubsystem->StartDialogue(DialogueID, StartNodeID, Interactor))
+	if (!DialogueSubsystem->StartDialogue(DialogueID, StartNode, Interactor))
 	{
 		ReleaseInspection();
 	}
@@ -87,14 +104,14 @@ void ALCOInspectSpot::HandleInteraction_Implementation(ULCOInteractComponent* So
 
 bool ALCOInspectSpot::CanRevealWithSense() const
 {
-	return bSenseDetectable && bInspectionAvailable && !(bOnlyOnce && bHasInspected)
+	return bSenseDetectable && bInspectionAvailable && !IsCurrentModeDone()
 		&& !HighlightActors.IsEmpty() && Condition.IsMet(this);
 }
 
 bool ALCOInspectSpot::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	const ULCODialogueSubsystem* DialogueSubsystem = GetDialogueSubsystem();
-	return !bInspectionAvailable || bInspectionActive || (bOnlyOnce && bHasInspected)
+	return !bInspectionAvailable || bInspectionActive || IsCurrentModeDone()
 		|| (DialogueSubsystem && DialogueSubsystem->IsDialogueActive());
 }
 
@@ -113,7 +130,22 @@ void ALCOInspectSpot::HandleDialogueFinished(FName FinishedDialogueID, bool bCom
 	}
 
 	// 대화창이 닫히면 중단 여부와 관계없이 한 번 조사한 것으로 기록한다.
-	bHasInspected = true;
+	switch (ActiveMode)
+	{
+	case EInspectMode::Outage:
+		bInspectedDuringOutage = true;
+		break;
+	case EInspectMode::RestoredSeen:
+		bInspectedRestoredSeen = true;
+		break;
+	default:
+		bHasInspected = true;
+		if (IsValid(PowerOutage) && !PowerOutage->HasOutageStarted())
+		{
+			bInspectedBeforeOutage = true;
+		}
+		break;
+	}
 	ReleaseInspection();
 	ApplyInspectedState();
 }
@@ -126,7 +158,7 @@ void ALCOInspectSpot::SetInspectionAvailable(bool bAvailable)
 	}
 
 	bInspectionAvailable = bAvailable;
-	if (bAvailable && !(bOnlyOnce && bHasInspected))
+	if (bAvailable && !IsCurrentModeDone())
 	{
 		InspectBox->SetInteractionEnabled(true);
 		InspectBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -137,11 +169,82 @@ void ALCOInspectSpot::SetInspectionAvailable(bool bAvailable)
 
 void ALCOInspectSpot::ApplyInspectedState()
 {
-	if (!bInspectionAvailable || (bOnlyOnce && bHasInspected))
+	if (!bInspectionAvailable || IsCurrentModeDone())
 	{
 		InspectBox->SetFocused(false);
 		InspectBox->SetInteractionEnabled(false);
 		InspectBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	else if (IsValid(PowerOutage))
+	{
+		// 정전 / 복구로 새 대사가 생기면 다시 조사 가능
+		InspectBox->SetInteractionEnabled(true);
+		InspectBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	}
+}
+
+ALCOInspectSpot::EInspectMode ALCOInspectSpot::GetCurrentMode() const
+{
+	if (!IsValid(PowerOutage))
+	{
+		return EInspectMode::Base;
+	}
+	if (PowerOutage->IsPowerOut() && !(OutageStartNodeID.IsNone() && OutageSeenStartNodeID.IsNone()))
+	{
+		return EInspectMode::Outage;
+	}
+	if (PowerOutage->IsPowerRestored() && bInspectedBeforeOutage)
+	{
+		return EInspectMode::RestoredSeen;
+	}
+	return EInspectMode::Base;
+}
+
+FName ALCOInspectSpot::GetStartNodeForMode(EInspectMode Mode) const
+{
+	switch (Mode)
+	{
+	case EInspectMode::Outage:
+		if (bInspectedBeforeOutage && !OutageSeenStartNodeID.IsNone())
+		{
+			return OutageSeenStartNodeID;
+		}
+		return OutageStartNodeID.IsNone() ? OutageSeenStartNodeID : OutageStartNodeID;
+	case EInspectMode::RestoredSeen:
+		return RestoredSeenStartNodeID;
+	default:
+		return StartNodeID;
+	}
+}
+
+bool ALCOInspectSpot::HasInspectedMode(EInspectMode Mode) const
+{
+	switch (Mode)
+	{
+	case EInspectMode::Outage:
+		return bInspectedDuringOutage;
+	case EInspectMode::RestoredSeen:
+		return bInspectedRestoredSeen;
+	default:
+		return bHasInspected;
+	}
+}
+
+bool ALCOInspectSpot::IsCurrentModeDone() const
+{
+	const EInspectMode Mode = GetCurrentMode();
+	if (Mode == EInspectMode::RestoredSeen && RestoredSeenStartNodeID.IsNone())
+	{
+		return true;
+	}
+	return bOnlyOnce && HasInspectedMode(Mode);
+}
+
+void ALCOInspectSpot::HandleOutageStateChanged()
+{
+	if (!bInspectionActive)
+	{
+		ApplyInspectedState();
 	}
 }
 
@@ -161,12 +264,34 @@ FLCOActorSaveState ALCOInspectSpot::SaveActorState_Implementation() const
 {
 	FLCOActorSaveState State;
 	State.bIsEnabled = !bHasInspected;
+
+	// 정전 연동 조사 기록 (Items에 이름으로)
+	auto AddFlag = [&State](bool bSet, const TCHAR* Name)
+	{
+		if (bSet)
+		{
+			FLCOSavedItem& Saved = State.Items.AddDefaulted_GetRef();
+			Saved.ItemID = FName(Name);
+			Saved.Quantity = 1;
+		}
+	};
+	AddFlag(bInspectedBeforeOutage, TEXT("BeforeOutage"));
+	AddFlag(bInspectedDuringOutage, TEXT("DuringOutage"));
+	AddFlag(bInspectedRestoredSeen, TEXT("RestoredSeen"));
 	return State;
 }
 
 void ALCOInspectSpot::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
 	bHasInspected = !State.bIsEnabled;
+
+	auto HasFlag = [&State](const TCHAR* Name)
+	{
+		return State.Items.ContainsByPredicate([Name](const FLCOSavedItem& Saved) { return Saved.ItemID == FName(Name); });
+	};
+	bInspectedBeforeOutage = HasFlag(TEXT("BeforeOutage"));
+	bInspectedDuringOutage = HasFlag(TEXT("DuringOutage"));
+	bInspectedRestoredSeen = HasFlag(TEXT("RestoredSeen"));
 	ApplyInspectedState();
 }
 

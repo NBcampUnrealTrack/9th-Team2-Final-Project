@@ -55,6 +55,7 @@ public:
 	// 보고 완료 (선배 보고 전화 끝)
 	UFUNCTION(BlueprintCallable, Category = "LCO|PhotoQuest")
 	void MarkReported();
+	void SetReportRewardDeferred(bool bDeferred);
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PhotoQuest")
 	bool IsAccepted() const;
@@ -175,12 +176,15 @@ private:
 
 	// 보고는 기록했지만 대화창이 닫히길 기다리는 중
 	bool bRewardPending = false;
+	bool bReportRewardDeferred = false;
 
 	FTimerHandle RewardTimer;
 
 	// 다 찍었으면 보고 가능 플래그 켜기
 	void UpdateReadyToReport();
 
+	void ApplyReportReward();
+	void ScheduleRewardPresentation();
 	void GiveReward();
 
 	// 보고 통화가 끝나고 보상 대사가 뜰 때까지 F 상호작용 금지 (전화기를 다시 누르지 않게)

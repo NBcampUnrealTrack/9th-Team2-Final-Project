@@ -14,6 +14,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/Controller.h"
 #include "EngineUtils.h"
+#include "TimerManager.h"
 #include "Save/LCOSaveManager.h"
 #include "Save/LCOWorldStateSubsystem.h"
 #include "Puzzle/LCOPuzzleSubsystem.h"
@@ -21,6 +22,7 @@
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "UI/LCOLoadingSubsystem.h"
+#include "UI/LCODeathScreenWidget.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Game/LCOTimeOfDayManager.h"
 #include "AI/Chasing/LCOChasingManager.h"
@@ -410,8 +412,20 @@ void ALCOGameMode::RestorePlayerCarryData()
 		}
 	}
 
-	// 3) 시점
+	// 3) 시점과 엔딩 직전 손전등 상태
 	Player->SetViewMode(Data.ViewMode);
+	if (Data.EndingCheckpointHeldLight.IsSet())
+	{
+		const ELCOHeldLightState State = Data.EndingCheckpointHeldLight.GetValue();
+		if (ULCOQuickSlotComponent* QuickSlot = Player->GetQuickSlot())
+		{
+			QuickSlot->RestoreHeldLightState(State);
+		}
+		else
+		{
+			Player->ApplyFlashlightState(State == ELCOHeldLightState::FlashlightOn, false);
+		}
+	}
 
 	// 4) 버프: 로딩 화면이 끝난 뒤 남은 시간만큼 다시 적용 (로딩 중에는 줄어들지 않음)
 	PendingMoveSpeedBuffs = Data.MoveSpeedBuffs;
@@ -519,6 +533,12 @@ AActor* ALCOGameMode::ChoosePlayerStart_Implementation(AController* Player)
 
 void ALCOGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (DeathScreenWidget)
+	{
+		DeathScreenWidget->RemoveFromParent();
+		DeathScreenWidget = nullptr;
+	}
+
 	// 스토리 서브시스템은 맵을 옮겨도 남아 있으므로, 사라지는 GameMode의 연결은 끊어 둠
 	if (const UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -722,6 +742,52 @@ void ALCOGameMode::FinishEnding()
 	}
 }
 
+void ALCOGameMode::ShowDeathScreen(FName EndingID, float MinimumDisplaySeconds)
+{
+	if (EndingID.IsNone() || bEndingInProgress)
+	{
+		return;
+	}
+	bEndingInProgress = true;
+	PendingEndingID = EndingID;
+
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); PC && PC->IsLocalController())
+	{
+		DeathScreenWidget = CreateWidget<ULCODeathScreenWidget>(PC);
+	}
+	if (!DeathScreenWidget)
+	{
+		ContinueDeathEnding();
+		return;
+	}
+
+	DeathScreenWidget->OnContinue.BindUObject(this, &ThisClass::ContinueDeathEnding);
+	DeathScreenWidget->Open(MinimumDisplaySeconds);
+}
+
+void ALCOGameMode::ContinueDeathEnding()
+{
+	UGameInstance* Instance = GetGameInstance();
+	ULCOSaveManager* Saves = Instance ? Instance->GetSubsystem<ULCOSaveManager>() : nullptr;
+	ULCOLoadingSubsystem* Loading = Instance ? Instance->GetSubsystem<ULCOLoadingSubsystem>() : nullptr;
+	if ((Saves && Saves->IsSaving()) || (Loading && Loading->IsLoading()))
+	{
+		GetWorldTimerManager().SetTimer(ReturnToMainMenuTimer, this, &ThisClass::ContinueDeathEnding, 0.2f, false);
+		return;
+	}
+	if (!ShowEndingRoute(PendingEndingID))
+	{
+		if (Loading && !MainMenuLevel.IsNull())
+		{
+			ReturnToMainMenu();
+		}
+		else if (DeathScreenWidget)
+		{
+			DeathScreenWidget->AllowContinue();
+		}
+	}
+}
+
 bool ALCOGameMode::ShowEndingRoute(FName EndingID)
 {
 	if (bEndingMenuTravelRequested)
@@ -763,6 +829,10 @@ void ALCOGameMode::HandleEndingMenuTravelFinished(bool bSuccess)
 			if (ULCOSaveManager* Saves = Instance->GetSubsystem<ULCOSaveManager>())
 			{
 				Saves->CancelEndingPresentationTravel();
+			}
+			if (DeathScreenWidget)
+			{
+				DeathScreenWidget->AllowContinue();
 			}
 		}
 	}

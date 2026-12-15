@@ -15,6 +15,7 @@ class ULCOLocalizationSubsystem;
 class ULCOPlayerInteractionComponent;
 class ULCOStaminaComponent;
 class ULCOStaminaBarWidget;
+class ULCOQuickKeyHintWidget;
 class UProgressBar;
 class UUserWidget;
 class UWidget;
@@ -38,7 +39,8 @@ public:
 	bool IsHUDSuppressed() const { return IsInteractionPromptSuppressed(); }
 
 	// 플레이어가 지금 직접 조작 중인지 (대화 / 인트로·컷신 / UI / 로딩 / 카메라 모드가 아니고 이동·시점 입력이 열려 있음)
-	bool IsPlayerInDirectControl() const;
+	// bAllowCameraMode: 카메라 뷰파인더도 직접 조작으로 봄 (직감 사진 표시용)
+	bool IsPlayerInDirectControl(bool bAllowCameraMode = false) const;
 
 private:
 	UFUNCTION()
@@ -115,6 +117,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOStaminaBarWidget> StaminaBarWidget;
+
+	// 평소 왼쪽 아래 [I] 인벤토리 [M] 지도 안내 (조준점과 같은 기준으로 보임)
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOQuickKeyHintWidget> QuickKeyHintWidget;
+	void EnsureQuickKeyHintWidget();
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<APlayerController> BoundPlayerController;

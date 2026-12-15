@@ -183,14 +183,32 @@ bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (Params.Event == IE_Pressed) ToggleMapScreen();
 		return true;
 	}
-	// 지도 (패드 십자키 위): 지도가 열려 있으면 닫고, 열 수 있는 상태일 때만 엶
+	// 뷰파인더 줌: 마우스 휠 아래 / 십자키 아래 = 줌아웃, 휠 위 / 십자키 위 = 줌인 (뷰파인더 안에서는 지도보다 우선)
+	if (Params.Key == EKeys::MouseScrollUp || Params.Key == EKeys::MouseScrollDown
+		|| Params.Key == EKeys::Gamepad_DPad_Up || Params.Key == EKeys::Gamepad_DPad_Down)
+	{
+		ALCOPlayerCharacter* ViewfinderPawn = Cast<ALCOPlayerCharacter>(GetPawn());
+		if (ViewfinderPawn && ViewfinderPawn->IsInViewfinder() && !UGameplayStatics::IsGamePaused(this) && !IsMapScreenOpen())
+		{
+			if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
+			{
+				const bool bZoomOut = Params.Key == EKeys::MouseScrollDown || Params.Key == EKeys::Gamepad_DPad_Down;
+				ViewfinderPawn->AdjustViewfinderZoom(bZoomOut ? 1.f : -1.f);
+			}
+			return true;
+		}
+	}
+	// 지도 (패드 십자키 위): 닫혀 있을 때 열고, 열린 새 지도에서는 위층으로 이동
 	// 열 수 없는 상태(일시정지·메뉴·퍼즐·휴대폰·대화·퀵슬롯 휠 등)에서는 키를 먹지 않고 그대로 넘겨
 	// 메뉴나 퍼즐의 위 이동이 그대로 동작함. 키 설정에서 다른 동작에 지정할 수 없게 막음 (CanBindGamepadKey)
 	if (Params.Key == EKeys::Gamepad_DPad_Up)
 	{
 		if (IsMapScreenOpen())
 		{
-			if (Params.Event == IE_Pressed) CloseMapScreenIfOpen();
+			if (Params.Event == IE_Pressed && !MapScreenWidget->HandleGamepadFloorDirection(-1))
+			{
+				CloseMapScreenIfOpen();
+			}
 			return true;
 		}
 		if (Params.Event == IE_Pressed && ULCOMapScreenWidget::CanOpenFor(this, GetMapScreenWidgetClass()))
@@ -198,6 +216,11 @@ bool ALCOPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			ToggleMapScreen();
 			return true;
 		}
+	}
+	if (Params.Key == EKeys::Gamepad_DPad_Down && Params.Event == IE_Pressed && IsMapScreenOpen()
+		&& MapScreenWidget->HandleGamepadFloorDirection(1))
+	{
+		return true;
 	}
 
 	if (UGameplayStatics::IsGamePaused(this) && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, Params.Key))

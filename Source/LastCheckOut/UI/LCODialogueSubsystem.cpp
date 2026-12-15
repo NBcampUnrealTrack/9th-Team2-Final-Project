@@ -105,6 +105,11 @@ void ULCODialogueSubsystem::PlayerControllerChanged(APlayerController* NewPlayer
 
 bool ULCODialogueSubsystem::StartDialogue(FName DialogueID, FName StartNodeID, AActor* Interactor)
 {
+	if (const ALCONPCBase* NPC = Cast<ALCONPCBase>(Interactor); NPC && NPC->IsConversationBlockedByTutorial())
+	{
+		return false;
+	}
+
 	// 잠금 없는 대화는 일반 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
 	StopPassiveDialogue();
 
@@ -238,6 +243,11 @@ bool ULCODialogueSubsystem::IsDialogueActive() const
 
 bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNodeID, float LineSeconds)
 {
+	return StartPassiveDialogueWithInputLock(DialogueID, StartNodeID, LineSeconds, ELCOPassiveDialogueInputLock::None);
+}
+
+bool ULCODialogueSubsystem::StartPassiveDialogueWithInputLock(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock)
+{
 	if (ActiveNPC.IsValid())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCODialogue] StartPassiveDialogue ignored: NPC conversation is active (%s)"), *GetNameSafe(ActiveNPC.Get()));
@@ -262,7 +272,7 @@ bool ULCODialogueSubsystem::StartPassiveDialogue(FName DialogueID, FName StartNo
 		return false;
 	}
 
-	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds);
+	return DialogueWidget->OpenPassiveDialogueByID(DialogueID, StartNodeID, LineSeconds, InputLock);
 }
 
 void ULCODialogueSubsystem::StopPassiveDialogue()
@@ -687,6 +697,12 @@ void ULCODialogueSubsystem::TryStartDialogueForInteraction(ULCOInteractComponent
 		return;
 	}
 
+	if (NPC->IsConversationBlockedByTutorial())
+	{
+		NPC->EndConversation();
+		return;
+	}
+
 	// 잠금 없는 대화는 NPC 대화에 자리를 내줌 (진행 기록 트랜잭션보다 먼저 닫아야 함)
 	StopPassiveDialogue();
 
@@ -777,9 +793,9 @@ bool ULCODialogueSubsystem::WaitForExternalInput(UObject* Owner, FName DialogueI
 	return DialogueWidget && DialogueWidget->WaitForExternalInput(Owner, DialogueID, NodeID);
 }
 
-void ULCODialogueSubsystem::ResumeExternalInput(UObject* Owner)
+void ULCODialogueSubsystem::ResumeExternalInput(UObject* Owner, bool bCancelDialogue)
 {
-	if (DialogueWidget) DialogueWidget->ResumeExternalInput(Owner);
+	if (DialogueWidget) DialogueWidget->ResumeExternalInput(Owner, bCancelDialogue);
 }
 
 bool ULCODialogueSubsystem::IsWaitingForExternalInput() const

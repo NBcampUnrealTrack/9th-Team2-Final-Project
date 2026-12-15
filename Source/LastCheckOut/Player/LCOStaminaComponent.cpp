@@ -20,25 +20,13 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	// 달리는 중: 감소
-	const float Dt = FMath::Clamp(DeltaTime, 0.f, FMath::Max(0.f, MaxDeltaTimeClamp));
-	if (bConsuming)
+	if (bConsuming && SprintStaminaSpent > 0)
 	{
-		RegenAccumulator = 0.f;
-		DrainAccumulator += DrainPerSecond * Dt;
-		const int32 DrainAmount = FMath::FloorToInt(DrainAccumulator);
-		if (DrainAmount > 0)
-		{
-			DrainAccumulator -= DrainAmount;
-			SprintStaminaSpent += FMath::Min(CurrentStamina, DrainAmount);
-			ApplyStamina(CurrentStamina - DrainAmount);
-		}
-		RegenDelayRemaining = RegenDelay;
 		return;
 	}
 
+	const float Dt = FMath::Clamp(DeltaTime, 0.f, FMath::Max(0.f, MaxDeltaTimeClamp));
 	// 소모를 멈춘 직후: 대기
-	DrainAccumulator = 0.f;
 	if (RegenDelayRemaining > 0.f)
 	{
 		RegenDelayRemaining -= Dt;
@@ -64,8 +52,32 @@ void ULCOStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	}
 	else
 	{
-		RegenAccumulator = 0.0f;
+		RegenAccumulator = 0.f;
 		SprintRecoveryRemaining = 0.f;
+	}
+}
+
+void ULCOStaminaComponent::UpdateSprintDrain(float DrainScale, float DeltaSeconds)
+{
+	const bool bShouldConsume = DrainScale > 0.f && DrainPerSecond > 0.f && CanSprint();
+	SetConsuming(bShouldConsume);
+	if (!bShouldConsume)
+	{
+		return;
+	}
+
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.f, FMath::Max(0.f, MaxDeltaTimeClamp));
+	// Keep partial points across short sprints so repeated bursts still pay for their speed.
+	DrainAccumulator += DrainPerSecond * FMath::Clamp(DrainScale, 0.f, 1.f) * Dt;
+	const int32 DrainAmount = FMath::FloorToInt(DrainAccumulator);
+	if (DrainAmount > 0)
+	{
+		DrainAccumulator -= DrainAmount;
+		RegenAccumulator = 0.f;
+		RegenDelayRemaining = RegenDelay;
+		SprintRecoveryRemaining = 0.f;
+		SprintStaminaSpent += FMath::Min(CurrentStamina, DrainAmount);
+		ApplyStamina(CurrentStamina - DrainAmount);
 	}
 }
 
@@ -75,7 +87,6 @@ void ULCOStaminaComponent::SetConsuming(bool bConsume)
 	bConsuming = bConsume;
 	if (bConsume)
 	{
-		SprintRecoveryRemaining = 0.f;
 		SprintStaminaSpent = 0;
 		return;
 	}
@@ -92,6 +103,7 @@ void ULCOStaminaComponent::SetConsuming(bool bConsume)
 
 void ULCOStaminaComponent::SetCurrentStamina(int32 NewStamina)
 {
+	DrainAccumulator = 0.f;
 	ApplyStamina(NewStamina);
 }
 
@@ -149,6 +161,10 @@ void ULCOStaminaComponent::ApplyStamina(int32 NewStamina)
 	}
 
 	CurrentStamina = Clamped;
+	if (CurrentStamina == MaxStamina)
+	{
+		DrainAccumulator = 0.f;
+	}
 
 	// 0이 되면 탈진
 	if (CurrentStamina <= 0 && !bExhausted)

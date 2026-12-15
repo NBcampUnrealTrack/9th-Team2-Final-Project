@@ -24,6 +24,12 @@ namespace LCOStoryIDs
 	inline const FName BasementGasSeen(TEXT("C1_BasementGasSeen"));
 	inline const FName BasementGasStopped(TEXT("C1_BasementGasStopped"));
 	inline const FName FollowCaretakerObjective(TEXT("C2_FollowCaretaker"));
+	inline const FName OfficeBellboySeen(TEXT("C1_OfficeBellboySeen"));
+	inline const FName OfficeBellboyEscaped(TEXT("C1_OfficeBellboyEscaped"));
+	inline const FName OfficeWrongKeyLineShown(TEXT("C1_OfficeWrongKeyLineShown"));
+	inline const FName ChandelierDeathDone(TEXT("C1_ChandelierDeathDone"));
+	inline const FName OfficeBellboyDeathSeen(TEXT("C1_OfficeBellboyDeathSeen"));
+	inline const FName BasementGasDeathSeen(TEXT("C1_BasementGasDeathSeen"));
 
 	// 상태 플래그
 	inline const FName NotebookConfiscatedFlag(TEXT("C2_NotebookConfiscated"));
@@ -31,6 +37,8 @@ namespace LCOStoryIDs
 	// 엔딩
 	inline const FName End3(TEXT("End3"));
 	inline const FName BasementGas(TEXT("BasementGas"));
+	inline const FName OfficeBellboy(TEXT("OfficeBellboy"));
+	inline const FName Chandelier(TEXT("Chandelier"));
 
 	// 출시 범위 끝 (2막 클리어 → "To be continued")
 	inline const FName ToBeContinued(TEXT("ToBeContinued"));

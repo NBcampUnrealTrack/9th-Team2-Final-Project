@@ -71,29 +71,10 @@ namespace
 		TWeakObjectPtr<ULCOSettingsWidget> Settings;
 	};
 
-	struct FLanguageOption
-	{
-		const TCHAR* DisplayName;
-		const TCHAR* LanguageCode;
-	};
-
-	const FLanguageOption LanguageOptions[] =
-	{
-		{ TEXT("한국어"), TEXT("ko") },
-		{ TEXT("English"), TEXT("en") },
-		{ TEXT("日本語"), TEXT("ja") },
-		{ TEXT("简体中文"), TEXT("zh-CN") },
-		{ TEXT("繁體中文"), TEXT("zh-TW") },
-		{ TEXT("Español"), TEXT("es") },
-		{ TEXT("Français"), TEXT("fr") },
-		{ TEXT("Deutsch"), TEXT("de") },
-		{ TEXT("Português (Brasil)"), TEXT("pt-BR") },
-		{ TEXT("Suomi"), TEXT("fi") }
-	};
-
 	const TCHAR* GetDisplayNameForLanguage(FName LanguageCode)
 	{
-		for (const FLanguageOption& Option : LanguageOptions)
+		const TConstArrayView<FLCOLanguageOption> LanguageOptions = ULCOLocalizationSubsystem::GetLanguageOptions();
+		for (const FLCOLanguageOption& Option : LanguageOptions)
 		{
 			if (LanguageCode == FName(Option.LanguageCode))
 			{
@@ -617,17 +598,31 @@ void ULCOSettingsWidget::UnbindLocalizationEvents()
 
 void ULCOSettingsWidget::HandleLanguageSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
+	if (SelectionType == ESelectInfo::Direct)
+	{
+		return;
+	}
 	ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{
 		return;
 	}
 
-	for (const FLanguageOption& Option : LanguageOptions)
+	for (const FLCOLanguageOption& Option : ULCOLocalizationSubsystem::GetLanguageOptions())
 	{
 		if (SelectedItem == Option.DisplayName)
 		{
-			LocalizationSubsystem->SetLanguage(FName(Option.LanguageCode));
+			const FName LanguageCode(Option.LanguageCode);
+			const TWeakObjectPtr<ULCOLocalizationSubsystem> WeakLocalization(LocalizationSubsystem);
+			// Let Slate finish handling the combo box input before rebuilding localized layouts.
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakLocalization, LanguageCode](float)
+			{
+				if (ULCOLocalizationSubsystem* Localization = WeakLocalization.Get())
+				{
+					Localization->SetLanguage(LanguageCode);
+				}
+				return false;
+			}));
 			break;
 		}
 	}
@@ -642,7 +637,7 @@ void ULCOSettingsWidget::InitializeLanguageOptions()
 	}
 
 	LanguageComboBox->ClearOptions();
-	for (const FLanguageOption& Option : LanguageOptions)
+	for (const FLCOLanguageOption& Option : ULCOLocalizationSubsystem::GetLanguageOptions())
 	{
 		LanguageComboBox->AddOption(FString(Option.DisplayName));
 	}
@@ -658,7 +653,7 @@ void ULCOSettingsWidget::SelectCurrentLanguage()
 	const ULCOLocalizationSubsystem* LocalizationSubsystem = GetGameInstance()->GetSubsystem<ULCOLocalizationSubsystem>();
 	if (!LocalizationSubsystem)
 	{
-		LanguageComboBox->SetSelectedOption(FString(LanguageOptions[0].DisplayName));
+		LanguageComboBox->SetSelectedOption(FString(ULCOLocalizationSubsystem::GetLanguageOptions()[0].DisplayName));
 		return;
 	}
 

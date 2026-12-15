@@ -992,6 +992,31 @@ bool ULCOQuickSlotComponent::IsFlashlightOn() const
 	return Character && Character->IsFlashlightOn();
 }
 
+ELCOHeldLightState ULCOQuickSlotComponent::CaptureHeldLightState() const
+{
+	if (IsUVLightOn())
+	{
+		return ELCOHeldLightState::UVOn;
+	}
+	if (IsFlashlightOn())
+	{
+		return ELCOHeldLightState::FlashlightOn;
+	}
+	return IsUVModeSelected() ? ELCOHeldLightState::OffWithUVSelected : ELCOHeldLightState::Off;
+}
+
+void ULCOQuickSlotComponent::RestoreHeldLightState(ELCOHeldLightState State)
+{
+	TGuardValue<bool> SuppressUVSound(bSuppressUVLightSound, true);
+	if (ALCOPlayerCharacter* Character = Cast<ALCOPlayerCharacter>(GetOwner()))
+	{
+		Character->ApplyFlashlightState(State == ELCOHeldLightState::FlashlightOn, false);
+	}
+	SetUVLightEquipped(State == ELCOHeldLightState::UVOn);
+	bUVModeSelected = (State == ELCOHeldLightState::UVOn || State == ELCOHeldLightState::OffWithUVSelected) && HasUVLight();
+	RefreshWidgets();
+}
+
 void ULCOQuickSlotComponent::ToggleLight()
 {
 	if (IsQuickSlotInputBlocked()) return;

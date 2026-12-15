@@ -12,6 +12,7 @@ class UBorder;
 class UTextBlock;
 class ULCOSaveManager;
 class ULCODialogueSubsystem;
+class ULCOPhoneOverlayWidget;
 
 // OnMenuRequestedDelegate의 Phone을 전달한다. 위젯 생성은 BP에서 담당한다.
 UCLASS(Abstract)
@@ -48,7 +49,7 @@ public:
 	bool IsMenuActive() const { return bMenuActive; }
 
 	// Lock pause from the initial darkening through the final return to gameplay.
-	bool IsPauseBlockedByReport() const { return bMenuActive && (bWaitingForReport || SaveSlotsWidget || IsSaveFeedbackActive()); }
+	bool IsPauseBlockedByReport() const { return bMenuActive && (bWaitingForReport || bSaveBeforeFirstCall || SaveSlotsWidget || IsSaveFeedbackActive()); }
 
 	UFUNCTION(BlueprintPure, Category = "LCO|PhoneMenu")
 	ALCOPhone* GetPhone() const { return Phone.Get(); }
@@ -103,7 +104,7 @@ protected:
 	TObjectPtr<UWidget> Img_CancelFocus;
 
 private:
-	// 열 때 첫 포커스: 누를 수 있는 첫 버튼 (전화 → 보고 → 내려놓기), 없으면 창 자체
+	// 열 때 첫 포커스: 누를 수 있는 첫 버튼 (전화 → 내려놓기), 없으면 창 자체
 	void FocusFirstAvailableButton();
 
 	// 다음 프레임에 첫 버튼 포커스를 다시 줌
@@ -118,15 +119,19 @@ private:
 	UFUNCTION()
 	void HandleCallClicked();
 
-	void CommitReportSave(int32 SlotIndex);
-	bool SelectReportSaveSlot(int32 SlotIndex);
-	void CancelReportSaveSelection();
+	void BeginFirstCall();
+	void FinishFirstCallFade();
+	bool OpenSaveSlots();
+	bool SelectPhoneSaveSlot(int32 SlotIndex);
+	void CancelPhoneSaveSelection();
+	void OpenSavePresentation(float FadeInSeconds = 0.f);
+	void CommitPhoneSave(int32 SlotIndex);
+	void FinishSuccessfulSave();
 	int32 ReportSaveSlot = INDEX_NONE;
 	UFUNCTION()
 	void HandleReportNodeConfirmed(FName DialogueID, FName NodeID);
 	UPROPERTY(Transient)
 	TObjectPtr<class ULCOSaveSlotsWidget> SaveSlotsWidget;
-	UFUNCTION()
 	void HandleReportClicked();
 	UFUNCTION()
 	void HandleReportFinished(FName DialogueID, bool bCompletedNormally);
@@ -167,11 +172,16 @@ private:
 	bool bPreviousShowMouseCursor = false;
 	bool bMoveInputBlockedByThisWidget = false;
 	bool bLookInputBlockedByThisWidget = false;
+	bool bSaveBeforeFirstCall = false;
 	bool bWaitingForSaveResult = false;
 	bool bShowingSaveResult = false;
 	bool bHasReceivedSaveResult = false;
 	bool bPendingSaveSuccess = false;
 	FTimerHandle SavePendingAnimationTimerHandle;
+	FTimerHandle SaveReturnTimerHandle;
+	FTimerHandle FirstCallFadeTimerHandle;
+	UPROPERTY(Transient)
+	TObjectPtr<ULCOPhoneOverlayWidget> SavePresentationOverlay;
 	int32 SavePendingAnimationIndex = 0;
 	FText OriginalDescription;
 	TArray<TPair<TWeakObjectPtr<UWidget>, ESlateVisibility>> OriginalFeedbackVisibility;

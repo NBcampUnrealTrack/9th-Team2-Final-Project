@@ -11,6 +11,7 @@ class ULCOViewFocusComponent;
 class UAnimationAsset;
 class USoundBase;
 class ALCOPassingFigureScare;
+class ALCOSwitch;
 class ALCOPropaneLeakEvent;
 
 // 연출이 실제로 시작될 때만 방송 (세이브 불러오기로 "발생함" 상태가 될 때는 방송하지 않음)
@@ -89,6 +90,10 @@ protected:
 	// 지나갈 형체 (검은 마네킹 등)
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "LCO|Scare|Figure")
 	TObjectPtr<AActor> FigureActor;
+
+	// Switches controlling the room lights turned off by the linked blackout sequence.
+	UPROPERTY(EditInstanceOnly, Category = "LCO|Scare|Figure")
+	TArray<TObjectPtr<ALCOSwitch>> BlackoutLightSwitches;
 
 	// 형체 출발 위치 (이 액터 기준, 발 위치)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LCO|Scare|Figure", meta = (MakeEditWidget = true))

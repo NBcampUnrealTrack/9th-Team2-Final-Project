@@ -72,6 +72,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetItemData(int32 InItemIndex, const FText& InTitle, bool bInIsNew);
 	void SetObjectiveStatus(bool bSubquest, bool bTracking);
+	// Only objective-tab instances opt into this fixed-pitch layout.
+	void ConfigureObjectiveLine(float Pitch, const FSlateFontInfo& Font, const FSlateColor& Color);
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetSelected(bool bInSelected);

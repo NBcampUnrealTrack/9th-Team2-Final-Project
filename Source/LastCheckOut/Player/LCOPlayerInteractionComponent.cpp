@@ -1,9 +1,38 @@
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Player/LCOPlayerController.h"
-#include "Interaction/LCOInteractComponent.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Core/LCOAchievementSubsystem.h"
+#include "Core/LCOGameSettingsSubsystem.h"
+#include "Engine/World.h"
+#include "Game/LCOPropaneLeakEvent.h"
+#include "Interaction/LCOElevator.h"
+#include "Interaction/LCOElevatorLanding.h"
+#include "Interaction/LCOInteractComponent.h"
+#include "Item/LCOFieldItem.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+
+namespace
+{
+	bool AllowsPadAssist(const ULCOInteractComponent& Component)
+	{
+		const AActor* Target = Component.GetInteractionTarget();
+		if (!Target || Target->IsHidden())
+		{
+			return false;
+		}
+		if (const ALCOElevator* Elevator = Cast<ALCOElevator>(Target))
+		{
+			return Elevator->FindFloorIndex(Component.GetInputID()) != INDEX_NONE;
+		}
+		if (const ALCOPropaneLeakEvent* GasEvent = Cast<ALCOPropaneLeakEvent>(Target))
+		{
+			return GasEvent->CanAssistToolPickup(Component);
+		}
+		return Target->IsA<ALCOElevatorLanding>() || Target->IsA<ALCOFieldItem>();
+	}
+}
 
 ULCOPlayerInteractionComponent::ULCOPlayerInteractionComponent()
 {
@@ -142,26 +171,83 @@ ULCOInteractComponent* ULCOPlayerInteractionComponent::TraceForInteractable() co
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(LCOPlayerInteractTrace), false, Pawn);
 	FHitResult Hit;
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params))
+	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params))
+	{
+		if (ULCOInteractComponent* InteractComp = Cast<ULCOInteractComponent>(Hit.GetComponent()))
+		{
+			// Keep exact hits authoritative, including locked interactions and non-assisted types.
+			const FVector ToHit = Hit.ImpactPoint - PawnEye;
+			return ToHit.SizeSquared() <= FMath::Square(InteractDistance) && FVector::DotProduct(ToHit, ViewDir) >= 0.f
+				? InteractComp : nullptr;
+		}
+	}
+	if (!ULCOGameSettingsSubsystem::UsesGamepadControlHintsForWorld(this))
 	{
 		return nullptr;
 	}
-
-	ULCOInteractComponent* InteractComp = Cast<ULCOInteractComponent>(Hit.GetComponent());
-	if (!InteractComp)
-	{
-		return nullptr;
-	}
-
-	// 캐릭터 기준 거리 검사 + 캐릭터 뒤쪽 물체 제외 (3인칭 대응)
-	const FVector ToHit = Hit.ImpactPoint - PawnEye;
-	if (ToHit.SizeSquared() > FMath::Square(InteractDistance) || FVector::DotProduct(ToHit, ViewDir) < 0.f)
-	{
-		return nullptr;
-	}
-
-	return InteractComp;
+	return FindPadAssistTarget(ViewLocation, ViewDir, PawnEye, End, Params);
 }
+
+ULCOInteractComponent* ULCOPlayerInteractionComponent::FindPadAssistTarget(const FVector& ViewLocation,
+	const FVector& ViewDir, const FVector& PawnEye, const FVector& End, const FCollisionQueryParams& Params) const
+{
+	constexpr float AssistRadius = 12.f;
+	constexpr double MaxAngle = FMath::DegreesToRadians(4.0);
+	constexpr double AmbiguityAngle = FMath::DegreesToRadians(0.45);
+
+	const UWorld* World = GetWorld();
+	TArray<FHitResult> Candidates;
+	World->SweepMultiByObjectType(Candidates, ViewLocation, End, FQuat::Identity,
+		FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects), FCollisionShape::MakeSphere(AssistRadius), Params);
+
+	ULCOInteractComponent* Best = nullptr;
+	double BestAngle = TNumericLimits<double>::Max();
+	double NextBestAngle = TNumericLimits<double>::Max();
+	TSet<const ULCOInteractComponent*> ScoredComponents;
+	for (const FHitResult& Candidate : Candidates)
+	{
+		ULCOInteractComponent* Component = Cast<ULCOInteractComponent>(Candidate.GetComponent());
+		if (!Component || Candidate.bStartPenetrating || ScoredComponents.Contains(Component)
+			|| Component->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block
+			|| !AllowsPadAssist(*Component) || !Component->CanInteract(GetOwner()))
+		{
+			continue;
+		}
+
+		const FVector ToHit = Candidate.ImpactPoint - PawnEye;
+		const FVector AimDir = (Candidate.ImpactPoint - ViewLocation).GetSafeNormal();
+		if (ToHit.SizeSquared() > FMath::Square(InteractDistance) || FVector::DotProduct(ToHit, ViewDir) < 0.f
+			|| FVector::DotProduct(AimDir, ViewDir) < FMath::Cos(MaxAngle))
+		{
+			continue;
+		}
+
+		// The sweep finds nearby candidates through geometry, so confirm each with the normal visibility channel.
+		FHitResult VisibleHit;
+		if (!World->LineTraceSingleByChannel(VisibleHit, ViewLocation, Candidate.ImpactPoint + AimDir * 2.0, ECC_Visibility, Params)
+			|| VisibleHit.GetComponent() != Component)
+		{
+			continue;
+		}
+
+		ScoredComponents.Add(Component);
+		const FVector ToCenter = (Component->Bounds.Origin - ViewLocation).GetSafeNormal();
+		const double Angle = FMath::Acos(FMath::Clamp(FVector::DotProduct(ToCenter, ViewDir), -1.0, 1.0));
+		if (Angle < BestAngle)
+		{
+			NextBestAngle = BestAngle;
+			BestAngle = Angle;
+			Best = Component;
+		}
+		else
+		{
+			NextBestAngle = FMath::Min(NextBestAngle, Angle);
+		}
+	}
+
+	return Best && NextBestAngle - BestAngle > AmbiguityAngle ? Best : nullptr;
+}
+
 bool ULCOPlayerInteractionComponent::IsInteractionBlocked() const
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());

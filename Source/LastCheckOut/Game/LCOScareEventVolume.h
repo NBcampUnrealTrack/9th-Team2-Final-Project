@@ -53,7 +53,7 @@ public:
 	ALCOScareEventVolume();
 
 	UFUNCTION(BlueprintPure, Category = "LCO|Scare")
-	bool HasTriggered() const { return bHasTriggered; }
+	bool HasTriggered() const;
 
 	// ILCOSaveableActor: 발생 여부 저장·복원 (bIsEnabled = 아직 발생 안 함)
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;

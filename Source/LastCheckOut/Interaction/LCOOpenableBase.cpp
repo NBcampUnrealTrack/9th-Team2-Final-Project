@@ -51,6 +51,7 @@ void ALCOOpenableBase::ApplyStableChildActorName()
 
 void ALCOOpenableBase::SetInitialState(bool bOpen, bool bLocked)
 {
+	const bool bOpenStateChanged = bIsOpen != bOpen || bPartiallyOpen;
 	bIsOpen = bOpen;
 	bIsLocked = bLocked;
 	bPartiallyOpen = false;
@@ -59,6 +60,11 @@ void ALCOOpenableBase::SetInitialState(bool bOpen, bool bLocked)
 	if (HasActorBegunPlay())
 	{
 		OnInitialized(bIsOpen);
+	}
+
+	if (bOpenStateChanged)
+	{
+		NotifyOpenStateChanged();
 	}
 }
 
@@ -120,6 +126,7 @@ FLCOActorSaveState ALCOOpenableBase::SaveActorState_Implementation() const
 
 void ALCOOpenableBase::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
+	const bool bOpenStateChanged = bIsOpen != State.bIsOpen || bPartiallyOpen;
 	bIsOpen = State.bIsOpen;
 	bIsLocked = State.bIsLocked;
 	bPartiallyOpen = false;
@@ -128,6 +135,11 @@ void ALCOOpenableBase::LoadActorState_Implementation(const FLCOActorSaveState& S
 
 	// 애니메이션 없이 열림 / 닫힘 모습으로 맞춤
 	OnInitialized(bIsOpen);
+
+	if (bOpenStateChanged)
+	{
+		NotifyOpenStateChanged();
+	}
 }
 
 void ALCOOpenableBase::HandleUnlockedInteraction(AActor* Interactor)
@@ -157,6 +169,7 @@ void ALCOOpenableBase::Open()
 	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s Open%s"), *GetName(), bPartiallyOpen ? TEXT(" (from partial)") : TEXT(""));
 	bPartiallyOpen = false;
 	OnOpened();
+	NotifyOpenStateChanged();
 }
 
 void ALCOOpenableBase::Close()
@@ -171,10 +184,12 @@ void ALCOOpenableBase::Close()
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s Close"), *GetName());
 	OnClosed();
+	NotifyOpenStateChanged();
 }
 
 void ALCOOpenableBase::SetPartiallyOpen(bool bInPartiallyOpen)
 {
+	const bool bOpenStateChanged = bPartiallyOpen != bInPartiallyOpen || (bInPartiallyOpen && bIsOpen);
 	if (bInPartiallyOpen)
 	{
 		// 열리던 중에 멈춘 문만 대상. 모습은 그대로 두고 상태만 닫힘 (OnClosed 호출 안 함)
@@ -189,6 +204,11 @@ void ALCOOpenableBase::SetPartiallyOpen(bool bInPartiallyOpen)
 
 	// Log Test
 	UE_LOG(LogTemp, Log, TEXT("[LCOOpenable] %s PartiallyOpen = %d"), *GetName(), bPartiallyOpen);
+
+	if (bOpenStateChanged)
+	{
+		NotifyOpenStateChanged();
+	}
 }
 
 void ALCOOpenableBase::Unlock()

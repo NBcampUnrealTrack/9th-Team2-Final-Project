@@ -72,6 +72,16 @@ private:
 	UFUNCTION()
 	void HandleGamepadControlHintsChanged(bool bIsChecked);
 
+	// 조작 모드: 키보드 → PlayStation → Xbox → Nintendo 순으로 넘김 (패드 버튼 표시 설정 통합)
+	UFUNCTION()
+	void CycleControlMode();
+	UFUNCTION()
+	void HandleControlModeSelected(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void BuildControlModeButton();
+	void RefreshControlModeValue();
+	void ApplyControlMode(int32 Mode);
+	int32 GetCurrentControlMode() const;
+
 	UFUNCTION()
 	void HandleResetDefaultsClicked();
 
@@ -102,6 +112,16 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> GamepadControlHintsText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> ControlModeButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ControlModeValue;
+
+	// 언어 선택 상자와 같은 모양의 드롭다운 (언어 상자를 찾으면 복제해서 씀, 못 찾으면 버튼)
+	UPROPERTY(Transient)
+	TObjectPtr<class UComboBoxString> ControlModeCombo;
 
 	bool bUpdatingControls = false;
 };

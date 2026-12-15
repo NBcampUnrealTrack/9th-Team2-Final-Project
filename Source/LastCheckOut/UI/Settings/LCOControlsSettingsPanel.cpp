@@ -30,6 +30,35 @@ void ULCOControlsSettingsPanel::NativeOnInitialized()
 	AddHeaderButton(Tabs, KeyboardTabLabel, TEXT("KeyboardTabRow"))->OnClicked.AddDynamic(this, &ThisClass::ShowKeyboardBindings);
 	AddHeaderButton(Tabs, GamepadTabLabel, TEXT("GamepadTabRow"))->OnClicked.AddDynamic(this, &ThisClass::ShowGamepadBindings);
 
+	// 패드 버튼 표시 방식: [패드 버튼 표시] [Xbox ▾] → 누르면 아래로 목록이 열림
+	GamepadStyleBox = WidgetTree->ConstructWidget<UVerticalBox>();
+	DeviceHeader->AddChildToVerticalBox(GamepadStyleBox)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+	UHorizontalBox* StyleRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	GamepadStyleBox->AddChildToVerticalBox(StyleRow);
+	GamepadStyleCaption = WidgetTree->ConstructWidget<UTextBlock>();
+	if (ResetKeysButtonText)
+	{
+		GamepadStyleCaption->SetFont(ResetKeysButtonText->GetFont());
+		GamepadStyleCaption->SetColorAndOpacity(ResetKeysButtonText->GetColorAndOpacity());
+	}
+	UHorizontalBoxSlot* CaptionSlot = StyleRow->AddChildToHorizontalBox(GamepadStyleCaption);
+	CaptionSlot->SetVerticalAlignment(VAlign_Center);
+	CaptionSlot->SetPadding(FMargin(8.f, 0.f, 16.f, 0.f));
+	AddHeaderButton(StyleRow, GamepadStyleValue, TEXT("GamepadStyleRow"))->OnClicked.AddDynamic(this, &ThisClass::ToggleGamepadStyleList);
+	GamepadStyleList = WidgetTree->ConstructWidget<UVerticalBox>();
+	GamepadStyleBox->AddChildToVerticalBox(GamepadStyleList)->SetPadding(FMargin(24.f, 4.f, 0.f, 0.f));
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		UHorizontalBox* OptionRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		GamepadStyleList->AddChildToVerticalBox(OptionRow)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+		TObjectPtr<UTextBlock>& OptionLabel = GamepadStyleOptionLabels.AddDefaulted_GetRef();
+		UButton* OptionButton = AddHeaderButton(OptionRow, OptionLabel, FName(*FString::Printf(TEXT("GamepadStyleOption%d"), Index)));
+		if (Index == 0) OptionButton->OnClicked.AddDynamic(this, &ThisClass::SelectGamepadStyleXbox);
+		else if (Index == 1) OptionButton->OnClicked.AddDynamic(this, &ThisClass::SelectGamepadStylePlayStation);
+		else OptionButton->OnClicked.AddDynamic(this, &ThisClass::SelectGamepadStyleNintendo);
+	}
+	GamepadStyleList->SetVisibility(ESlateVisibility::Collapsed);
+
 	SwapBar = WidgetTree->ConstructWidget<UHorizontalBox>();
 	DeviceHeader->AddChildToVerticalBox(SwapBar)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 	SwapQuestion = WidgetTree->ConstructWidget<UTextBlock>();
@@ -133,8 +162,58 @@ void ULCOControlsSettingsPanel::RefreshLocalizedTexts()
 		GamepadTabLabel->SetRenderOpacity(bShowGamepad ? 1.f : 0.65f);
 	}
 	RefreshGamepadSwap();
+	RefreshGamepadStyleRow();
 	
 	RefreshKeyBindings();
+}
+
+void ULCOControlsSettingsPanel::RefreshGamepadStyleRow()
+{
+	if (!GamepadStyleBox) return;
+	// 패드 버튼 표시는 게임플레이 탭 '조작 모드'로 통합됨
+	GamepadStyleBox->SetVisibility(ESlateVisibility::Collapsed);
+	(void)bShowGamepad;
+	SetUIText(GamepadStyleCaption, TEXT("KEYBIND_GAMEPAD_STYLE"));
+	const ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem();
+	const ELCOGamepadStyle Current = Settings ? Settings->GetGamepadStyle() : ELCOGamepadStyle::Xbox;
+	if (GamepadStyleValue)
+	{
+		GamepadStyleValue->SetText(FText::Format(FText::AsCultureInvariant(TEXT("{0}  ▾")), ULCOGameSettingsSubsystem::GetGamepadStyleName(Current)));
+	}
+	for (int32 Index = 0; Index < GamepadStyleOptionLabels.Num(); ++Index)
+	{
+		if (UTextBlock* Label = GamepadStyleOptionLabels[Index])
+		{
+			const ELCOGamepadStyle Style = static_cast<ELCOGamepadStyle>(Index);
+			Label->SetText(ULCOGameSettingsSubsystem::GetGamepadStyleName(Style));
+			Label->SetRenderOpacity(Style == Current ? 1.f : 0.65f);
+		}
+	}
+}
+
+void ULCOControlsSettingsPanel::ToggleGamepadStyleList()
+{
+	if (!GamepadStyleList) return;
+	const bool bOpen = GamepadStyleList->GetVisibility() == ESlateVisibility::Collapsed;
+	GamepadStyleList->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void ULCOControlsSettingsPanel::SelectGamepadStyleXbox() { SelectGamepadStyle(0); }
+void ULCOControlsSettingsPanel::SelectGamepadStylePlayStation() { SelectGamepadStyle(1); }
+void ULCOControlsSettingsPanel::SelectGamepadStyleNintendo() { SelectGamepadStyle(2); }
+
+void ULCOControlsSettingsPanel::SelectGamepadStyle(uint8 Style)
+{
+	if (ULCOGameSettingsSubsystem* Settings = GetGameSettingsSubsystem())
+	{
+		Settings->SetGamepadStyle(static_cast<ELCOGamepadStyle>(Style));
+	}
+	if (GamepadStyleList) GamepadStyleList->SetVisibility(ESlateVisibility::Collapsed);
+	PlayKeyRemapConfirmSound();
+	// 패드 버튼 이름이 바뀌므로 목록도 다시 그림
+	UnbindKeyBindingRows();
+	KeyBindingRows.Reset();
+	RefreshLocalizedTexts();
 }
 
 void ULCOControlsSettingsPanel::ShowKeyboardBindings()

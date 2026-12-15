@@ -54,11 +54,14 @@ FLCOActorSaveState ALCOSwitch::SaveActorState_Implementation() const
 
 void ALCOSwitch::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
-	bIsOn = State.bIsEnabled;
-
-	UE_LOG(LogTemp, Log, TEXT("[LCOSwitch] %s LoadActorState (On: %d)"), *GetName(), bIsOn);
-
 	// 대상(퍼즐, 문)은 각자 상태를 복원하므로 다시 적용하지 않음. 모습만 맞춤
+	SyncState(State.bIsEnabled);
+	UE_LOG(LogTemp, Log, TEXT("[LCOSwitch] %s LoadActorState (On: %d)"), *GetName(), bIsOn);
+}
+
+void ALCOSwitch::SyncState(bool bOn)
+{
+	bIsOn = bOn;
 	OnSwitchInitialized(bIsOn);
 }
 

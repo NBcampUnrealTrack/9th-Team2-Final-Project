@@ -14,6 +14,7 @@ class APawn;
 class AActor;
 class USoundBase;
 struct FItemData;
+enum class ELCOHeldLightState : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLCOQuickSlotsChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOQuickSlotItemUsed, int32, SlotIndex, FName, ItemID);
@@ -156,6 +157,9 @@ public:
 	bool IsCameraBlocked() const { return CameraBlockReasons.Num() > 0; }
 
 	// ---------- 손전등 / UV 라이트 ----------
+
+	ELCOHeldLightState CaptureHeldLightState() const;
+	void RestoreHeldLightState(ELCOHeldLightState State);
 
 	// 손전등 칸 사용: 불이 켜져 있으면 끄고, 꺼져 있으면 마지막 모드(일반 / UV)로 켬
 	UFUNCTION(BlueprintCallable, Category = "LCO|QuickSlot|Light")

@@ -81,7 +81,16 @@ bool ULCOCameraCapturePointComponent::CanCapture() const
 {
 	// 이미 촬영한 대상은 다시 촬영할 수 없다.
 	// (사진이 있는지는 LCOCameraCaptureComponent가 수첩 DataTable 행으로 확인)
-	return !bHasBeenCaptured;
+	if (bHasBeenCaptured) return false;
+
+	// 숨겨진 액터에 붙은 지점은 찍을 수 없다. 예: 물속에 잠긴 분수대 벨보이
+	// (촬영 박스 액터 자체는 게임에서 숨겨져 있을 수 있으므로 부모만 검사)
+	const AActor* Owner = GetOwner();
+	for (const AActor* It = Owner ? Owner->GetAttachParentActor() : nullptr; It; It = It->GetAttachParentActor())
+	{
+		if (It->IsHidden()) return false;
+	}
+	return true;
 }
 
 // 촬영이 성공했을 때 대상의 촬영 완료 상태를 변경한다.

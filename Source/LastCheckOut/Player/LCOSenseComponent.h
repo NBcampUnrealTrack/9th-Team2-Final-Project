@@ -7,6 +7,8 @@
 class UPrimitiveComponent;
 class ULCOCameraCapturePointComponent;
 class USoundBase;
+class USoundAttenuation;
+class UMaterialInstanceDynamic;
 
 enum class ELCOSenseOutlineKind : uint8
 {
@@ -19,6 +21,7 @@ enum class ELCOSenseOutlineKind : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCOSenseChargesChanged, int32, CurrentCharges, int32, MaxCharges);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseUsed, bool, bSuccess);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseWaveFinished, bool, bRevealedTarget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLCOSenseDenied, bool, bNoCharges);
 
 /**
@@ -57,8 +60,12 @@ public:
 	FVector GetScanOrigin() const { return ScanOrigin; }
 	float GetScanRadius() const { return SenseScanRadius; }
 	float GetScanDuration() const { return SenseScanDuration; }
+	float GetSenseHoldTime() const { return SenseHoldTime; }
+	float GetSenseRevealDuration() const { return SenseRevealDuration; }
+	float GetSenseRechargeInterval() const { return SenseRechargeInterval; }
 	bool HasRevealedTargets() const { return !RevealedPrimitives.IsEmpty() || !RevealedPhotoPoints.IsEmpty(); }
 	bool HasRevealedTargetsInHold() const;
+	void SetPracticeTarget(AActor* Target) { PracticeTarget = Target; }
 	float GetRevealFadeDuration() const { return FMath::Max(SenseRevealFadeDuration, 0.1f); }
 	float GetRevealOpacity(double HoldUntil) const;
 
@@ -66,6 +73,20 @@ public:
 	{
 		return RevealedPhotoPoints;
 	}
+
+	// 감각 파동이 대상에 닿은 순간의 파문 (UI가 화면에 그림)
+	struct FSenseDetectPing
+	{
+		FVector Location = FVector::ZeroVector;
+		ELCOSenseOutlineKind Kind = ELCOSenseOutlineKind::None;
+		double StartTime = 0.0;
+	};
+	const TArray<FSenseDetectPing>& GetDetectPings() const { return DetectPings; }
+	float GetDetectPingDuration() const { return FMath::Max(SenseDetectPingDuration, 0.05f); }
+	bool HasActiveDetectPings() const;
+
+	// 외곽선 색 (M_PP_Outline의 Custom 노드 tint와 같은 값으로 유지)
+	static FLinearColor GetSenseKindColor(ELCOSenseOutlineKind Kind);
 
 	// ---------- 사용 ----------
 
@@ -99,6 +120,8 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseUsed OnSenseUsed;
 
+	FOnLCOSenseWaveFinished OnSenseWaveFinished;
+
 	// Tab을 눌렀지만 쓸 수 없을 때 (true: 횟수 0, false: 스태미나 부족). 메뉴 / 숨기 등으로 막힌 경우는 호출 안 됨
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Sense")
 	FOnLCOSenseDenied OnSenseDenied;
@@ -127,16 +150,10 @@ protected:
 	float SenseRevealFadeDuration = 3.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0", Units = "cm"))
-	float SenseScanRadius = 1200.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
-	float OutdoorScanBelowFeet = 200.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Outdoor", meta = (ClampMin = "0.0", Units = "cm"))
-	float OutdoorScanAboveFeet = 600.f;
+	float SenseScanRadius = 1440.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
-	float SenseScanDuration = 2.f;
+	float SenseScanDuration = 2.4f;
 
 	// 감각이 실제로 발동될 때 사운드 (비어 있으면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
@@ -145,6 +162,41 @@ protected:
 	// 쓸 수 없을 때 사운드 (비어 있으면 재생 안 함)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
 	TObjectPtr<USoundBase> SenseDeniedSound;
+
+	// 파동이 대상에 닿을 때마다 그 위치에서 재생 (3D, 거리 감쇠, 여러 개면 겹쳐서 섞임)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
+	TObjectPtr<USoundBase> SenseDetectSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound")
+	TObjectPtr<USoundAttenuation> SenseDetectAttenuation;
+
+	// 감지음 볼륨 배율
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.0"))
+	float SenseDetectVolume = 0.28f;
+
+	// 외곽선 맥동 (드러난 대상의 외곽선 밝기가 이 주기로 숨쉬듯 변함)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.1", Units = "s"))
+	float SenseOutlinePulsePeriod = 1.2f;
+
+	// 맥동 때 가장 어두울 때의 밝기 비율 (1이면 맥동 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SenseOutlinePulseMin = 0.3f;
+
+	// 맥동 때 외곽선 굵기 최대 배율 (M_PP_Outline의 OutlineWidth에 곱함, 1이면 굵기 맥동 없음)
+	// 굵기 값은 일반 상호작용 외곽선과 공유하므로 감각 외곽선이 보이는 동안만 맥동하고 끝나면 원래대로 돌아옴
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "1.0"))
+	float SenseOutlineWidthPulseMax = 1.75f;
+
+	// 감지음 피치 랜덤 범위 (겹칠 때 덜 단조롭게)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.1"))
+	float SenseDetectPitchMin = 0.92f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.1"))
+	float SenseDetectPitchMax = 1.08f;
+
+	// 감지 파문이 퍼지는 시간(초)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (ClampMin = "0.05", Units = "s"))
+	float SenseDetectPingDuration = 1.5f;
 
 	// 거부 사운드 최소 재생 간격(초). 연타 시 겹침 방지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense|Sound", meta = (ClampMin = "0.0"))
@@ -161,8 +213,17 @@ private:
 	void RechargeOneSenseCharge();
 	bool StartSenseWave();
 	void UpdateSenseWave();
-	bool AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind);
+	bool AddSenseOutline(AActor& Actor, double HoldUntil, ELCOSenseOutlineKind Kind, UPrimitiveComponent* RequiredVolume = nullptr);
 	void ClearSenseHighlights();
+
+	// 포스트 프로세스 볼륨의 외곽선 머티리얼(MI_PP_Outline)을 런타임 MID로 바꿔 두고 굵기를 맥동시킴
+	void UpdateOutlineWidthPulse(float WidthScale);
+	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> OutlineMIDs;
+	TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, float> OutlineBaseWidths;
+	TWeakObjectPtr<UWorld> OutlineMIDWorld;
+
+	// 대상이 감지된 순간: 그 위치에서 감지음 + 화면 파문
+	void NotifySenseDetected(const AActor& Actor, ELCOSenseOutlineKind Kind, const USceneComponent* AtComponent = nullptr);
 
 	// 쓸 수 없을 때 거부 사운드 + 독백 + OnSenseDenied 브로드캐스트
 	void NotifySenseDenied();
@@ -180,17 +241,23 @@ private:
 		TWeakObjectPtr<ULCOCameraCapturePointComponent> PhotoPoint;
 		double RevealTime = 0.0;
 		bool bIsPhoto = false;
+		TWeakObjectPtr<UPrimitiveComponent> RequiredVolume;
 	};
 
 	FVector ScanOrigin = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> PracticeTarget;
 	TArray<FSenseWaveTarget> PendingSenseTargets;
+	bool bSenseWaveAwaitingResult = false;
+	bool bSenseWaveRevealedTarget = false;
 	struct FRevealedPrimitive
 	{
 		double HoldUntil = 0.0;
 		ELCOSenseOutlineKind Kind = ELCOSenseOutlineKind::None;
+		TWeakObjectPtr<UPrimitiveComponent> RequiredVolume;
 	};
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FRevealedPrimitive> RevealedPrimitives;
 	TMap<TWeakObjectPtr<ULCOCameraCapturePointComponent>, double> RevealedPhotoPoints;
+	TArray<FSenseDetectPing> DetectPings;
 
 	int32 CurrentSenseCharges = 0;
 

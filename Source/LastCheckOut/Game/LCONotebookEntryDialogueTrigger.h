@@ -54,6 +54,29 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue")
 	FLCOScareCondition Condition;
 
+	// ---------- 단서 조합 연습 (대사 전에 수첩에서 단서 조합) ----------
+	// 비우면 사용 안 함. 이 추리가 아직 없으면 대사 대신 조합 연습을 먼저 하고,
+	// 추리를 만든 뒤 수첩을 닫으면 DelayAfterPractice 뒤 원래 대사 (기다리는 동안 입력 제한은 위와 같음)
+	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice")
+	FName PracticeResultEntry;
+
+	// 맥동시킬 두 단서 (B를 비우면 RequiredNotebookEntry)
+	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice")
+	FName PracticeEntryA;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice")
+	FName PracticeEntryB;
+
+	// 이동 제한 원의 중심 (비우면 연습 시작 때 플레이어 위치)
+	UPROPERTY(EditInstanceOnly, Category = "LCO|NotebookEntryDialogue|CombinePractice")
+	TObjectPtr<AActor> PracticeCenter;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice", meta = (ClampMin = "100", Units = "cm"))
+	float PracticeRadius = 1200.f;
+
+	UPROPERTY(EditAnywhere, Category = "LCO|NotebookEntryDialogue|CombinePractice", meta = (ClampMin = "0", Units = "s"))
+	float DelayAfterPractice = 1.f;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UBillboardComponent> EditorSprite;
@@ -75,6 +98,9 @@ private:
 	void TryPlayDialogue();
 	void RetryWhenReady();
 	bool IsOnceFlagSet() const;
+	// 조합 연습을 먼저 해야 하면 시작하고 true
+	bool TryStartCombinePractice();
+	void HandleCombinePracticeFinished();
 
 	TWeakObjectPtr<ULCONotebookSubsystem> BoundNotebook;
 	TWeakObjectPtr<ALCOPlayerController> RestrictedController;
@@ -87,4 +113,5 @@ private:
 	FTimerHandle DialogueTimer;
 	bool bPending = false;
 	bool bHasPlayed = false;
+	bool bPracticeDone = false;
 };

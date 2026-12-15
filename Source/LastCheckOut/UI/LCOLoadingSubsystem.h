@@ -146,6 +146,7 @@ private:
 	double PreparationStartTime = 0.0;
 	double OpenLevelIssuedTime = 0.0;
 	bool bFirstRenderLogged = false;
+	bool bHasLoadedInitialWorld = false;
 	TSharedPtr<FLCOPreloadState> PreloadState;
 	TSharedPtr<FLCOPreloadState> FadingPreloadState;
 	TSet<FName> FailedPreloadPackages; // Session cache; deliberately survives map travel.

@@ -12,6 +12,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Containers/UnrealString.h"
+#include "Serialization/Csv/CsvParser.h"
 #include "HAL/IConsoleManager.h"
 #include "Inventory/InventoryComponent.h"
 #include "Localization/LCOLocalizationSubsystem.h"
@@ -25,6 +30,7 @@
 #include "UI/LCOLoadingSubsystem.h"
 #include "UI/LCOLocationCaptionWidget.h"
 #include "UI/LCOObjectiveGuideWidget.h"
+#include "UI/LCONotificationSubsystem.h"
 
 namespace
 {
@@ -50,6 +56,205 @@ ULCOObjectiveGuideSubsystem::ULCOObjectiveGuideSubsystem()
 	AddDefinition(ELCOObjectiveTrack::Bartender, TEXT("OBJECTIVE_SUB_BARTENDER_COFFEE"), TEXT("BT_Q1_Done"), TEXT("OBJECTIVE_SUB_BARTENDER_LIQUEUR"), TEXT("BT_Q2_Done"));
 }
 
+void ULCOObjectiveGuideSubsystem::LoadObjectiveTiers()
+{
+	ObjectiveTiers.Reset();
+	const FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("Localization/ObjectiveTiers.csv"));
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOObjectiveGuide] Failed to load %s"), *Path);
+		return;
+	}
+	if (Bytes.Num() >= 3 && Bytes[0] == 0xef && Bytes[1] == 0xbb && Bytes[2] == 0xbf)
+		Bytes.RemoveAt(0, 3, EAllowShrinking::No);
+	FUTF8ToTCHAR Utf8(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
+	const FString Content(Utf8.Length(), Utf8.Get());
+	FCsvParser Parser(Content);
+	const auto& Rows = Parser.GetRows();
+	if (Rows.IsEmpty()) return;
+	TMap<FString, int32> Columns;
+	for (int32 I = 0; I < Rows[0].Num(); ++I) Columns.Add(FString(Rows[0][I]).TrimStartAndEnd(), I);
+	for (const TCHAR* Column : {TEXT("Track"), TEXT("Tier"), TEXT("ObjectiveKey"), TEXT("Target"), TEXT("Requires"), TEXT("SkipIf")})
+		if (!Columns.Contains(Column))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCOObjectiveGuide] Missing tier column: %s"), Column);
+			return;
+		}
+	for (int32 I = 1; I < Rows.Num(); ++I)
+	{
+		auto Cell = [&](const TCHAR* Column) -> FString
+		{
+			const int32 Index = Columns.FindChecked(Column);
+			return Rows[I].IsValidIndex(Index) ? FString(Rows[I][Index]).TrimStartAndEnd() : FString();
+		};
+		const FString Track = Cell(TEXT("Track"));
+		if (Track.IsEmpty()) continue;
+		FLCOObjectiveTierRow Row;
+		Row.ObjectiveKey = FName(*Cell(TEXT("ObjectiveKey")));
+		if ((Track != TEXT("Fall") && Track != TEXT("Past")) || !LexTryParseString(Row.Tier, *Cell(TEXT("Tier")))
+			|| Row.Tier < 0 || Row.ObjectiveKey.IsNone()
+			|| ((Row.Tier == 0) != (Row.ObjectiveKey == FName(TEXT("__START__")))))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[LCOObjectiveGuide] Invalid tier CSV row %d"), I + 1);
+			continue;
+		}
+		Row.Track = Track == TEXT("Fall") ? ELCOObjectiveTrack::Main : ELCOObjectiveTrack::Past;
+		Row.Target = FName(*Cell(TEXT("Target")));
+		Row.Requires = Cell(TEXT("Requires"));
+		Row.SkipIf = Cell(TEXT("SkipIf"));
+		ObjectiveTiers.Add(MoveTemp(Row));
+	}
+	ObjectiveTiers.StableSort([](const FLCOObjectiveTierRow& A, const FLCOObjectiveTierRow& B) { return A.Tier < B.Tier; });
+}
+
+bool ULCOObjectiveGuideSubsystem::EvaluateTierCondition(const FString& Expression) const
+{
+	if (Expression.TrimStartAndEnd().IsEmpty()) return true;
+	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
+	auto TokenValue = [&](const FString& Token)
+	{
+		if (Token.StartsWith(TEXT("GUIDE:"))) return IsGuideObjectiveCompleted(FName(*Token.Mid(6)));
+		if (Token.StartsWith(TEXT("ITEM:")))
+		{
+			const APlayerController* PC = GetLocalPlayer() ? GetLocalPlayer()->GetPlayerController(GetWorld()) : nullptr;
+			const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+			const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+			return Inventory && Inventory->HasItem(FName(*Token.Mid(5)));
+		}
+		// Named notebook IDs (including photo spots) resolve through ownership first.
+		if (Notebook && Notebook->HasEntry(FName(*Token))) return true;
+		// Canonical clue IDs reserve one letter followed by digits; flags such as Stage1 remain flags.
+		bool bEntryID = Token.Len() > 1 && FChar::IsAlpha(Token[0]);
+		for (int32 I = 1; I < Token.Len(); ++I) bEntryID &= FChar::IsDigit(Token[I]);
+		if (bEntryID) return false;
+		return Story && Story->HasStateFlag(FName(*Token));
+	};
+	int32 Pos = 0, Depth = 0;
+	bool bValid = true;
+	auto Space = [&]() { while (Pos < Expression.Len() && FChar::IsWhitespace(Expression[Pos])) ++Pos; };
+	auto Consume = [&](TCHAR C) { Space(); if (Pos < Expression.Len() && Expression[Pos] == C) { ++Pos; return true; } return false; };
+	TFunction<bool()> Or, And, Unary;
+	Unary = [&]() -> bool
+	{
+		if (++Depth > 64) { bValid = false; --Depth; return false; }
+		ON_SCOPE_EXIT { --Depth; };
+		if (Consume('!')) return !Unary();
+		if (Consume('(')) { const bool Value = Or(); if (!Consume(')')) bValid = false; return Value; }
+		Space();
+		const int32 Begin = Pos;
+		while (Pos < Expression.Len() && (FChar::IsAlnum(Expression[Pos]) || Expression[Pos] == '_' || Expression[Pos] == ':')) ++Pos;
+		const FString Token = Expression.Mid(Begin, Pos - Begin);
+		FString Identifier = Token;
+		if (Token.StartsWith(TEXT("GUIDE:"))) Identifier = Token.Mid(6);
+		else if (Token.StartsWith(TEXT("ITEM:"))) Identifier = Token.Mid(5);
+		if (Identifier.IsEmpty() || Identifier.Contains(TEXT(":")) || FChar::IsDigit(Identifier[0])) { bValid = false; return false; }
+		return TokenValue(Token);
+	};
+	And = [&]() { bool Value = Unary(); while (Consume('&')) { const bool Right = Unary(); Value = Value && Right; } return Value; };
+	Or = [&]() { bool Value = And(); while (Consume('|')) { const bool Right = And(); Value = Value || Right; } return Value; };
+	const bool Value = Or();
+	Space();
+	if (!bValid || Pos != Expression.Len())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOObjectiveGuide] Invalid tier condition: %s"), *Expression);
+		return false;
+	}
+	return Value;
+}
+
+bool ULCOObjectiveGuideSubsystem::IsTrackStarted(ELCOObjectiveTrack Track) const
+{
+	if (Track != ELCOObjectiveTrack::Main && Track != ELCOObjectiveTrack::Past) return true;
+	const FLCOObjectiveTierRow* Start = ObjectiveTiers.FindByPredicate([Track](const FLCOObjectiveTierRow& Row) { return Row.Track == Track && Row.Tier == 0; });
+	return Start && EvaluateTierCondition(Start->Requires);
+}
+
+bool ULCOObjectiveGuideSubsystem::IsTierRowComplete(const FLCOObjectiveTierRow& Row) const
+{
+	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	const ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr;
+	return (!Row.Target.IsNone() && Notebook && Notebook->HasEntry(Row.Target))
+		|| (!Row.SkipIf.TrimStartAndEnd().IsEmpty() && EvaluateTierCondition(Row.SkipIf));
+}
+
+bool ULCOObjectiveGuideSubsystem::ReconcileTierObjectives()
+{
+	bool bChanged = false;
+	for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Past})
+	{
+		if (!IsTrackStarted(Track))
+		{
+			if (Track == ELCOObjectiveTrack::Past) bChanged |= CurrentObjectiveKeys.Remove(Track) > 0;
+			continue;
+		}
+		FName FirstIncomplete, Selected;
+		// Resolve GUIDE dependencies before selecting the current row.
+		for (int32 Pass = 0; Pass <= ObjectiveTiers.Num(); ++Pass)
+		{
+			bool bRecorded = false;
+			for (const FLCOObjectiveTierRow& Row : ObjectiveTiers)
+			{
+				if (Row.Track != Track || Row.Tier == 0) continue;
+				KnownObjectiveTracks.Add(Row.ObjectiveKey, Track);
+				if (IsTierRowComplete(Row) && !IsGuideObjectiveCompleted(Row.ObjectiveKey))
+				{
+					CompletedGuideObjectives.Add(Row.ObjectiveKey);
+					UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Tier objective completed: %s"), *Row.ObjectiveKey.ToString());
+					bChanged = bRecorded = true;
+				}
+			}
+			if (!bRecorded) break;
+		}
+		for (const FLCOObjectiveTierRow& Row : ObjectiveTiers)
+		{
+			if (Row.Track != Track || Row.Tier == 0 || IsTierRowComplete(Row)) continue;
+			if (FirstIncomplete.IsNone()) FirstIncomplete = Row.ObjectiveKey;
+			if (Selected.IsNone() && EvaluateTierCondition(Row.Requires)) Selected = Row.ObjectiveKey;
+		}
+		if (Selected.IsNone()) Selected = FirstIncomplete;
+		bChanged |= CurrentObjectiveKeys.FindRef(Track) != Selected;
+		if (Selected.IsNone()) CurrentObjectiveKeys.Remove(Track);
+		else CurrentObjectiveKeys.Add(Track, Selected);
+	}
+	return bChanged;
+}
+
+bool ULCOObjectiveGuideSubsystem::IsTrackComplete(ELCOObjectiveTrack Track) const
+{
+	if (Track == ELCOObjectiveTrack::Main || Track == ELCOObjectiveTrack::Past)
+	{
+		if (!IsTrackStarted(Track)) return false;
+		bool bHasRows = false;
+		for (const FLCOObjectiveTierRow& Row : ObjectiveTiers)
+			if (Row.Track == Track && Row.Tier != 0) { bHasRows = true; if (!IsTierRowComplete(Row)) return false; }
+		return bHasRows;
+	}
+	return CurrentObjectiveKeys.FindRef(Track).IsNone() && !GetCompletedObjectivesForTrack(Track).IsEmpty();
+}
+
+TArray<FName> ULCOObjectiveGuideSubsystem::GetCompletedObjectivesForTrack(ELCOObjectiveTrack Track) const
+{
+	TArray<FName> Result;
+	for (FName Key : CompletedGuideObjectives) if (ResolveObjectiveTrack(Key) == Track) Result.Add(Key);
+	return Result;
+}
+
+void ULCOObjectiveGuideSubsystem::DumpObjectives() const
+{
+	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[LCO.Objective] %s START=%d Current=%s Complete=%d"),
+			*StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(Track)),
+			IsTrackStarted(Track), *CurrentObjectiveKeys.FindRef(Track).ToString(), IsTrackComplete(Track));
+		for (const FLCOObjectiveTierRow& Row : ObjectiveTiers)
+			if (Row.Track == Track) UE_LOG(LogTemp, Log, TEXT("  Tier=%d %s Complete=%d Requires=%d"),
+				Row.Tier, *Row.ObjectiveKey.ToString(), Row.Tier != 0 && IsTierRowComplete(Row), EvaluateTierCondition(Row.Requires));
+	}
+}
+
 bool ULCOObjectiveGuideSubsystem::IsObjectiveTrackingLocked() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -61,8 +266,9 @@ bool ULCOObjectiveGuideSubsystem::IsObjectiveTrackingLocked() const
 
 void ULCOObjectiveGuideSubsystem::SetTrackedTrack(ELCOObjectiveTrack Track)
 {
+	if (!TutorialObjectiveKey.IsNone() && TutorialObjectiveWorld == ActiveWorld) return;
 	if (Track != ELCOObjectiveTrack::Main && IsObjectiveTrackingLocked()) return;
-	if (!GetObjectiveTracks().Contains(Track)) return;
+	if (!GetObjectiveTracks().Contains(Track) || (Track == ELCOObjectiveTrack::Past && !IsTrackStarted(Track))) return;
 	if (TrackedTrack == Track) return;
 	TrackedTrack = Track;
 	bReturnToMainAfterCompletion = false;
@@ -77,6 +283,7 @@ TArray<FLCOActiveObjective> ULCOObjectiveGuideSubsystem::GetActiveObjectives() c
 	const bool bTrackingLocked = IsObjectiveTrackingLocked();
 	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
+		if (Track == ELCOObjectiveTrack::Past && !IsTrackStarted(Track)) continue;
 		const FName Key = bTrackingLocked && Track == ELCOObjectiveTrack::Main
 			? LCOStoryIDs::RestoreBasementPowerObjective : CurrentObjectiveKeys.FindRef(Track);
 		if (Key.IsNone() || IsGuideObjectiveCompleted(Key)) continue;
@@ -90,11 +297,15 @@ TArray<FLCOActiveObjective> ULCOObjectiveGuideSubsystem::GetActiveObjectives() c
 
 void ULCOObjectiveGuideSubsystem::RestoreObjectiveTracks(ELCOObjectiveTrack Track, const TMap<ELCOObjectiveTrack, FName>& Keys)
 {
+	TrackBeforeTrackingLock.Reset();
 	CurrentObjectiveKeys = Keys;
+	bPastTrackStarted = IsTrackStarted(ELCOObjectiveTrack::Past);
 	KnownObjectiveTracks.Reset();
 	for (const auto& Pair : Keys) KnownObjectiveTracks.Add(Pair.Value, Pair.Key);
-	TrackedTrack = IsObjectiveTrackingLocked() ? ELCOObjectiveTrack::Main : Track;
+	TrackedTrack = IsObjectiveTrackingLocked() || (Track == ELCOObjectiveTrack::Past && !IsTrackStarted(Track))
+		? ELCOObjectiveTrack::Main : Track;
 	bReturnToMainAfterCompletion = false;
+	ReconcileTierObjectives();
 	SyncNotebookObjectives();
 	RestartCurrentWorld();
 	OnTrackedTrackChanged.Broadcast(TrackedTrack);
@@ -102,6 +313,7 @@ void ULCOObjectiveGuideSubsystem::RestoreObjectiveTracks(ELCOObjectiveTrack Trac
 
 ELCOObjectiveTrack ULCOObjectiveGuideSubsystem::ResolveObjectiveTrack(FName Key) const
 {
+	for (const FLCOObjectiveTierRow& Row : ObjectiveTiers) if (Row.Tier != 0 && Row.ObjectiveKey == Key) return Row.Track;
 	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions) if (Def.ObjectiveKey == Key) return Def.Track;
 	if (const ELCOObjectiveTrack* Track = KnownObjectiveTracks.Find(Key)) return *Track;
 	const UGameInstance* GI = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
@@ -123,7 +335,7 @@ bool ULCOObjectiveGuideSubsystem::HasObjectiveDefinitions(ELCOObjectiveTrack Tra
 
 TArray<ELCOObjectiveTrack> ULCOObjectiveGuideSubsystem::GetObjectiveTracks() const
 {
-	TArray<ELCOObjectiveTrack> Tracks { ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender };
+	TArray<ELCOObjectiveTrack> Tracks { ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Past, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender };
 	for (const FLCOObjectiveDefinition& Def : ObjectiveDefinitions) Tracks.AddUnique(Def.Track);
 	for (const auto& Ptr : WorldMarkers) if (Ptr.IsValid()) Tracks.AddUnique(Ptr->Track);
 	for (const auto& Pair : CurrentObjectiveKeys) Tracks.AddUnique(Pair.Key);
@@ -212,6 +424,7 @@ void ULCOObjectiveGuideSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	ULCODialogueSubsystem* Dialogue = Collection.InitializeDependency<ULCODialogueSubsystem>();
 
 	Super::Initialize(Collection);
+	LoadObjectiveTiers();
 
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &ThisClass::HandleWorldCleanup);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMapWithWorld);
@@ -311,6 +524,12 @@ void ULCOObjectiveGuideSubsystem::PlayerControllerChanged(APlayerController* New
 
 void ULCOObjectiveGuideSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
+	if (TutorialObjectiveWorld.Get() == World)
+	{
+		TutorialObjectiveWorld.Reset();
+		TutorialObjectiveKey = NAME_None;
+		TutorialMarker.Reset();
+	}
 	// 맵이 바뀌면 전부 사라짐
 	if (ActiveWorld.Get() == World || (GuideWidget && GuideWidget->GetWorld() == World))
 	{
@@ -348,7 +567,7 @@ void ULCOObjectiveGuideSubsystem::TryStartForWorld(UWorld* World)
 	TArray<ALCOWaypointMarker*> Found;
 	for (TActorIterator<ALCOWaypointMarker> It(World); It; ++It)
 	{
-		Found.Add(*It);
+		if (!It->HasAnyFlags(RF_Transient)) Found.Add(*It);
 	}
 
 	// Order 순 (같으면 이름 순으로 항상 같은 결과)
@@ -466,6 +685,14 @@ bool ULCOObjectiveGuideSubsystem::IsCompleteConditionMet(const ALCOWaypointMarke
 	}
 }
 
+void ULCOObjectiveGuideSubsystem::SetTutorialObjective(FName ObjectiveKey, ALCOWaypointMarker* Marker)
+{
+	TutorialObjectiveKey = ObjectiveKey;
+	TutorialMarker = Marker;
+	TutorialObjectiveWorld = !ObjectiveKey.IsNone() && GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	RefreshGuide();
+}
+
 void ULCOObjectiveGuideSubsystem::RefreshGuide()
 {
 	UWorld* World = ActiveWorld.Get();
@@ -479,6 +706,12 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	TGuardValue<bool> RefreshGuard(bRefreshing, true);
 	if (IsLoadingScreenActive()) { bWaitingForLoading = true; return; }
 	bWaitingForLoading = false;
+	if (!TutorialObjectiveKey.IsNone() && TutorialObjectiveWorld.Get() == World)
+	{
+		if (DisplayedObjectiveKey != TutorialObjectiveKey || ActiveMarker != TutorialMarker) RemoveGuideWidget();
+		if (!GuideWidget) ShowMarker(TutorialMarker.Get(), TutorialObjectiveKey, false);
+		return;
+	}
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(World) : nullptr;
 	if (APawn* Pawn = PC ? PC->GetPawn() : nullptr)
@@ -486,6 +719,10 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	const UGameInstance* GI = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
 	const int32 PreviousCompletedCount = CompletedGuideObjectives.Num();
 	const FName PreviousTrackedKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
+	const bool bPastStartedNow = IsTrackStarted(ELCOObjectiveTrack::Past);
+	const bool bNotifyPastStarted = bPastStartedNow && !bPastTrackStarted;
+	bPastTrackStarted = bPastStartedNow;
+	const bool bTierStateChanged = ReconcileTierObjectives();
 	const bool bDefinitionStateChanged = ReconcileDefinitionObjectives();
 	const bool bBasementObjectiveActive = IsObjectiveTrackingLocked();
 	const ULCOStorySubsystem* Story = GI ? GI->GetSubsystem<ULCOStorySubsystem>() : nullptr;
@@ -497,6 +734,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	const bool bForceMainTrack = bBasementObjectiveActive && TrackedTrack != ELCOObjectiveTrack::Main;
 	if (bForceMainTrack)
 	{
+		if (!TrackBeforeTrackingLock.IsSet()) TrackBeforeTrackingLock = TrackedTrack;
 		TrackedTrack = ELCOObjectiveTrack::Main;
 		bReturnToMainAfterCompletion = false;
 		RemoveGuideWidget();
@@ -504,14 +742,18 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 
 	TMap<ELCOObjectiveTrack, TWeakObjectPtr<ALCOWaypointMarker>> SelectedMarkers;
 	TSet<ELCOObjectiveTrack> DefinitionTracks;
-	bWaitingForPawn = false;
+	// Tier ITEM conditions also need a retry when possession finishes after map entry.
+	bWaitingForPawn = PC && !PC->GetPawn()
+		&& (IsTrackStarted(ELCOObjectiveTrack::Main) || IsTrackStarted(ELCOObjectiveTrack::Past));
 
 	// Resolve each track independently. Completing an untracked objective has no HUD animation.
 	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
 		if (Track == ELCOObjectiveTrack::Main && bBasementObjectiveActive) continue;
+		if (Track == ELCOObjectiveTrack::Past && !IsTrackStarted(Track)) continue;
 		// A definition always owns its track; map markers only select a location.
-		const bool bHasDefinitions = HasObjectiveDefinitions(Track);
+		const bool bTierOwned = (Track == ELCOObjectiveTrack::Main || Track == ELCOObjectiveTrack::Past) && IsTrackStarted(Track);
+		const bool bHasDefinitions = bTierOwned || HasObjectiveDefinitions(Track);
 		FName SelectedKey = bHasDefinitions ? CurrentObjectiveKeys.FindRef(Track) : NAME_None;
 
 		if (bHasDefinitions) DefinitionTracks.Add(Track);
@@ -519,11 +761,17 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 		for (const TWeakObjectPtr<ALCOWaypointMarker>& Ptr : WorldMarkers)
 		{
 			ALCOWaypointMarker* Marker = Ptr.Get();
-			if (!Marker || Marker->Track != Track) continue;
+			if (!Marker || (!bTierOwned && Marker->Track != Track)) continue;
 			bHasMapMarkers = true;
 			const FName Key = GetMarkerObjectiveKey(Marker);
-			KnownObjectiveTracks.Add(Key, Track);
-			if (Key.IsNone() || IsGuideObjectiveCompleted(Key) || !IsShowConditionMet(Marker)) continue;
+			KnownObjectiveTracks.Add(Key, Marker->Track);
+			if (Key.IsNone()) continue;
+			if (bTierOwned)
+			{
+				if (Key == SelectedKey && !SelectedMarkers.Contains(Track)) SelectedMarkers.Add(Track, Marker);
+				continue;
+			}
+			if (IsGuideObjectiveCompleted(Key) || !IsShowConditionMet(Marker)) continue;
 			// Definitions own progression; matching map markers only supply a location.
 			if (bHasDefinitions)
 			{
@@ -541,7 +789,13 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 				continue;
 			}
 			bool bNeedsPawn = false;
-			if (IsCompleteConditionMet(Marker, bNeedsPawn)) { RecordObjectiveKey(Key); continue; }
+			if (IsCompleteConditionMet(Marker, bNeedsPawn))
+			{
+				RecordObjectiveKey(Key);
+				// The accident-site marker can transfer Main to the tier table immediately.
+				if (Track == ELCOObjectiveTrack::Main && IsTrackStarted(Track)) { bRefreshPending = true; break; }
+				continue;
+			}
 			if (bNeedsPawn) { bWaitingForPawn = true; break; }
 			SelectedKey = Key;
 			SelectedMarkers.Add(Track, Marker);
@@ -551,11 +805,35 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 		else if (bHasDefinitions || bHasMapMarkers || IsGuideObjectiveCompleted(CurrentObjectiveKeys.FindRef(Track))) CurrentObjectiveKeys.Remove(Track);
 	}
 
+	if (!bBasementObjectiveActive && !bTierStateChanged && IsTrackStarted(ELCOObjectiveTrack::Main) && !DefinitionTracks.Contains(ELCOObjectiveTrack::Main)) bRefreshPending = true;
 	SyncNotebookObjectives();
+	if (bNotifyPastStarted)
+	{
+		if (ULCONotificationSubsystem* Notifications = LocalPlayer->GetSubsystem<ULCONotificationSubsystem>())
+		{
+			FName Key = CurrentObjectiveKeys.FindRef(ELCOObjectiveTrack::Past);
+			Notifications->ShowNotification(Key.IsNone() ? FName(TEXT("NOTEBOOK_OBJECTIVE_CAT_PAST")) : Key);
+		}
+	}
 	if (bForceMainTrack) OnTrackedTrackChanged.Broadcast(TrackedTrack);
-	if (bDefinitionStateChanged || PreviousCompletedCount != CompletedGuideObjectives.Num())
+	if (bTierStateChanged || bDefinitionStateChanged || PreviousCompletedCount != CompletedGuideObjectives.Num())
 	{
 		if (ULCONotebookSubsystem* Notebook = GI ? GI->GetSubsystem<ULCONotebookSubsystem>() : nullptr) Notebook->OnNotebookChanged.Broadcast();
+	}
+	if (!bBasementObjectiveActive && TrackBeforeTrackingLock.IsSet())
+	{
+		const ELCOObjectiveTrack TrackToRestore = TrackBeforeTrackingLock.GetValue();
+		TrackBeforeTrackingLock.Reset();
+		const FName ObjectiveToRestore = CurrentObjectiveKeys.FindRef(TrackToRestore);
+		if (!ObjectiveToRestore.IsNone() && !IsGuideObjectiveCompleted(ObjectiveToRestore))
+		{
+			TrackedTrack = TrackToRestore;
+			bReturnToMainAfterCompletion = false;
+			RemoveGuideWidget();
+			UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Restored tracked track after lock: %s"),
+				*StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(TrackedTrack)));
+			OnTrackedTrackChanged.Broadcast(TrackedTrack);
+		}
 	}
 	const FName CurrentKey = CurrentObjectiveKeys.FindRef(TrackedTrack);
 	const bool bTrackedTrackHasCompletedObjective = CompletedGuideObjectives.ContainsByPredicate([this](FName Key)
@@ -592,7 +870,7 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 	if (!GuideWidget && !KeyToShow.IsNone()) ShowMarker(MarkerToShow, KeyToShow);
 }
 
-void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey)
+void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName ObjectiveKey, bool bSyncNotebook)
 {
 	UWorld* World = ActiveWorld.Get();
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -626,7 +904,7 @@ void ULCOObjectiveGuideSubsystem::ShowMarker(ALCOWaypointMarker* Marker, FName O
 	bShownGuideInActiveWorld = true;
 
 	// 화면에 표시되는 목표를 수첩 목표 탭에도 추가
-	SyncNotebookObjectives(Marker);
+	if (bSyncNotebook) SyncNotebookObjectives(Marker);
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Guide shown: %s (Order %d, %s)"),
 		*DisplayedObjectiveKey.ToString(), Marker ? Marker->GetOrder() : -1, *World->GetMapName());
@@ -821,7 +1099,8 @@ void ULCOObjectiveGuideSubsystem::UnbindInventory()
 void ULCOObjectiveGuideSubsystem::RecordGuideObjectiveCompleted(const ALCOWaypointMarker* Marker)
 {
 	const FName ObjectiveKey = GetMarkerObjectiveKey(Marker);
-	if (Marker && (HasObjectiveDefinitions(Marker->Track) || FindObjectiveDefinition(ObjectiveKey)))
+	if (Marker && (HasObjectiveDefinitions(Marker->Track) || FindObjectiveDefinition(ObjectiveKey)
+		|| ((Marker->Track == ELCOObjectiveTrack::Main || Marker->Track == ELCOObjectiveTrack::Past) && IsTrackStarted(Marker->Track))))
 	{
 		UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored marker completion for definition objective: %s"), *ObjectiveKey.ToString());
 		return;
@@ -883,7 +1162,7 @@ void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool 
 	Entry.Category = ELCONotebookCategory::Objective;
 	Entry.bIsNew = bIsNew;
 	Entry.Title = FText::FromName(ObjectiveKey);
-	Entry.Description = FText::FromName(ObjectiveKey);
+	Entry.Description = FText::GetEmpty();
 
 	// 제목 / 설명은 Notebook.csv의 <키>_TITLE / <키>_DESC를 수첩이 언어별로 찾음. 아래는 CSV에 없을 때의 대체 문구
 	if (const ULCOLocalizationSubsystem* Localization = GameInstance->GetSubsystem<ULCOLocalizationSubsystem>())
@@ -897,6 +1176,7 @@ void ULCOObjectiveGuideSubsystem::AddNotebookObjective(FName ObjectiveKey, bool 
 
 void ULCOObjectiveGuideSubsystem::RestoreCompletedGuideObjectives(const TArray<FName>& InCompleted)
 {
+	bPastTrackStarted = IsTrackStarted(ELCOObjectiveTrack::Past);
 	CompletedGuideObjectives.Reset();
 	for (const FName& ObjectiveKey : InCompleted)
 	{
@@ -905,12 +1185,20 @@ void ULCOObjectiveGuideSubsystem::RestoreCompletedGuideObjectives(const TArray<F
 			CompletedGuideObjectives.AddUnique(ObjectiveKey);
 		}
 	}
+	// Old Main markers shared keys with tier rows but used different completion conditions.
+	// Validate only on restore, retaining the order of every compatible historical record.
+	for (const FLCOObjectiveTierRow& Row : ObjectiveTiers)
+		if (Row.Tier != 0 && IsTrackStarted(Row.Track) && !IsTierRowComplete(Row))
+			CompletedGuideObjectives.Remove(Row.ObjectiveKey);
+	ReconcileTierObjectives();
 	SyncNotebookObjectives();
 	RestartCurrentWorld();
 }
 
 void ULCOObjectiveGuideSubsystem::ResetCompletedGuideObjectives()
 {
+	TrackBeforeTrackingLock.Reset();
+	bPastTrackStarted = false;
 	CurrentObjectiveKeys.Reset();
 	KnownObjectiveTracks.Reset();
 	TrackedTrack = ELCOObjectiveTrack::Main;
@@ -938,7 +1226,7 @@ void ULCOObjectiveGuideSubsystem::NotifyLeavingMapByTransition()
 	for (ELCOObjectiveTrack Track : GetObjectiveTracks())
 	{
 		const FName Key = CurrentObjectiveKeys.FindRef(Track);
-		if (HasObjectiveDefinitions(Track))
+		if (HasObjectiveDefinitions(Track) || ((Track == ELCOObjectiveTrack::Main || Track == ELCOObjectiveTrack::Past) && IsTrackStarted(Track)))
 		{
 			if (!Key.IsNone()) UE_LOG(LogTemp, Log, TEXT("[LCOObjectiveGuide] Ignored map-leave completion for definition objective: %s"), *Key.ToString());
 			continue;
@@ -993,15 +1281,21 @@ namespace
 		return LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
 	}
 	FAutoConsoleCommandWithWorldAndArgs GObjectiveTrackCommand(
-		TEXT("LCO.Objective.Track"), TEXT("LCO.Objective.Track <Main|Photo|Bartender>"),
+		TEXT("LCO.Objective.Track"), TEXT("LCO.Objective.Track <Main|Past|Photo|Bartender>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			ULCOObjectiveGuideSubsystem* Guide = GetObjectiveGuideForConsole(World);
 			if (!Guide || Args.Num() != 1) return;
-			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Past, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
 				if (Args[0].Equals(StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(Track)), ESearchCase::IgnoreCase))
 				{ Guide->SetTrackedTrack(Track); return; }
-			UE_LOG(LogTemp, Warning, TEXT("Usage: LCO.Objective.Track <Main|Photo|Bartender>"));
+			UE_LOG(LogTemp, Warning, TEXT("Usage: LCO.Objective.Track <Main|Past|Photo|Bartender>"));
+		}));
+	FAutoConsoleCommandWithWorld GObjectiveDumpCommand(
+		TEXT("lco.Objective.Dump"), TEXT("Dump objective tier conditions and track state"),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (const ULCOObjectiveGuideSubsystem* Guide = GetObjectiveGuideForConsole(World)) Guide->DumpObjectives();
 		}));
 	FAutoConsoleCommandWithWorld GObjectiveListCommand(
 		TEXT("LCO.Objective.List"), TEXT("Log current objectives for every track"),
@@ -1009,7 +1303,7 @@ namespace
 		{
 			const ULCOObjectiveGuideSubsystem* Guide = GetObjectiveGuideForConsole(World);
 			if (!Guide) return;
-			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
+			for (ELCOObjectiveTrack Track : {ELCOObjectiveTrack::Main, ELCOObjectiveTrack::Past, ELCOObjectiveTrack::Photo, ELCOObjectiveTrack::Bartender})
 			{
 				UE_LOG(LogTemp, Log, TEXT("[LCO.Objective] %s: %s%s"),
 					*StaticEnum<ELCOObjectiveTrack>()->GetNameStringByValue(static_cast<int64>(Track)),

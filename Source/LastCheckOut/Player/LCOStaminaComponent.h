@@ -9,7 +9,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnStaminaChanged, int32, Current
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStaminaExhausted);
 
 // 플레이어 스태미나 (정수)
-// 달리는 동안 일정 간격마다 감소, 달리기를 멈추면 잠시 후 회복
+// 달리는 동안 실제 속도에 따라 감소, 달리기를 멈추면 잠시 후 회복
 // 0이 되면 탈진 상태가 되고, MaxStamina * RecoverThresholdPercent 이상 회복될 때까지 달리기 불가
 UCLASS(ClassGroup = (Player), meta = (BlueprintSpawnableComponent))
 class LASTCHECKOUT_API ULCOStaminaComponent : public UActorComponent
@@ -21,8 +21,8 @@ public:
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	// 달리기 소모 시작 / 중지 (캐릭터가 달리기 상태에 맞춰 호출)
-	void SetConsuming(bool bConsume);
+	// 실제 달리기 속도에 비례해 소모. 배율이 0이면 소모 중지.
+	void UpdateSprintDrain(float DrainScale, float DeltaSeconds);
 
 	// ---------- 스태미나 조절 ----------
 
@@ -127,6 +127,7 @@ protected:
 
 private:
 	// 값 보정 + 탈진 판정 + 이벤트 호출을 한 곳에서 처리
+	void SetConsuming(bool bConsume);
 	void ApplyStamina(int32 NewStamina);
 	void BroadcastStaminaChanged();
 

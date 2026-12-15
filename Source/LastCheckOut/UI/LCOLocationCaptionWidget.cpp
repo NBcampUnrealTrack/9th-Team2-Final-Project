@@ -1,6 +1,12 @@
 #include "UI/LCOLocationCaptionWidget.h"
 #include "Core/LCOAudio.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "TimerManager.h"
@@ -12,6 +18,34 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraTypes.h"
 #include "QuickSlot/LCOQuickSlotComponent.h"
+
+void ULCOLocationCaptionWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	UVerticalBox* Lines = Txt_Line1 ? Cast<UVerticalBox>(Txt_Line1->GetParent()) : nullptr;
+	UCanvasPanel* Canvas = Lines ? Cast<UCanvasPanel>(Lines->GetParent()) : nullptr;
+	if (!Canvas || !WidgetTree)
+	{
+		return;
+	}
+
+	const int32 ZOrder = CastChecked<UCanvasPanelSlot>(Lines->Slot)->GetZOrder();
+	UScaleBox* FitBox = WidgetTree->ConstructWidget<UScaleBox>();
+	FitBox->SetStretch(EStretch::ScaleToFit);
+	FitBox->SetStretchDirection(EStretchDirection::DownOnly);
+
+	// Fit the authored stack in the letterbox-safe canvas, with room below the final line.
+	Lines->RemoveFromParent();
+	UScaleBoxSlot* ContentSlot = CastChecked<UScaleBoxSlot>(FitBox->AddChild(Lines));
+	ContentSlot->SetHorizontalAlignment(HAlign_Left);
+	ContentSlot->SetVerticalAlignment(VAlign_Bottom);
+
+	UCanvasPanelSlot* FitSlot = Canvas->AddChildToCanvas(FitBox);
+	FitSlot->SetZOrder(ZOrder);
+	FitSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+	FitSlot->SetOffsets(FMargin(48.f, 24.f, 48.f, 40.f));
+}
 
 void ULCOLocationCaptionWidget::StartCaption(const TArray<FLCOLocationCaptionLine>& InLines, int32 InClockStartSeconds)
 {

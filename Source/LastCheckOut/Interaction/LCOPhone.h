@@ -89,14 +89,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	bool SaveAtPhone();
 	bool SaveAtPhoneInSlot(int32 Slot);
+	bool SaveBeforeCallInSlot(int32 Slot);
 
 	// [취소] 메뉴만 닫기
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	void CloseMenu();
+	void BlockInteractionAfterCall();
 
 	// 지금 걸 수 있는 통화가 있는지 (메뉴의 전화 걸기 버튼 활성화용)
 	UFUNCTION(BlueprintPure, Category = "Phone")
 	bool CanCall() const { return FindAvailableCallIndex() != INDEX_NONE; }
+	bool SupportsWorkSeniorCalls() const;
+	const FVector* GetSensePracticeItemOffset() const { return bUseCustomSensePracticePlacement ? &SensePracticeItemOffset : nullptr; }
+	FVector GetSensePracticeMarkerOffset() const { return SensePracticeMarkerOffset; }
 
 	// 지금 저장할 수 있는지 (다른 저장이 진행 중이면 false)
 	UFUNCTION(BlueprintPure, Category = "Phone")
@@ -115,6 +120,7 @@ public:
 	// 현재 진행도에서 재생될 통화 인덱스 (없으면 INDEX_NONE). 디버그 / UI용
 	UFUNCTION(BlueprintPure, Category = "Phone")
 	int32 FindAvailableCallIndex() const;
+	bool bStartingFirstSeniorCall = false;
 
 	UFUNCTION(BlueprintPure, Category = "Phone")
 	bool IsInCall() const { return ActiveEntryIndex != INDEX_NONE; }
@@ -161,6 +167,15 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Phone")
 	void OnGameSaved(bool bSuccess);
 
+	UPROPERTY(EditInstanceOnly, Category = "Phone|Sense Practice", meta = (DisplayName = "Use Custom Item Placement"))
+	bool bUseCustomSensePracticePlacement = false;
+
+	UPROPERTY(EditInstanceOnly, Category = "Phone|Sense Practice", meta = (DisplayName = "Item Offset", EditCondition = "bUseCustomSensePracticePlacement", MakeEditWidget = true))
+	FVector SensePracticeItemOffset = FVector(0.f, 0.f, -80.f);
+
+	UPROPERTY(EditInstanceOnly, Category = "Phone|Sense Practice", meta = (DisplayName = "Marker Offset", ToolTip = "Offset from the spawned item in world centimeters. Z controls marker height."))
+	FVector SensePracticeMarkerOffset = FVector(0.f, 0.f, 38.f);
+
 	// ---------- 설정값 ----------
 
 	// 통화 목록. 위에서부터 검사해서 조건을 만족하는 첫 항목 재생
@@ -178,6 +193,9 @@ protected:
 private:
 	// 메뉴 상태 해제 + OnMenuClosed 호출. 메뉴를 연 액터 반환
 	AActor* ConsumeMenuUser();
+
+	bool IsStoryInteractionBlocked() const;
+	bool HasManagerBriefing() const;
 
 	// 진행도가 Entry의 조건을 모두 만족하는지
 	bool IsEntryAvailable(const FLCOPhoneCallEntry& Entry) const;
@@ -212,4 +230,6 @@ private:
 
 	// 이 전화기가 요청한 저장이 진행 중인지 (SaveManager 델리게이트 바인딩 여부)
 	bool bWaitingForSave = false;
+	double InteractionBlockedUntil = 0.0;
+	bool IsCallInteractionCoolingDown() const;
 };

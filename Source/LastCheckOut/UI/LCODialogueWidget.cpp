@@ -20,9 +20,11 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/RichTextBlock.h"
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Inventory/InventoryComponent.h"
@@ -213,7 +215,6 @@ void ULCODialogueWidget::NativeOnInitialized()
 	SetupSubtitleText();
 	SetChoicesVisible(false);
 	OnDialogueNodeEntered.AddUniqueDynamic(this, &ThisClass::HandlePhoneNodeEntered);
-	OnDialogueNodeConfirmed.AddUniqueDynamic(this, &ThisClass::HandlePhoneNodeConfirmed);
 
 	if (ALCOPlayerController* LCOPC = Cast<ALCOPlayerController>(GetOwningPlayer()))
 	{
@@ -278,7 +279,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 			}
 
 			const FText KeyLabel = LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F);
-			FString HintString = FString::Printf(TEXT("[%s] %s"), *KeyLabel.ToString(), *NextText.ToString());
+			FString HintString = FString::Printf(TEXT("[{0}] %s"), *NextText.ToString());
 			if (!ContinueHintArrow.IsEmpty())
 			{
 				HintString += TEXT(" ") + ContinueHintArrow;
@@ -290,16 +291,14 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 					HintString += TEXT("  /  ") + Localization->GetUIText(TEXT("DIALOGUE_HINT_SKIP_READ")).ToString();
 				}
 			}
-			Text_ContinueHint->SetText(FText::FromString(HintString));
+			// 패드 모드면 [키] 자리를 버튼 그림으로
+			ULCOGamepadGlyph::SyncTextWithKey(Text_ContinueHint, FText::FromString(HintString), KeyLabel);
 		}
 	}
 
 	// 기존 코드가 대사 표시 시점에 직접 보이게 바꾸므로, 매 프레임 실제 상태를 원하는 상태로 맞춤
 	const ESlateVisibility WantedVisibility = bShouldShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-	if (Text_ContinueHint->GetVisibility() != WantedVisibility)
-	{
-		Text_ContinueHint->SetVisibility(WantedVisibility);
-	}
+	ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, WantedVisibility);
 
 	if (!bContinueHintShown)
 	{
@@ -313,6 +312,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 		ContinueHintElapsed = 0.f;
 		Text_ContinueHint->SetRenderOpacity(TypingOpacity);
 		Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
+		ULCOGamepadGlyph::MirrorRenderState(Text_ContinueHint);
 		return;
 	}
 
@@ -321,6 +321,7 @@ void ULCODialogueWidget::UpdateContinueHint(float DeltaSeconds)
 	const float FadeIn = FMath::Clamp(ContinueHintElapsed / ReadyFadeSeconds, 0.f, 1.f);
 	Text_ContinueHint->SetRenderOpacity(FMath::Lerp(TypingOpacity, 1.f, FadeIn));
 	Text_ContinueHint->SetRenderTranslation(FVector2D::ZeroVector);
+	ULCOGamepadGlyph::MirrorRenderState(Text_ContinueHint);
 }
 
 void ULCODialogueWidget::NativeDestruct()
@@ -353,9 +354,21 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		|| InputKey == EKeys::O
 #endif
 		;
+	if (bOptionsKey && IsInViewport() && IsDialogueActive())
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			if (ALCOPlayerController* PC = Cast<ALCOPlayerController>(GetOwningPlayer()))
+			{
+				StopFastForward();
+				PC->RequestOptions();
+			}
+		}
+		return FReply::Handled();
+	}
 	const bool bAdvanceKey = GetAdvanceKeys().Contains(InputKey);
-	if (IsInViewport() && ((ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
-		&& (!bAdvanceKey || AreChoicesVisible())) || (InputKey == EKeys::Escape && AreChoicesVisible())))
+	if (IsInViewport() && ULCOGameSettingsSubsystem::IsCancelKeyForWorld(this, InputKey)
+		&& (!bAdvanceKey || AreChoicesVisible()))
 	{
 		if (!InKeyEvent.IsRepeat()) TryCancelChoice();
 		return FReply::Handled();
@@ -367,23 +380,7 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		StopFastForward();
 		return FReply::Handled();
 	}
-	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey())) bPhoneFDown = true;
-	if (IsPhoneProgressBlocked())
-	{
-		if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && bTutorialOpen && PhoneOverlay
-			&& PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing
-			&& !bTutorialNeedsFreshPress && !InKeyEvent.IsRepeat())
-		{
-			bTutorialHolding = true;
-			TutorialHeldSeconds = 0.f;
-		}
-		else if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()) && bTutorialOpen && PhoneOverlay
-			&& !PhoneOverlay->IsTutorialInputReady() && !bTutorialClosing)
-		{
-			bTutorialNeedsFreshPress = true;
-		}
-		return FReply::Handled();
-	}
+	if (IsPhoneProgressBlocked()) return FReply::Handled();
 	if ((InputKey == EKeys::L || InputKey == LCOControlHints::GetDialogueLogGamepadKey(this))
 		&& IsInViewport() && IsDialogueActive())
 	{
@@ -418,7 +415,7 @@ FReply ULCODialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 
 bool ULCODialogueWidget::IsPhoneProgressBlocked() const
 {
-	return bTutorialOpen || bTutorialAwaitRelease || bPhoneFadeActive;
+	return bPhoneFadeActive;
 }
 
 FReply ULCODialogueWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -442,12 +439,14 @@ void ULCODialogueWidget::HandlePhoneNodeEntered(FName DialogueID, FName NodeID)
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(NodeID);
 	if ((Node && Node->RowType == RowTypeChoice)
 		|| (DialogueID == WorkSeniorDialogueID && (NodeID == FName(TEXT("REPORT_002"))
+			|| NodeID == FName(TEXT("REPORT_002_PHOTOS"))
 			|| NodeID == FName(TEXT("REPORT_004"))))) StopFastForward();
-	if (DialogueID != WorkSeniorDialogueID || NodeID != FName(TEXT("REPORT_001"))) return;
+	if (DialogueID != WorkSeniorDialogueID) return;
+	const bool bFirstCall = NodeID == FName(TEXT("FIRST_001"));
+	if (!bFirstCall && NodeID != FName(TEXT("REPORT_001"))) return;
 	StopFastForward();
-	bPhoneReport = true;
-	bPhoneFadeActive = true;
-	bPhoneFadeIn = false;
+	bFirstSeniorBlackout = bFirstCall;
+	bPhoneFadeActive = !bFirstCall;
 	PhoneFadeElapsed = 0.f;
 	PhoneOverlay = CreateWidget<ULCOPhoneOverlayWidget>(GetOwningPlayer());
 	if (!PhoneOverlay)
@@ -456,45 +455,8 @@ void ULCODialogueWidget::HandlePhoneNodeEntered(FName DialogueID, FName NodeID)
 		return;
 	}
 	PhoneOverlay->ConfigureFade();
-	PhoneOverlay->SetFadeOpacity(0.f);
+	PhoneOverlay->SetFadeOpacity(bFirstCall ? 1.f : 0.f);
 	PhoneOverlay->AddToViewport(ViewportZOrder - 1);
-}
-
-void ULCODialogueWidget::HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID)
-{
-	if (DialogueID != WorkSeniorDialogueID) return;
-	if (bPhoneReport && NodeID == FName(TEXT("REPORT_004")))
-	{
-		bPhoneFadeActive = true;
-		bPhoneFadeIn = true;
-		PhoneFadeElapsed = 0.f;
-		return;
-	}
-	// 선배 통화에서는 감각(능력) 설명만 띄움
-	// 카메라 튜토리얼: 촬영 지점 근처에 처음 갔을 때 (LCOCameraCapturePointComponent → LCOTutorialSubsystem)
-	// 수첩·조합 튜토리얼: 조합 가능한 증거가 처음 생겼을 때 (LCOTutorialSubsystem)
-	FName Tutorial;
-	if (NodeID == FName(TEXT("FIRST_036")) || NodeID == FName(TEXT("SECOND_TUTORIAL_005"))) Tutorial = TEXT("Sense");
-	if (Tutorial.IsNone()) return;
-	StopFastForward();
-
-	PhoneOverlay = CreateWidget<ULCOPhoneOverlayWidget>(GetOwningPlayer());
-	if (!PhoneOverlay)
-	{
-		CloseDialogue();
-		return;
-	}
-	// 픽토그램 튜토리얼 카드 (제목 / 그림 / 문구는 오버레이가 UI.csv에서 가져옴)
-	PhoneOverlay->ConfigureTutorial(Tutorial);
-	PhoneOverlay->SetHoldProgress(0.f);
-	PhoneOverlay->AddToViewport(ViewportZOrder + 1);
-	bTutorialOpen = true;
-	bTutorialClosing = false;
-	bTutorialNeedsFreshPress = bPhoneFDown;
-	bTutorialAdvancePending = true;
-	bTutorialHolding = false;
-	TutorialHeldSeconds = 0.f;
-	SetKeyboardFocus();
 }
 
 FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -503,31 +465,7 @@ FReply ULCODialogueWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKey
 	{
 		return FReply::Handled();
 	}
-	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, InKeyEvent.GetKey()))
-	{
-		bPhoneFDown = false;
-		if (bTutorialClosing) return FReply::Handled();
-		bTutorialHolding = false;
-		bTutorialNeedsFreshPress = false;
-		TutorialHeldSeconds = 0.f;
-		if (PhoneOverlay && bTutorialOpen) PhoneOverlay->SetHoldProgress(0.f);
-		if (bTutorialAwaitRelease)
-		{
-			ReleaseTutorialInput();
-			return FReply::Handled();
-		}
-		if (bTutorialOpen) return FReply::Handled();
-	}
 	return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
-}
-
-void ULCODialogueWidget::ReleaseTutorialInput()
-{
-	bTutorialAwaitRelease = false;
-	const bool bResume = bTutorialAdvancePending;
-	bTutorialAdvancePending = false;
-	// This node was already acknowledged before opening the popup.
-	if (bResume && IsDialogueActive()) AdvanceDialogue(false);
 }
 
 TArray<FKey, TInlineAllocator<6>> ULCODialogueWidget::GetAdvanceKeys() const
@@ -563,7 +501,6 @@ bool ULCODialogueWidget::ReleaseAdvanceHold(const FKey& Key)
 	if (Key != HeldAdvanceKey) return false;
 	const bool bTap = !bAdvanceHoldTriggered;
 	StopFastForward();
-	if (ULCOGameSettingsSubsystem::IsConfirmHoldKeyForWorld(this, Key)) bPhoneFDown = false;
 	if (bTap && CanAdvanceFromInput())
 	{
 		AdvanceFromInput();
@@ -608,7 +545,7 @@ bool ULCODialogueWidget::CanFastForwardCurrentLine() const
 	const FLCODialogueNode* Node = ActiveFlow.Nodes.Find(ActiveNodeID);
 	return bActiveLineWasRead && Node && Node->RowType == RowTypeLine
 		&& !bWaitingForExternalInput && !IsPhoneProgressBlocked()
-		&& !(bPhoneReport && ActiveNodeID == FName(TEXT("REPORT_004")));
+		&& !(ActiveDialogueID == WorkSeniorDialogueID && ActiveNodeID == FName(TEXT("REPORT_004")));
 }
 
 void ULCODialogueWidget::RecordCurrentLineAsRead()
@@ -635,47 +572,13 @@ void ULCODialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			&& LastLineSpeakerID != SystemSpeakerID && LastLineSpeakerID != NarratorSpeakerID;
 		SpeakingNPC->SetSpeakingLine(bIsTypewriting && bNPCLine);
 	}
-	if (bTutorialClosing && (!PhoneOverlay || PhoneOverlay->IsTutorialFadeOutFinished()))
-	{
-		if (PhoneOverlay) PhoneOverlay->RemoveFromParent();
-		PhoneOverlay = nullptr;
-		bTutorialClosing = false;
-		bTutorialOpen = false;
-		bTutorialAwaitRelease = true;
-		// A release during fade-out is remembered, but cannot advance the dialogue early.
-		if (!bPhoneFDown) ReleaseTutorialInput();
-	}
-	if (bTutorialOpen && !bTutorialClosing && PhoneOverlay && PhoneOverlay->IsTutorialInputReady() && bTutorialHolding)
-	{
-		if (!HasKeyboardFocus() || UGameplayStatics::IsGamePaused(this))
-		{
-			bTutorialHolding = false;
-			TutorialHeldSeconds = 0.f;
-			if (PhoneOverlay) PhoneOverlay->SetHoldProgress(0.f);
-		}
-		else
-		{
-			TutorialHeldSeconds += InDeltaTime;
-			if (PhoneOverlay) PhoneOverlay->SetHoldProgress(TutorialHeldSeconds / FMath::Max(0.01f, TutorialHoldSeconds));
-			if (TutorialHeldSeconds >= FMath::Max(0.01f, TutorialHoldSeconds))
-			{
-				bTutorialClosing = true;
-				bTutorialHolding = false;
-				PhoneOverlay->BeginTutorialFadeOut();
-			}
-		}
-	}
 	if (!bPhoneFadeActive || !PhoneOverlay || UGameplayStatics::IsGamePaused(this)) return;
 	PhoneFadeElapsed += InDeltaTime;
 	const float Alpha = FMath::Clamp(PhoneFadeElapsed / FMath::Max(0.01f, PhoneReportFadeSeconds), 0.f, 1.f);
-	PhoneOverlay->SetFadeOpacity(bPhoneFadeIn ? 1.f - Alpha : Alpha);
+	PhoneOverlay->SetFadeOpacity(bPhoneReturnToScene ? 1.f - FMath::SmoothStep(0.f, 1.f, Alpha) : Alpha);
 	if (Alpha < 1.f) return;
 	bPhoneFadeActive = false;
-	if (bPhoneFadeIn)
-	{
-		// Normal completion is emitted only after the final acknowledgement AND fade-in.
-		CompleteActiveConversation();
-	}
+	if (bPhoneReturnToScene) CompleteActiveConversation();
 }
 
 void ULCODialogueWidget::ResetPhonePresentation()
@@ -683,17 +586,9 @@ void ULCODialogueWidget::ResetPhonePresentation()
 	StopFastForward();
 	if (PhoneOverlay) PhoneOverlay->RemoveFromParent();
 	PhoneOverlay = nullptr;
-	bTutorialOpen = false;
-	bTutorialClosing = false;
-	bPhoneFDown = false;
-	bTutorialAwaitRelease = false;
-	bTutorialHolding = false;
-	bTutorialNeedsFreshPress = false;
-	bTutorialAdvancePending = false;
-	TutorialHeldSeconds = 0.f;
-	bPhoneReport = false;
 	bPhoneFadeActive = false;
-	bPhoneFadeIn = false;
+	bFirstSeniorBlackout = false;
+	bPhoneReturnToScene = false;
 	PhoneFadeElapsed = 0.f;
 }
 
@@ -808,7 +703,7 @@ bool ULCODialogueWidget::OpenDialogueByID(FName DialogueID, FName StartNodeID, A
 	return OpenDialogueInternal(nullptr, InInteractor, DialogueID, StartNodeID, bPlayFirstConversation);
 }
 
-bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds)
+bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock)
 {
 	if (DialogueID.IsNone() || StartNodeID.IsNone() || IsDialogueActive())
 	{
@@ -822,6 +717,31 @@ bool ULCODialogueWidget::OpenPassiveDialogueByID(FName DialogueID, FName StartNo
 	{
 		bPassiveMode = false;
 		return false;
+	}
+
+	if (APlayerController* PC = GetOwningPlayer();
+		InputLock != ELCOPassiveDialogueInputLock::None && IsPassiveDialogue() && PC && PC->IsLocalPlayerController())
+	{
+		InputModePlayerController = PC;
+		PC->SetIgnoreMoveInput(true);
+		bMoveInputBlockedByThisWidget = true;
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			if (UPawnMovementComponent* Movement = Pawn->GetMovementComponent())
+			{
+				Movement->StopMovementImmediately();
+			}
+		}
+		if (InputLock == ELCOPassiveDialogueInputLock::Gameplay)
+		{
+			PC->SetIgnoreLookInput(true);
+			bLookInputBlockedByThisWidget = true;
+			if (ALCOPlayerController* LCOController = Cast<ALCOPlayerController>(PC))
+			{
+				LCOController->SetActionRestricted(true, this);
+				bActionInputBlockedByThisWidget = true;
+			}
+		}
 	}
 
 	// Log Test
@@ -1616,7 +1536,7 @@ void ULCODialogueWidget::ShowCurrentLine()
 
 	if (Text_ContinueHint)
 	{
-		Text_ContinueHint->SetVisibility(!bAutoAdvanceActive && !ActiveNodeID.IsNone() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, !bAutoAdvanceActive && !ActiveNodeID.IsNone() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -1730,17 +1650,21 @@ bool ULCODialogueWidget::WaitForExternalInput(UObject* Owner, FName DialogueID, 
 	ExternalInputNodeSerial = NodeActivationSerial;
 	ClearAutoAdvanceTimer();
 	StopFastForward();
-	bPhoneFDown = false;
 	return true;
 }
 
-void ULCODialogueWidget::ResumeExternalInput(UObject* Owner)
+void ULCODialogueWidget::ResumeExternalInput(UObject* Owner, bool bCancelDialogue)
 {
 	if (!bWaitingForExternalInput || ExternalInputOwner.Get() != Owner) return;
 	const bool bSameNode = IsDialogueActive() && ExternalInputNodeSerial == NodeActivationSerial;
 	bWaitingForExternalInput = false;
 	ExternalInputOwner.Reset();
 	if (!bSameNode) return;
+	if (bCancelDialogue)
+	{
+		CloseDialogue(true);
+		return;
+	}
 	if (bIsTypewriting) FinishTypewriter();
 	ReapplyDialogueInputAfterMenu();
 	AdvanceDialogue(false); // The waiting node was already acknowledged; do not broadcast it again.
@@ -1834,6 +1758,14 @@ void ULCODialogueWidget::ClearAutoAdvanceTimer()
 
 void ULCODialogueWidget::CompleteActiveConversation()
 {
+	if (bFirstSeniorBlackout && PhoneOverlay && !bPhoneReturnToScene)
+	{
+		StopFastForward();
+		bPhoneReturnToScene = true;
+		bPhoneFadeActive = true;
+		PhoneFadeElapsed = 0.f;
+		return;
+	}
 	if (ActiveNodeID == NotebookConfiscatedNodeID)
 	{
 		// Acknowledging this line closes the UI, not the NPC's story conversation.
@@ -2256,7 +2188,7 @@ void ULCODialogueWidget::RefreshChoices()
 	}
 	if (Text_ContinueHint)
 	{
-		Text_ContinueHint->SetVisibility(ESlateVisibility::Collapsed);
+		ULCOGamepadGlyph::SetKeyTextVisibility(Text_ContinueHint, ESlateVisibility::Collapsed);
 	}
 }
 
@@ -2703,6 +2635,10 @@ void ULCODialogueWidget::RestoreGameInputMode()
 	{
 		if (bMoveInputBlockedByThisWidget) PC->SetIgnoreMoveInput(false);
 		if (bLookInputBlockedByThisWidget) PC->SetIgnoreLookInput(false);
+		if (ALCOPlayerController* LCOController = Cast<ALCOPlayerController>(PC); bActionInputBlockedByThisWidget && LCOController)
+		{
+			LCOController->SetActionRestricted(false, this);
+		}
 
 		// 커서/모드 복구 옵션과 무관하게 위의 이동/시점 차단은 항상 정리한다.
 		if (bDialogueInputModeApplied && bRestoreGameInputOnClose
@@ -2716,6 +2652,7 @@ void ULCODialogueWidget::RestoreGameInputMode()
 
 	bMoveInputBlockedByThisWidget = false;
 	bLookInputBlockedByThisWidget = false;
+	bActionInputBlockedByThisWidget = false;
 	InputModePlayerController.Reset();
 	bDialogueInputModeApplied = false;
 }

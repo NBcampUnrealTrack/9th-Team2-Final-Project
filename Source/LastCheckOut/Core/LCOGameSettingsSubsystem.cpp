@@ -514,6 +514,7 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 	SuperLowest.VSMLocalLodBias = 2;
 	SuperLowest.SkeletalMeshLODBias = 1;
 	SuperLowest.bHairStrands = false;
+	SuperLowest.bPointLightShadows = false;
 	SuperLowest.bVirtualShadowMaps = false;
 	SuperLowest.CSMMaxCascades = 3;
 	SuperLowest.bRayTracing = false;
@@ -618,6 +619,7 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	SetPresetCVar(TEXT("r.Streaming.PoolSize"), Data->StreamingPoolSize);
 	SetPresetCVar(TEXT("r.VT.PoolSizeScale"), Data->VirtualTexturePoolSizeScale);
 	SetPresetCVar(TEXT("r.HairStrands.Strands"), Data->bHairStrands ? 1 : 0);
+	SetPresetCVar(TEXT("r.AllowPointLightCubemapShadows"), Data->bPointLightShadows ? 1 : 0);
 	// DefaultEngine.ini의 프로젝트 설정 우선순위가 있어도 선택한 프리셋을 반영한다.
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
 	{
@@ -887,10 +889,10 @@ void ULCOGameSettingsSubsystem::LogAppliedGraphics(const TCHAR* Context) const
 		*GetCVarString(TEXT("sg.GlobalIlluminationQuality")), *GetCVarString(TEXT("sg.ReflectionQuality")), *GetCVarString(TEXT("sg.PostProcessQuality")),
 		*GetCVarString(TEXT("sg.TextureQuality")), *GetCVarString(TEXT("sg.EffectsQuality")), *GetCVarString(TEXT("sg.FoliageQuality")),
 		*GetCVarString(TEXT("sg.ShadingQuality")));
-	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   cvar: ScreenPercentage = %s, Streaming.Boost = %s, Streaming.PoolSize = %s, MaxAnisotropy = %s, foliage.DensityScale = %s, grass.DensityScale = %s, ViewDistanceScale = %s"),
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   cvar: ScreenPercentage = %s, Streaming.Boost = %s, Streaming.PoolSize = %s, MaxAnisotropy = %s, foliage.DensityScale = %s, grass.DensityScale = %s, ViewDistanceScale = %s, AllowPointLightCubemapShadows = %s"),
 		*GetCVarString(TEXT("r.ScreenPercentage")), *GetCVarString(TEXT("r.Streaming.Boost")), *GetCVarString(TEXT("r.Streaming.PoolSize")),
 		*GetCVarString(TEXT("r.MaxAnisotropy")), *GetCVarString(TEXT("foliage.DensityScale")), *GetCVarString(TEXT("grass.DensityScale")),
-		*GetCVarString(TEXT("r.ViewDistanceScale")));
+		*GetCVarString(TEXT("r.ViewDistanceScale")), *GetCVarString(TEXT("r.AllowPointLightCubemapShadows")));
 	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   render: Lumen.DiffuseIndirect.Allow = %s, Lumen.Reflections.Allow = %s, Shadow.Virtual.Enable = %s, AntiAliasingMethod = %s, MipBias = %s"),
 		*GetCVarString(TEXT("r.Lumen.DiffuseIndirect.Allow")), *GetCVarString(TEXT("r.Lumen.Reflections.Allow")), *GetCVarString(TEXT("r.Shadow.Virtual.Enable")),
 		*GetCVarString(TEXT("r.AntiAliasingMethod")), *GetCVarString(TEXT("r.Streaming.MipBias")));
@@ -1258,6 +1260,7 @@ void ULCOGameSettingsSubsystem::LoadSettings()
 			Settings->bCameraShakeEnabled ? TEXT("true") : TEXT("false"), Settings->Brightness);
 	}
 	FLCONavigationConfig::SetInteractAcceptKey(GetBoundKey(TEXT("Interact"), EKeys::F));
+	CurrentGamepadStyle = GetGamepadStyle();
 }
 
 void ULCOGameSettingsSubsystem::SaveSettings() const
@@ -1443,25 +1446,57 @@ FKey ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(const UObject* WorldContex
 
 FText ULCOGameSettingsSubsystem::GetGamepadButtonLabel(const FKey& Key)
 {
-	if (Key == EKeys::Gamepad_Left2D) return FText::AsCultureInvariant(TEXT("LS"));
-	if (Key == EKeys::Gamepad_Right2D) return FText::AsCultureInvariant(TEXT("RS"));
-	if (Key == EKeys::Gamepad_FaceButton_Bottom) return FText::FromString(TEXT("A / ×"));
-	if (Key == EKeys::Gamepad_FaceButton_Right) return FText::FromString(TEXT("B / ○"));
-	if (Key == EKeys::Gamepad_FaceButton_Left) return FText::FromString(TEXT("X / □"));
-	if (Key == EKeys::Gamepad_FaceButton_Top) return FText::FromString(TEXT("Y / △"));
-	if (Key == EKeys::Gamepad_LeftShoulder) return FText::FromString(TEXT("LB / L1"));
-	if (Key == EKeys::Gamepad_RightShoulder) return FText::FromString(TEXT("RB / R1"));
-	if (Key == EKeys::Gamepad_LeftTrigger) return FText::FromString(TEXT("LT / L2"));
-	if (Key == EKeys::Gamepad_RightTrigger) return FText::FromString(TEXT("RT / R2"));
-	if (Key == EKeys::Gamepad_LeftThumbstick) return FText::FromString(TEXT("L3"));
-	if (Key == EKeys::Gamepad_RightThumbstick) return FText::FromString(TEXT("R3"));
-	if (Key == EKeys::Gamepad_Special_Left) return FText::FromString(TEXT("View"));
-	if (Key == EKeys::Gamepad_Special_Right) return FText::FromString(TEXT("Menu / Options"));
+	// 버튼 위치(FKey)는 같고 패드 종류에 따라 이름만 다름. 닌텐도는 아래 B / 오른쪽 A / 왼쪽 Y / 위 X
+	const int32 S = static_cast<int32>(CurrentGamepadStyle);
+	auto Pick = [S](const TCHAR* Xbox, const TCHAR* PlayStation, const TCHAR* Nintendo)
+	{
+		return FText::AsCultureInvariant(S == 1 ? PlayStation : (S == 2 ? Nintendo : Xbox));
+	};
+	if (Key == EKeys::Gamepad_Left2D) return Pick(TEXT("LS"), TEXT("L"), TEXT("L"));
+	if (Key == EKeys::Gamepad_Right2D) return Pick(TEXT("RS"), TEXT("R"), TEXT("R"));
+	if (Key == EKeys::Gamepad_FaceButton_Bottom) return Pick(TEXT("A"), TEXT("×"), TEXT("B"));
+	if (Key == EKeys::Gamepad_FaceButton_Right) return Pick(TEXT("B"), TEXT("○"), TEXT("A"));
+	if (Key == EKeys::Gamepad_FaceButton_Left) return Pick(TEXT("X"), TEXT("□"), TEXT("Y"));
+	if (Key == EKeys::Gamepad_FaceButton_Top) return Pick(TEXT("Y"), TEXT("△"), TEXT("X"));
+	if (Key == EKeys::Gamepad_LeftShoulder) return Pick(TEXT("LB"), TEXT("L1"), TEXT("L"));
+	if (Key == EKeys::Gamepad_RightShoulder) return Pick(TEXT("RB"), TEXT("R1"), TEXT("R"));
+	if (Key == EKeys::Gamepad_LeftTrigger) return Pick(TEXT("LT"), TEXT("L2"), TEXT("ZL"));
+	if (Key == EKeys::Gamepad_RightTrigger) return Pick(TEXT("RT"), TEXT("R2"), TEXT("ZR"));
+	if (Key == EKeys::Gamepad_LeftThumbstick) return Pick(TEXT("LS"), TEXT("L3"), TEXT("LS"));
+	if (Key == EKeys::Gamepad_RightThumbstick) return Pick(TEXT("RS"), TEXT("R3"), TEXT("RS"));
+	if (Key == EKeys::Gamepad_Special_Left) return Pick(TEXT("View"), TEXT("Create"), TEXT("−"));
+	if (Key == EKeys::Gamepad_Special_Right) return Pick(TEXT("Menu"), TEXT("Options"), TEXT("+"));
 	if (Key == EKeys::Gamepad_DPad_Up) return FText::FromString(TEXT("↑"));
 	if (Key == EKeys::Gamepad_DPad_Down) return FText::FromString(TEXT("↓"));
 	if (Key == EKeys::Gamepad_DPad_Left) return FText::FromString(TEXT("←"));
 	if (Key == EKeys::Gamepad_DPad_Right) return FText::FromString(TEXT("→"));
 	return Key.GetDisplayName(false);
+}
+
+ELCOGamepadStyle ULCOGameSettingsSubsystem::GetGamepadStyle() const
+{
+	return Settings ? static_cast<ELCOGamepadStyle>(FMath::Min<uint8>(Settings->GamepadStyle, 2)) : ELCOGamepadStyle::Xbox;
+}
+
+void ULCOGameSettingsSubsystem::SetGamepadStyle(ELCOGamepadStyle Style)
+{
+	CurrentGamepadStyle = Style;
+	if (!Settings || Settings->GamepadStyle == static_cast<uint8>(Style)) return;
+	Settings->GamepadStyle = static_cast<uint8>(Style);
+	SaveSettings();
+	OnSettingsChanged.Broadcast();
+	OnControlHintModeChanged.Broadcast();
+	OnGamepadBindingsChanged.Broadcast();
+}
+
+FText ULCOGameSettingsSubsystem::GetGamepadStyleName(ELCOGamepadStyle Style)
+{
+	switch (Style)
+	{
+	case ELCOGamepadStyle::PlayStation: return FText::AsCultureInvariant(TEXT("PlayStation"));
+	case ELCOGamepadStyle::Nintendo: return FText::AsCultureInvariant(TEXT("Nintendo"));
+	default: return FText::AsCultureInvariant(TEXT("Xbox"));
+	}
 }
 
 bool ULCOGameSettingsSubsystem::CanBindGamepadKey(const FKey& Key)

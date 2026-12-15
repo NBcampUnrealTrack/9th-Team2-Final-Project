@@ -41,6 +41,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LCO|Chase")
 	bool IsCompleted() const { return bCompleted; }
 
+	// Runtime phase, unlike the persistent Started flag, ends on catch/unload/restore.
+	bool IsChasing() const { return Phase == EPhase::Chasing; }
+
 	// ILCOSaveableActor: bIsEnabled = 아직 완료 안 함
 	virtual FLCOActorSaveState SaveActorState_Implementation() const override;
 	virtual void LoadActorState_Implementation(const FLCOActorSaveState& State) override;

@@ -332,6 +332,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NPC|Conversation")
 	void BeginConversation(AActor* Partner);
 
+	bool IsConversationBlockedByTutorial() const;
+
 	// 대화를 끝낸다. 대화 UI가 닫힐 때 호출하며, AI가 이어서 동작한다.
 	UFUNCTION(BlueprintCallable, Category = "NPC|Conversation")
 	void EndConversation();

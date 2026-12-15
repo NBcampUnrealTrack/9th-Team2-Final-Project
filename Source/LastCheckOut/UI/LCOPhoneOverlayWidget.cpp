@@ -1,5 +1,6 @@
 #include "UI/LCOPhoneOverlayWidget.h"
 #include "UI/LCOControlHints.h"
+#include "UI/LCOModalStyle.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -17,6 +18,11 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+#include "Player/LCOPlayerCharacter.h"
+#include "Player/LCOSenseComponent.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
+#include "UI/LCOTutorialSubsystem.h"
+#include "UI/LCOGamepadGlyph.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
@@ -259,6 +265,72 @@ namespace
 		return Pts;
 	}
 
+	// 전화 수화기 외곽선 (24 격자, 윗귀 / 아래 송화구가 대각선 대칭). 반환 = Offset + 격자 좌표 * GridScale
+	TArray<FVector2D> HandsetPts(const FVector2D& Offset, float GridScale)
+	{
+		auto Cubic = [](TArray<FVector2D>& Out, const FVector2D& B, const FVector2D& C, const FVector2D& D, int32 N)
+		{
+			const FVector2D A = Out.Last();
+			for (int32 i = 1; i <= N; ++i)
+			{
+				const double T = static_cast<double>(i) / N;
+				const double U = 1.0 - T;
+				Out.Add(A * (U * U * U) + B * (3.0 * U * U * T) + C * (3.0 * U * T * T) + D * (T * T * T));
+			}
+		};
+
+		// 귀 쪽 절반: 왼쪽 위 모서리 → 귀 윗면 → 귀 바깥 → 손잡이 안쪽으로 꺾이는 곳
+		TArray<FVector2D> Ear = { FVector2D(3.0, 4.2) };
+		Cubic(Ear, FVector2D(3.0, 3.5), FVector2D(3.5, 3.0), FVector2D(4.2, 3.0), 6);
+		Ear.Add(FVector2D(7.6, 3.0));
+		Cubic(Ear, FVector2D(8.2, 3.0), FVector2D(8.6, 3.4), FVector2D(8.6, 4.0), 6);
+		Cubic(Ear, FVector2D(8.6, 5.0), FVector2D(8.75, 6.0), FVector2D(9.05, 6.9), 8);
+		Cubic(Ear, FVector2D(9.2, 7.35), FVector2D(9.1, 7.8), FVector2D(8.75, 8.1), 6);
+		Ear.Add(FVector2D(7.2, 9.5));
+
+		// 손잡이 안쪽 곡선 → 송화구 쪽 (귀 쪽을 (x, y) → (24 - y, 24 - x)로 뒤집음) → 손잡이 바깥 곡선
+		TArray<FVector2D> Pts = Ear;
+		Cubic(Pts, FVector2D(8.3, 11.9), FVector2D(12.1, 15.7), FVector2D(14.5, 16.8), 30);
+		for (int32 i = Ear.Num() - 2; i >= 0; --i)
+		{
+			Pts.Add(FVector2D(24.0 - Ear[i].Y, 24.0 - Ear[i].X));
+		}
+		Cubic(Pts, FVector2D(10.6, 21.0), FVector2D(3.0, 13.4), FVector2D(3.0, 4.2), 40);
+		Pts.Pop();	// 시작점과 같은 점
+
+		// 꺾인 곳만 살짝 둥글게 (곡선 위 점은 그대로)
+		const int32 Num = Pts.Num();
+		TArray<FVector2D> Out;
+		Out.Reserve(Num * 2);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const FVector2D& V = Pts[i];
+			const FVector2D D1 = Pts[(i + Num - 1) % Num] - V;
+			const FVector2D D2 = Pts[(i + 1) % Num] - V;
+			const double L1 = D1.Size();
+			const double L2 = D2.Size();
+			if (L1 < KINDA_SMALL_NUMBER || L2 < KINDA_SMALL_NUMBER || FVector2D::DotProduct(D1 / L1, D2 / L2) < -0.98)
+			{
+				Out.Add(V);
+				continue;
+			}
+			const double Cut = FMath::Min(0.4, FMath::Min(L1, L2) * 0.5);
+			const FVector2D A = V + D1 / L1 * Cut;
+			const FVector2D B = V + D2 / L2 * Cut;
+			for (int32 k = 0; k <= 4; ++k)
+			{
+				const double T = k / 4.0;
+				const double U = 1.0 - T;
+				Out.Add(A * (U * U) + V * (2.0 * U * T) + B * (T * T));
+			}
+		}
+		for (FVector2D& P : Out)
+		{
+			P = Offset + P * GridScale;
+		}
+		return Out;
+	}
+
 	void DrawPicto(const FPicPen& Pen, ELCOTutorialPicto Picto, float Time, float Progress, int32 PageIndex, int32 PageCount, const FVector2D& Size)
 	{
 		switch (Picto)
@@ -267,15 +339,15 @@ namespace
 		{
 			const float Blink = 0.6f + 0.4f * FMath::Cos(Time * 2.f * PI / 1.6f);
 			Pen.DiskWhite(3.f, 12.f, 3.f, Blink);
-			TArray<FVector2D> H = { FVector2D(17.f, 4.f), FVector2D(21.f, 4.f), FVector2D(23.f, 9.f), FVector2D(20.5f, 10.5f) };
-			H.Append(FPicPen::QuadPts(FVector2D(20.5f, 10.5f), FVector2D(22.2f, 13.8f), FVector2D(25.5f, 15.5f), 1.f, 6));
-			H.Append({ FVector2D(27.f, 13.f), FVector2D(32.f, 15.f), FVector2D(32.f, 19.f) });
-			H.Append(FPicPen::QuadPts(FVector2D(32.f, 19.f), FVector2D(32.f, 21.f), FVector2D(30.f, 21.f), 1.f, 4));
-			H.Append(FPicPen::QuadPts(FVector2D(30.f, 21.f), FVector2D(16.8f, 19.2f), FVector2D(15.f, 6.f), 1.f, 12));
-			H.Append(FPicPen::QuadPts(FVector2D(15.f, 6.f), FVector2D(15.f, 4.f), FVector2D(17.f, 4.f), 1.f, 4));
-			Pen.Lines(H, 0.8f, 1.6f);
+			// 격자 3~21 → x 12.5~33.5, y 1.5~22.5
+			constexpr float GridScale = 21.f / 18.f;
+			Pen.Loop(HandsetPts(FVector2D(12.5f - 3.f * GridScale, 1.5f - 3.f * GridScale), GridScale), 1.f, 1.6f);	// 반투명이면 겹치는 이음매가 진해짐
 			break;
 		}
+		case ELCOTutorialPicto::SavePhone:	// 120 단위: 격자 3~21 → 15~105
+			Pen.Loop(HandsetPts(FVector2D::ZeroVector, 5.f), 1.f, 3.5f);	// 반투명이면 겹치는 이음매가 진해짐
+			break;
+
 		case ELCOTutorialPicto::Next:	// 24 단위
 			Pen.Lines({ FVector2D(9.f, 5.f), FVector2D(16.f, 12.f), FVector2D(9.f, 19.f) }, 0.3f, 1.8f);
 			break;
@@ -371,6 +443,26 @@ namespace
 		}
 
 		// ---------------- 감각 ----------------
+		case ELCOTutorialPicto::FlashlightBeam:
+		case ELCOTutorialPicto::UVTrace:
+		{
+			const bool bUV = Picto == ELCOTutorialPicto::UVTrace;
+			const float Beam = 0.66f + 0.34f * Smooth(Phase(Time, 1.8f));
+			Pen.Loop({ {25.f, 53.f}, {48.f, 53.f}, {59.f, 46.f}, {65.f, 46.f}, {65.f, 74.f},
+				{59.f, 74.f}, {48.f, 67.f}, {25.f, 67.f} }, 1.f, LineMain);
+			Pen.Line(32.f, 53.f, 32.f, 67.f, AlphaThin, LineThin);
+			Pen.Line(70.f, 49.f, 96.f, 36.f, Beam, LineThin);
+			Pen.Line(70.f, 71.f, 96.f, 84.f, Beam, LineThin);
+			if (bUV)
+			{
+				Pen.Lines({ {78.f, 62.f}, {85.f, 54.f}, {91.f, 66.f}, {98.f, 57.f} }, Beam, LineMain);
+			}
+			else
+			{
+				Pen.Line(72.f, 60.f, 97.f, 60.f, Beam, LineThin);
+			}
+			break;
+		}
 		case ELCOTutorialPicto::SenseHold:
 		{
 			// 누르는 동안 감은 눈 → 서서히 뜬 눈 (원 게이지 없음)
@@ -406,13 +498,12 @@ namespace
 		}
 		case ELCOTutorialPicto::SenseCharges:
 		{
-			// 남은 횟수 점 3개 → 하나 줄어듦, 체력은 바닥
+			// Illustrate one charge recovering without implying a fixed maximum.
 			const float T = Phase(Time, 2.4f);
 			const float Drain = Smooth((T - 0.4f) / 0.2f);
-			Pen.DiskWhite(40.f, 50.f, 7.f, 1.f);
-			Pen.DiskWhite(60.f, 50.f, 7.f, 1.f);
-			Pen.Circle(80.f, 50.f, 7.f, 1.f, 2.f);
-			Pen.DiskWhite(80.f, 50.f, 7.f * FMath::Lerp(1.f, 0.4f, Drain), 1.f - Drain);
+			Pen.Circle(60.f, 49.f, 17.f, AlphaThin, LineThin);
+			Pen.Arc(60.f, 49.f, 17.f, -90.f, 360.f * FMath::Lerp(0.12f, 1.f, T), 1.f, LineMain);
+			Pen.DiskWhite(60.f, 49.f, 5.f, FMath::Lerp(AlphaThin, 1.f, T));
 			Pen.Loop(FPicPen::RoundRectPts(24.f, 72.f, 72.f, 9.f, 4.5f), AlphaThin, LineThin);
 			Pen.FillWhite(FPicPen::RoundRectPts(26.f, 74.f, FMath::Lerp(68.f, 16.f, Drain), 5.f, 2.5f), 1.f);
 			TArray<FVector2D> Wave = FPicPen::QuadPts(FVector2D(52.f, 90.f), FVector2D(56.f, 86.f), FVector2D(60.f, 90.f), 1.f, 8);
@@ -481,6 +572,95 @@ namespace
 			Pen.Line(60.f, 13.f, 60.f, 17.f, AlphaThin * Link * 2.f, LineThin);
 			Pen.Line(47.f, 19.f, 50.f, 22.f, AlphaThin * Link * 2.f, LineThin);
 			Pen.Line(73.f, 19.f, 70.f, 22.f, AlphaThin * Link * 2.f, LineThin);
+			break;
+		}
+
+		// ---------------- 이동 ----------------
+		case ELCOTutorialPicto::MoveWalk:
+		{
+			// 가운데 사람(위에서 본 머리·어깨), 사방 화살표가 바깥으로 살짝 밀려나며 반복
+			Pen.DashedCircle(60.f, 60.f, 36.f, 2.3f, 5.7f, AlphaThin, LineThin);
+			Pen.FillWhite(FPicPen::ArcPts(60.f, 60.f, 10.f, 0.f, 360.f), AlphaFace);
+			Pen.Circle(60.f, 60.f, 10.f, 1.f, LineMain);
+			Pen.Arc(60.f, 60.f, 17.f, 200.f, 140.f, 0.6f, LineMain);
+			const float Push = Smooth(Phase(Time, 1.4f)) * 6.f;
+			for (int32 Dir = 0; Dir < 4; ++Dir)
+			{
+				const float A = FMath::DegreesToRadians(Dir * 90.f - 90.f);
+				const FVector2D D(FMath::Cos(A), FMath::Sin(A));
+				const FVector2D S(-D.Y, D.X);
+				const FVector2D Tip = FVector2D(60.f, 60.f) + D * (44.f + Push);
+				const float Alpha = Dir == 0 ? 1.f : 0.55f;
+				Pen.Lines({ Tip - D * 8.f + S * 7.f, Tip, Tip - D * 8.f - S * 7.f }, Alpha, LineMain);
+			}
+			break;
+		}
+		case ELCOTutorialPicto::MoveSprint:
+		{
+			// 앞으로 가는 큰 화살표 + 뒤로 흐르는 속도선, 아래 스태미나가 줄어듦
+			const float T = Phase(Time, 1.2f);
+			Pen.Lines({ FVector2D(58.f, 34.f), FVector2D(84.f, 56.f), FVector2D(58.f, 78.f) }, 1.f, LineMain + 0.6f);
+			Pen.Lines({ FVector2D(42.f, 34.f), FVector2D(68.f, 56.f), FVector2D(42.f, 78.f) }, 0.55f, LineMain);
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const float Y = 44.f + i * 12.f;
+				const float Shift = FMath::Fmod(T * 30.f + i * 10.f, 30.f);
+				const float X1 = 34.f - Shift;
+				Pen.Line(X1, Y, X1 + 14.f, Y, AlphaThin * 2.f * (1.f - Shift / 30.f), LineThin);
+			}
+			const float Stamina = 1.f - 0.7f * Smooth(Phase(Time, 3.f));
+			Pen.Loop(FPicPen::RoundRectPts(30.f, 92.f, 60.f, 7.f, 3.f), 0.6f, LineThin);
+			Pen.FillWhite({ FVector2D(31.5f, 93.5f), FVector2D(31.5f + 57.f * Stamina, 93.5f), FVector2D(31.5f + 57.f * Stamina, 97.5f), FVector2D(31.5f, 97.5f) }, 0.75f);
+			break;
+		}
+		case ELCOTutorialPicto::MoveLook:
+		{
+			// 걷기와 같은 위에서 본 사람, 시야 부채꼴이 좌우로 천천히 훑음 (바깥 호 = 돌릴 수 있는 범위)
+			const FVector2D Head(60.f, 74.f);
+			const float Gaze = -90.f + FMath::Sin(Time * 2.f * PI / 2.6f) * 24.f;
+			constexpr float ConeHalf = 25.f;
+			constexpr float ConeR = 46.f;
+
+			TArray<FVector2D> Cone = { Head };
+			Cone.Append(FPicPen::ArcPts(Head.X, Head.Y, ConeR, Gaze - ConeHalf, ConeHalf * 2.f));
+			Pen.FillWhite(Cone, AlphaFace, &Head);
+			for (const float Edge : { Gaze - ConeHalf, Gaze + ConeHalf })
+			{
+				const FVector2D D(FMath::Cos(FMath::DegreesToRadians(Edge)), FMath::Sin(FMath::DegreesToRadians(Edge)));
+				Pen.Lines({ Head + D * 14.f, Head + D * ConeR }, 0.5f, LineThin);
+			}
+			Pen.Arc(Head.X, Head.Y, ConeR, Gaze - ConeHalf, ConeHalf * 2.f, 1.f, LineMain);
+
+			// 돌릴 수 있는 범위 호 + 양 끝 꺾쇠
+			constexpr float RangeR = 53.f;
+			constexpr float RangeHalf = 58.f;
+			Pen.Arc(Head.X, Head.Y, RangeR, -90.f - RangeHalf, RangeHalf * 2.f, AlphaThin * 2.f, LineThin);
+			for (const float Sign : { -1.f, 1.f })
+			{
+				const float EndDeg = -90.f + Sign * RangeHalf;
+				const FVector2D P = Head + FVector2D(FMath::Cos(FMath::DegreesToRadians(EndDeg)), FMath::Sin(FMath::DegreesToRadians(EndDeg))) * RangeR;
+				const float TangentDeg = EndDeg + Sign * 90.f;
+				const FVector2D T(FMath::Cos(FMath::DegreesToRadians(TangentDeg)), FMath::Sin(FMath::DegreesToRadians(TangentDeg)));
+				const FVector2D N(-T.Y, T.X);
+				Pen.Lines({ P - T * 5.f + N * 4.5f, P, P - T * 5.f - N * 4.5f }, 0.55f, LineThin);
+			}
+
+			// 머리 + 어깨 (어깨도 시선 따라 살짝 돌아감)
+			Pen.FillWhite(FPicPen::ArcPts(Head.X, Head.Y, 10.f, 0.f, 360.f), AlphaFace);
+			Pen.Circle(Head.X, Head.Y, 10.f, 1.f, LineMain);
+			Pen.Arc(Head.X, Head.Y, 17.f, Gaze - 70.f, 140.f, 0.6f, LineMain);
+			break;
+		}
+		case ELCOTutorialPicto::MoveCrouch:
+		{
+			// 아래로 내려가는 꺾쇠 두 개 (반복) + 바닥선 위 작은 물건
+			const float Down = 0.5f - 0.5f * FMath::Cos(Phase(Time, 1.6f) * 2.f * PI);
+			const float Y = 26.f + Down * 8.f;
+			Pen.Lines({ FVector2D(40.f, Y), FVector2D(60.f, Y + 16.f), FVector2D(80.f, Y) }, 0.55f, LineMain);
+			Pen.Lines({ FVector2D(40.f, Y + 16.f), FVector2D(60.f, Y + 32.f), FVector2D(80.f, Y + 16.f) }, 1.f, LineMain + 0.6f);
+			Pen.Line(26.f, 92.f, 94.f, 92.f, AlphaThin * 2.f, LineThin);
+			Pen.FillWhite(FPicPen::RoundRectPts(53.f, 76.f, 14.f, 16.f, 2.f), AlphaFace);
+			Pen.Loop(FPicPen::RoundRectPts(53.f, 76.f, 14.f, 16.f, 2.f), 1.f, LineThin + 0.4f);
 			break;
 		}
 		default:
@@ -560,6 +740,34 @@ void ULCOPhoneOverlayWidget::ConfigureFade()
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+void ULCOPhoneOverlayWidget::BeginFadeToBlack(float Duration)
+{
+	BackdropFadeDuration = Duration;
+	BackdropFadeElapsed = 0.f;
+	SetFadeOpacity(Duration > 0.f ? 0.f : 1.f);
+}
+
+void ULCOPhoneOverlayWidget::ShowSaveSuccess(bool bKeepBlackAfterNotice)
+{
+	if (!Background || SaveBadge) return;
+	bKeepBlackAfterSaveNotice = bKeepBlackAfterNotice;
+
+	SaveBadge = WidgetTree->ConstructWidget<UHorizontalBox>();
+	SaveCheck = MakeText(FText::AsCultureInvariant(TEXT("\u2713")), nullptr, 24.f, 1.f);
+	SaveCheck->SetColorAndOpacity(FLinearColor(0.92f, 0.80f, 0.58f));
+	FontBody = LoadObject<UObject>(nullptr, TEXT("/Game/UI/Common/Fonts/NanumMyeongjo_Font.NanumMyeongjo_Font"));
+	SaveLabel = MakeText(ResolveUIText(TEXT("PHONE_SAVE_COMPLETED"),
+		NSLOCTEXT("LCOPhoneOverlay", "SaveCompleted", "저장됨")), FontBody.Get(), 20.f, 1.f);
+	SaveBadge->AddChildToHorizontalBox(SaveCheck)->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+	SaveBadge->AddChildToHorizontalBox(SaveLabel)->SetVerticalAlignment(VAlign_Center);
+	SaveCheck->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	SaveBadge->SetRenderOpacity(0.f);
+	Background->SetHorizontalAlignment(HAlign_Right);
+	Background->SetVerticalAlignment(VAlign_Top);
+	Background->SetPadding(FMargin(32.f, 30.f));
+	Background->SetContent(SaveBadge);
+}
+
 FText ULCOPhoneOverlayWidget::ResolveUIText(const TCHAR* Key, const FText& Fallback) const
 {
 	const UGameInstance* GameInstance = GetGameInstance();
@@ -580,7 +788,9 @@ FText ULCOPhoneOverlayWidget::ResolveKeyText(FName MappingName, const FKey& Defa
 UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* FontObject, float Size, float Alpha)
 {
 	UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>();
-	Block->SetText(Text);
+	FString Display = Text.ToString();
+	// Tutorial CSV rows may contain explicit line breaks without spanning physical rows.
+	Block->SetText(Display.ReplaceInline(TEXT("\\n"), TEXT("\n")) > 0 ? FText::FromString(Display) : Text);
 	FSlateFontInfo Font = Block->GetFont();
 	if (FontObject)
 	{
@@ -596,13 +806,20 @@ UTextBlock* ULCOPhoneOverlayWidget::MakeText(const FText& Text, const UObject* F
 
 UWidget* ULCOPhoneOverlayWidget::MakeKeyCap(const FText& Label)
 {
+	// 패드 모드: 패드 버튼 글자면 버튼 그림으로 (패드 종류 설정에 맞춤)
+	FKey PadKey;
+	if (LCOControlHints::UsesGamepad(this) && ULCOGamepadGlyph::FindKeyForLabel(Label, PadKey))
+	{
+		return ULCOGamepadGlyph::Create(WidgetTree, PadKey, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f));
+	}
+
 	UBorder* Cap = WidgetTree->ConstructWidget<UBorder>();
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 	Brush.TintColor = FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.05f));
-	Brush.OutlineSettings.CornerRadii = FVector4(6.f, 6.f, 6.f, 6.f);
-	Brush.OutlineSettings.Color = FSlateColor(FLinearColor::White);
-	Brush.OutlineSettings.Width = 1.5f;
+	Brush.OutlineSettings.CornerRadii = FVector4(2.f, 2.f, 2.f, 2.f);
+	Brush.OutlineSettings.Color = FSlateColor(LCOModalStyle::Line);
+	Brush.OutlineSettings.Width = 1.f;
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 	Cap->SetBrush(Brush);
 	Cap->SetPadding(FMargin(10.f, 1.f));
@@ -640,12 +857,15 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 	Pictogram->SetPicto(Picto);
 	TileSize->SetContent(Pictogram);
 	Tile->AddChildToOverlay(TileSize);
-	UTextBlock* NumberText = MakeText(FText::FromString(FString::Printf(TEXT("%02d"), Number)), FontBody, 9.f, 0.55f);
-	if (UOverlaySlot* NumSlot = Tile->AddChildToOverlay(NumberText))
+	if (Picto != ELCOTutorialPicto::SavePhone)
 	{
-		NumSlot->SetHorizontalAlignment(HAlign_Left);
-		NumSlot->SetVerticalAlignment(VAlign_Top);
-		NumSlot->SetPadding(FMargin(8.f, -4.f, 0.f, 0.f));
+		UTextBlock* NumberText = MakeText(FText::FromString(FString::Printf(TEXT("%02d"), Number)), FontBody, 9.f, 0.55f);
+		if (UOverlaySlot* NumSlot = Tile->AddChildToOverlay(NumberText))
+		{
+			NumSlot->SetHorizontalAlignment(HAlign_Left);
+			NumSlot->SetVerticalAlignment(VAlign_Top);
+			NumSlot->SetPadding(FMargin(8.f, -4.f, 0.f, 0.f));
+		}
 	}
 	if (UVerticalBoxSlot* TileSlot = Step->AddChildToVerticalBox(Tile))
 	{
@@ -672,7 +892,7 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 		RowSlot->SetPadding(FMargin(0.f, 18.f, 0.f, 6.f));
 	}
 
-	UTextBlock* CaptionText = MakeText(Caption, FontTitle, 14.f, 1.f);
+	UTextBlock* CaptionText = MakeText(Caption, FontTitle, 17.f, 1.f);
 	CaptionText->SetAutoWrapText(true);
 	if (UVerticalBoxSlot* CapSlot = Step->AddChildToVerticalBox(CaptionText))
 	{
@@ -681,7 +901,7 @@ UWidget* ULCOPhoneOverlayWidget::MakeStep(int32 Number, ELCOTutorialPicto Picto,
 
 	if (!Sub.IsEmpty())
 	{
-		UTextBlock* SubText = MakeText(Sub, FontPen, 18.f, 0.55f);
+		UTextBlock* SubText = MakeText(Sub, FontBody, 15.f, 0.75f);
 		SubText->SetAutoWrapText(true);
 		if (UVerticalBoxSlot* SubSlot = Step->AddChildToVerticalBox(SubText))
 		{
@@ -717,7 +937,7 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 		FText Caption;
 		FText Sub;
 	};
-	auto Label = [this](const FText& Text) -> UWidget* { return MakeText(Text, FontPen, 18.f, 0.55f); };
+	auto Label = [this](const FText& Text) -> UWidget* { return MakeText(Text, FontBody, 14.f, 0.68f); };
 	auto Text = [this](const TCHAR* Key, const FText& Fallback) { return ResolveUIText(Key, Fallback); };
 
 	int32 PageIndex = 0;
@@ -726,19 +946,30 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 	if (TutorialId == FName(TEXT("Sense")))
 	{
 		PageIndex = 1;
-		Title = Text(TEXT("PHONE_TUT_SENSE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Sense", "감각 능력"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		const ULCOSenseComponent* Sense = Player ? Player->GetSenseComponent() : nullptr;
+		if (!Sense)
+		{
+			Sense = GetDefault<ULCOSenseComponent>();
+		}
+
+		Title = Text(TEXT("PHONE_TUT_SENSE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Sense", "직감"));
 		Steps.Add({ ELCOTutorialPicto::SenseHold,
-			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "1초 홀드"))) },
-			Text(TEXT("PHONE_TUT_SENSE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Cap", "숨을 고르고 집중")),
-			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "체력이 가득할 때만 쓸 수 있다")) });
+			{ MakeKeyCap(ResolveKeyText(TEXT("Sense"), EKeys::Tab)), Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_1_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Key", "{0}초간 누르기")),
+				FText::AsNumber(Sense->GetSenseHoldTime()))) },
+			Text(TEXT("PHONE_TUT_SENSE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Cap", "직감 사용하기")),
+			Text(TEXT("PHONE_TUT_SENSE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense1Sub", "스태미나가 충분할 때\n사용할 수 있습니다.")) });
 		Steps.Add({ ELCOTutorialPicto::SenseActive,
-			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "감각 발동"))) },
-			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "파동이 닿은 단서와 소모품이 빛남")),
-			Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 곳부터 10초 동안 표시")) });
+			{ Label(Text(TEXT("PHONE_TUT_SENSE_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Key", "주변 탐색"))) },
+			Text(TEXT("PHONE_TUT_SENSE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Cap", "단서와 아이템 찾기")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense2Sub", "가까운 대상부터 표시됩니다.\n{0}초 뒤 서서히 사라집니다.")),
+				FText::AsNumber(Sense->GetSenseRevealDuration())) });
 		Steps.Add({ ELCOTutorialPicto::SenseCharges,
-			{ Label(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 3회"))) },
-			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "쓸 때마다 체력을 모두 소모")),
-			Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "90초마다 1회 회복")) });
+			{ Label(FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Key", "최대 {0}회")),
+				FText::AsNumber(Sense->GetMaxSenseCharges()))) },
+			Text(TEXT("PHONE_TUT_SENSE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Cap", "사용 횟수 회복")),
+			FText::Format(Text(TEXT("PHONE_TUT_SENSE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Sense3Sub", "쓸 때마다 스태미나를 소모합니다.\n{0}초마다 1회 회복됩니다.")),
+				FText::AsNumber(Sense->GetSenseRechargeInterval())) });
 	}
 	else if (TutorialId == FName(TEXT("Notebook")))
 	{
@@ -748,45 +979,154 @@ void ULCOPhoneOverlayWidget::ConfigureTutorial(FName TutorialId, bool bPhoneCall
 			Text(TEXT("NOTEBOOK_CLUES"), NSLOCTEXT("LCOPhoneTutorial", "Clues", "단서")),
 			Text(TEXT("NOTEBOOK_TESTIMONIES"), NSLOCTEXT("LCOPhoneTutorial", "Testimonies", "증언")),
 			Text(TEXT("NOTEBOOK_PHOTOS"), NSLOCTEXT("LCOPhoneTutorial", "Photos", "사진")));
+		Steps.Add({ ELCOTutorialPicto::NotebookOpen,
+			{ MakeKeyCap(ResolveKeyText(TEXT("Notebook"), EKeys::J)) },
+			Text(TEXT("PHONE_TUT_NOTEBOOK_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Cap", "수첩 열기")),
+			Text(TEXT("PHONE_TUT_NOTEBOOK_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Sub", "목표 탭에서 현재 조사 목표를\n확인하세요.")) });
+		Steps.Add({ ELCOTutorialPicto::NotebookRecord,
+			{ Label(Kinds) },
+			Text(TEXT("PHONE_TUT_NOTEBOOK_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Cap", "조사 기록 다시 보기")),
+			Text(TEXT("PHONE_TUT_NOTEBOOK_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Sub", "모은 단서와 증언·사진이\n각 탭에 기록됩니다.")) });
+		// 단서 조합은 산책로 조합 연습(Combine 카드)에서 따로 알려줌
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::CombineTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_COMBINE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "CombineTitle", "단서 조합"));
 		const FText CombineTab = FText::Format(
 			Text(TEXT("PHONE_TUT_TAB_FORMAT"), NSLOCTEXT("LCOPhoneTutorial", "TabFormat", "{0} 탭")),
 			Text(TEXT("NOTEBOOK_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "Combine", "조합")));
-		Steps.Add({ ELCOTutorialPicto::NotebookOpen,
-			{ MakeKeyCap(ResolveKeyText(TEXT("Notebook"), EKeys::J)) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Cap", "언제든 수첩 열기")),
-			Text(TEXT("PHONE_TUT_NOTEBOOK_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook1Sub", "목표도 여기서 확인")) });
 		Steps.Add({ ELCOTutorialPicto::NotebookRecord,
-			{ Label(Kinds) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Cap", "얻은 정보는 자동으로 기록")),
-			Text(TEXT("PHONE_TUT_NOTEBOOK_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Notebook2Sub", "탭을 넘기며 다시 살펴보기")) });
-		Steps.Add({ ELCOTutorialPicto::NotebookCombine,
 			{ Label(CombineTab) },
-			Text(TEXT("PHONE_TUT_NOTEBOOK_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Notebook3Cap", "두 단서를 실로 이어 추리")),
-			FText::GetEmpty() });
+			Text(TEXT("PHONE_TUT_COMBINE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Combine1Cap", "조합 탭 열기")),
+			Text(TEXT("PHONE_TUT_COMBINE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Combine1Sub", "수첩의 조합 탭을 누르세요.")) });
+		Steps.Add({ ELCOTutorialPicto::NotebookCombine,
+			{ Label(Text(TEXT("NOTEBOOK_DEDUCTION_COMBINE"), NSLOCTEXT("LCOPhoneTutorial", "CombineButton", "연결하기"))) },
+			Text(TEXT("PHONE_TUT_COMBINE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Combine2Cap", "단서 두 개 연결")),
+			Text(TEXT("PHONE_TUT_COMBINE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Combine2Sub", "사고 경위서와 현장 사진을 골라\n연결하세요.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::MoveTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_MOVE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "MoveTitle", "이동"));
+		const bool bPad = LCOControlHints::UsesGamepad(this);
+		// 걷기: WASD / 왼쪽 스틱
+		TArray<UWidget*> WalkKeys;
+		if (bPad)
+		{
+			WalkKeys.Add(ULCOGamepadGlyph::Create(WidgetTree, EKeys::Gamepad_Left2D, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f)));
+		}
+		else
+		{
+			for (const TCHAR* Letter : { TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D") })
+			{
+				WalkKeys.Add(MakeKeyCap(FText::AsCultureInvariant(Letter)));
+			}
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveWalk, WalkKeys,
+			Text(TEXT("PHONE_TUT_MOVE_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move1Cap", "걷기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_1_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move1SubPad", "왼쪽 스틱을 기울여\n원하는 방향으로 걷습니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move1Sub", "원하는 방향으로\n걸어 다닐 수 있습니다.")) });
+		// 달리기: Shift 홀드 / 달리기 버튼
+		TArray<UWidget*> SprintKeys = { MakeKeyCap(ResolveKeyText(TEXT("Sprint"), EKeys::LeftShift)) };
+		SprintKeys.Add(Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))));
+		Steps.Add({ ELCOTutorialPicto::MoveSprint, SprintKeys,
+			Text(TEXT("PHONE_TUT_MOVE_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move2Cap", "달리기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_2_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move2SubPad", "걷는 중 왼쪽 스틱을 누르고 있으면\n달립니다. 스태미나를 소모합니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move2Sub", "달리는 동안\n스태미나를 소모합니다.")) });
+		// 둘러보기: 마우스 / 오른쪽 스틱
+		TArray<UWidget*> LookKeys;
+		if (bPad)
+		{
+			LookKeys.Add(ULCOGamepadGlyph::Create(WidgetTree, EKeys::Gamepad_Right2D, 42.f, FLinearColor(1.f, 1.f, 1.f, 0.95f)));
+		}
+		else
+		{
+			LookKeys.Add(MakeKeyCap(Text(TEXT("PHONE_TUT_KEY_MOUSE"), NSLOCTEXT("LCOPhoneTutorial", "KeyMouse", "마우스"))));
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveLook, LookKeys,
+			Text(TEXT("PHONE_TUT_MOVE_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Move3Cap", "둘러보기")),
+			bPad ? Text(TEXT("PHONE_TUT_MOVE_3_SUB_PAD"), NSLOCTEXT("LCOPhoneTutorial", "Move3SubPad", "오른쪽 스틱으로\n시점을 돌립니다."))
+				: Text(TEXT("PHONE_TUT_MOVE_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Move3Sub", "마우스로\n시점을 돌립니다.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::CrouchTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_CROUCH_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "CrouchTitle", "앉기"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		TArray<UWidget*> CrouchKeys = { MakeKeyCap(ResolveKeyText(TEXT("Crouch"), EKeys::C)) };
+		// 누르고 있는 동안만 앉는 설정이면 "홀드"
+		if (Player && !Player->IsToggleCrouch())
+		{
+			CrouchKeys.Add(Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))));
+		}
+		Steps.Add({ ELCOTutorialPicto::MoveCrouch, CrouchKeys,
+			Text(TEXT("PHONE_TUT_CROUCH_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Crouch1Cap", "자세 낮추기")),
+			Text(TEXT("PHONE_TUT_CROUCH_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Crouch1Sub", "몸을 낮추면 낮은 곳의 물건을\n집기 쉬워집니다.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::PhoneSaveTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_SAVE_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "SaveTitle", "저장하기"));
+		Steps.Add({ ELCOTutorialPicto::SavePhone,
+			{ MakeKeyCap(ResolveKeyText(TEXT("Interact"), EKeys::F)) },
+			Text(TEXT("PHONE_TUT_SAVE_CAP"), NSLOCTEXT("LCOPhoneTutorial", "SaveCap", "전화기로 저장")),
+			Text(TEXT("PHONE_TUT_SAVE_SUB"), NSLOCTEXT("LCOPhoneTutorial", "SaveSub",
+				"「회사에 전화한다」를 선택하세요.\n이어서 저장 슬롯을 고르세요.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::FlashlightTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_FLASHLIGHT_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Flashlight", "손전등"));
+		Steps.Add({ ELCOTutorialPicto::FlashlightBeam,
+			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)),
+				Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))) },
+			Text(TEXT("PHONE_TUT_FLASHLIGHT_CAP"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightCap", "손전등 켜기")),
+			Text(TEXT("PHONE_TUT_FLASHLIGHT_SUB"), NSLOCTEXT("LCOPhoneTutorial", "FlashlightSub",
+				"퀵슬롯에서 손전등을 고르고\n키를 놓아 켜세요.\n같은 조작으로 끌 수 있습니다.")) });
+	}
+	else if (TutorialId == ULCOTutorialSubsystem::UVLightTutorialId)
+	{
+		Title = Text(TEXT("PHONE_TUT_UV_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "UV", "자외선 손전등"));
+		const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(GetOwningPlayerPawn());
+		const ULCOQuickSlotComponent* QuickSlot = Player ? Player->GetQuickSlot() : nullptr;
+		const bool bHasNormalLight = QuickSlot && QuickSlot->HasFlashlight();
+		const FText QuickSlotKey = ResolveKeyText(TEXT("QuickSlot"), EKeys::Q);
+		const FText ModeKey = LCOControlHints::UsesGamepad(this)
+			? LCOControlHints::GetGamepadActionLabel(this, TEXT("PadLight"))
+			: Text(TEXT("PHONE_TUT_UV_MOUSE_WHEEL"), NSLOCTEXT("LCOPhoneTutorial", "UVMouseWheel", "마우스 휠"));
+		Steps.Add({ ELCOTutorialPicto::FlashlightBeam,
+			{ MakeKeyCap(bHasNormalLight ? ModeKey : QuickSlotKey) },
+			Text(TEXT("PHONE_TUT_UV_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "UV1Cap", "자외선 켜기")),
+			bHasNormalLight
+				? Text(TEXT("PHONE_TUT_UV_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "UV1Sub",
+					"퀵슬롯에서 손전등을 켠 뒤\n조명 모드를 UV로 전환하세요."))
+				: Text(TEXT("PHONE_TUT_UV_1_SUB_ONLY"), NSLOCTEXT("LCOPhoneTutorial", "UV1SubOnly",
+					"퀵슬롯을 길게 눌러 손전등을\n고른 뒤 키를 놓으세요.")) });
+		Steps.Add({ ELCOTutorialPicto::UVTrace,
+			{ Label(Text(TEXT("PHONE_TUT_UV_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "UV2Key", "빛 비추기"))) },
+			Text(TEXT("PHONE_TUT_UV_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "UV2Cap", "숨은 흔적 찾기")),
+			Text(TEXT("PHONE_TUT_UV_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "UV2Sub",
+				"의심스러운 곳에 자외선을 비춰\n숨은 글씨나 흔적을 찾아보세요.")) });
 	}
 	else	// Camera (기본)
 	{
 		PageIndex = 0;
 		Title = Text(TEXT("PHONE_TUT_CAMERA_TITLE"), NSLOCTEXT("LCOPhoneTutorial", "Camera", "카메라"));
 		Steps.Add({ ELCOTutorialPicto::CameraWheel,
-			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)), Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "꾹"))) },
-			Text(TEXT("PHONE_TUT_CAMERA_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Cap", "휠에서 카메라 선택")),
-			Text(TEXT("PHONE_TUT_CAMERA_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Sub", "방향을 고르고 떼면 장착")) });
+			{ MakeKeyCap(ResolveKeyText(TEXT("QuickSlot"), EKeys::Q)), Label(Text(TEXT("PHONE_TUT_HOLD"), NSLOCTEXT("LCOPhoneTutorial", "Hold", "홀드"))) },
+			Text(TEXT("PHONE_TUT_CAMERA_1_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Cap", "카메라 장착")),
+			Text(TEXT("PHONE_TUT_CAMERA_1_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera1Sub", "퀵슬롯에서 카메라를 고르고\n키를 놓아 장착하세요.")) });
 		Steps.Add({ ELCOTutorialPicto::CameraAim,
 			{ Label(Text(TEXT("PHONE_TUT_CAMERA_2_KEY"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Key", "단서에 조준"))) },
-			Text(TEXT("PHONE_TUT_CAMERA_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Cap", "초점선이 맞물리면 촬영 가능")),
-			Text(TEXT("PHONE_TUT_CAMERA_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Sub", "찍을 곳이면 프레임이 밝아진다")) });
+			Text(TEXT("PHONE_TUT_CAMERA_2_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Cap", "촬영할 단서 찾기")),
+			Text(TEXT("PHONE_TUT_CAMERA_2_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera2Sub", "프레임이 밝아지면\n촬영할 수 있습니다.")) });
 		Steps.Add({ ELCOTutorialPicto::CameraShot,
 			{ MakeKeyCap(ResolveKeyText(TEXT("Capture"), EKeys::LeftMouseButton)) },
-			Text(TEXT("PHONE_TUT_CAMERA_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Cap", "촬영하면 수첩 사진에 기록")),
-			Text(TEXT("PHONE_TUT_CAMERA_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Sub", "찍은 뒤엔 잠시 필름 감는 중")) });
+			Text(TEXT("PHONE_TUT_CAMERA_3_CAP"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Cap", "증거 사진 찍기")),
+			Text(TEXT("PHONE_TUT_CAMERA_3_SUB"), NSLOCTEXT("LCOPhoneTutorial", "Camera3Sub", "찍은 증거는 수첩의\n사진 탭에 기록됩니다.")) });
 	}
 	// 통화 카드는 감각 1장, 카메라·수첩은 단독 팝업이라 페이지 표시 없음
 	constexpr int32 PageCount = 1;
 
 	// ---- 카드 ----
 	USizeBox* Card = WidgetTree->ConstructWidget<USizeBox>();
-	Card->SetWidthOverride(1040.f);
+	Card->SetWidthOverride(320.f * Steps.Num() + 80.f);
 	Background->SetContent(Card);
 	UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
 	Card->SetContent(Content);
@@ -910,10 +1250,11 @@ void ULCOPhoneOverlayWidget::SetHoldProgress(float Progress)
 // =====================================================================
 // 단독 팝업 (카메라·수첩 튜토리얼): 카드가 직접 F 홀드를 받아 닫힘
 // =====================================================================
-void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete)
+void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWaitRelease, FSimpleDelegate InOnHoldComplete, bool bFinishOnRelease)
 {
 	bStandalone = true;
 	bStandaloneWaitRelease = bWaitRelease;
+	bStandaloneFinishOnRelease = bFinishOnRelease;
 	bStandaloneHolding = false;
 	bStandaloneDone = false;
 	StandaloneHoldSeconds = FMath::Max(0.01f, InHoldSeconds);
@@ -927,6 +1268,26 @@ void ULCOPhoneOverlayWidget::BeginStandaloneHold(float InHoldSeconds, bool bWait
 void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (BackdropFadeDuration > 0.f)
+	{
+		BackdropFadeElapsed += InDeltaTime;
+		SetFadeOpacity(Smooth(BackdropFadeElapsed / BackdropFadeDuration));
+		if (BackdropFadeElapsed >= BackdropFadeDuration) BackdropFadeDuration = 0.f;
+	}
+	if (SaveBadge)
+	{
+		SaveSuccessElapsed += InDeltaTime;
+		const float Intro = Smooth(SaveSuccessElapsed / 0.22f);
+		SaveBadge->SetRenderOpacity(Intro);
+		SaveLabel->SetRenderOpacity(Smooth((SaveSuccessElapsed - 0.08f) / 0.18f));
+		const float CheckScale = FMath::Lerp(0.65f, 1.f, Intro) + 0.14f * FMath::Sin(PI * Intro);
+		SaveCheck->SetRenderScale(FVector2D(CheckScale, CheckScale));
+		constexpr float ReturnFadeSeconds = 0.45f;
+		const float Fade = Smooth((SaveSuccessDuration - SaveSuccessElapsed) / ReturnFadeSeconds);
+		if (bKeepBlackAfterSaveNotice) SaveBadge->SetRenderOpacity(Intro * Fade);
+		else SetFadeOpacity(Fade);
+		return;
+	}
 	const bool bWasReady = IsTutorialInputReady();
 	UpdateTutorialFade(InDeltaTime);
 	// Do not count a fade-completion frame toward a hold.
@@ -940,7 +1301,7 @@ void ULCOPhoneOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	{
 		bStandaloneDone = true;
 		bStandaloneHolding = false;
-		OnStandaloneHoldComplete.ExecuteIfBound();
+		if (!bStandaloneFinishOnRelease) OnStandaloneHoldComplete.ExecuteIfBound();
 	}
 }
 
@@ -972,6 +1333,11 @@ FReply ULCOPhoneOverlayWidget::NativeOnKeyUp(const FGeometry& InGeometry, const 
 		bStandaloneHolding = false;
 		StandaloneHeldSeconds = 0.f;
 		if (!bStandaloneDone) SetHoldProgress(0.f);
+		else if (bStandaloneFinishOnRelease)
+		{
+			bStandaloneFinishOnRelease = false;
+			OnStandaloneHoldComplete.ExecuteIfBound();
+		}
 	}
 	return FReply::Handled();
 }

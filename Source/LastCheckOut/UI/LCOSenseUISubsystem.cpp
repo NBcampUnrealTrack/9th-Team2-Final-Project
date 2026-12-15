@@ -208,6 +208,7 @@ void ULCOSenseUISubsystem::BindToPawn(APawn* Pawn)
 	{
 		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
 		Character->GetSenseComponent()->OnSenseUsed.AddDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseWaveFinished.AddUniqueDynamic(this, &ThisClass::HandleSenseWaveFinished);
 		UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] Bound OnSenseUsed to %s"), *GetNameSafe(Character));
 	}
 
@@ -222,6 +223,7 @@ void ULCOSenseUISubsystem::UnbindFromCharacter()
 	if (ALCOPlayerCharacter* Character = BoundCharacter.Get(); Character && Character->GetSenseComponent())
 	{
 		Character->GetSenseComponent()->OnSenseUsed.RemoveDynamic(this, &ThisClass::HandleSenseUsed);
+		Character->GetSenseComponent()->OnSenseWaveFinished.RemoveDynamic(this, &ThisClass::HandleSenseWaveFinished);
 	}
 
 	BoundCharacter.Reset();
@@ -365,9 +367,11 @@ void ULCOSenseUISubsystem::HandleSenseUsed(bool bSuccess)
 {
 	UE_LOG(LogTemp, Log, TEXT("[LCOSenseUISubsystem] OnSenseUsed received. Success=%s"), bSuccess ? TEXT("true") : TEXT("false"));
 	StartSensePostProcessEffect();
+}
 
-	// 파동이 감지할 대상이 없을 때만 독백을 표시한다.
-	if (!bSuccess && !SenseFailMonologueKey.IsNone())
+void ULCOSenseUISubsystem::HandleSenseWaveFinished(bool bRevealedTarget)
+{
+	if (!bRevealedTarget && !SenseFailMonologueKey.IsNone())
 	{
 		ULCOMonologueSubsystem::ShowMonologueByKey(BoundPlayerController.Get(), SenseFailMonologueKey);
 	}
@@ -707,7 +711,7 @@ void ULCOSenseUISubsystem::UpdateSenseRevealGrading(float DeltaTime)
 {
 	const ALCOPlayerCharacter* Character = BoundCharacter.Get();
 	const ULCOSenseComponent* Sense = Character ? Character->GetSenseComponent() : nullptr;
-	constexpr float HoldDesaturation = 0.82f;
+	constexpr float HoldDesaturation = 1.f;
 	const float Target = Sense && Sense->HasRevealedTargetsInHold() ? HoldDesaturation : 0.f;
 	const float FadeDuration = Sense ? Sense->GetRevealFadeDuration() : 3.f;
 	const float Rate = Target > 0.f ? 3.5f : HoldDesaturation / FadeDuration;
@@ -756,6 +760,39 @@ void ULCOSenseUISubsystem::Tick(float DeltaTime)
 {
 	UpdateSensePostProcessEffect(DeltaTime);
 	UpdateSenseRevealGrading(DeltaTime);
+	if (bPhotoCaptureSuppressed)
+	{
+		// 촬영 콜백이 오지 않아도 1초 뒤에는 원래대로
+		if (FPlatformTime::Seconds() > PhotoSuppressUntil) SetPhotoCaptureSuppressed(false);
+		else ApplyPhotoCaptureSuppression();
+	}
+}
+
+void ULCOSenseUISubsystem::SetPhotoCaptureSuppressed(bool bSuppressed)
+{
+	bPhotoCaptureSuppressed = bSuppressed;
+	if (bSuppressed) PhotoSuppressUntil = FPlatformTime::Seconds() + 1.0;
+	ApplyPhotoCaptureSuppression();
+}
+
+void ULCOSenseUISubsystem::ApplyPhotoCaptureSuppression()
+{
+	// 카메라에 붙은 직감 효과 두 가지(파동 / 회색 시야)의 섞는 비율만 바꿈 (끝나면 원래 값으로)
+	for (UCameraComponent* Camera : { SensePostProcessCameraComponent.Get(), SenseRevealGradingCamera.Get() })
+	{
+		if (!Camera) continue;
+		for (FWeightedBlendable& Blendable : Camera->PostProcessSettings.WeightedBlendables.Array)
+		{
+			if (SensePostProcessMID && Blendable.Object == SensePostProcessMID)
+			{
+				Blendable.Weight = bPhotoCaptureSuppressed ? 0.f : (CurrentEffectStrength > 0.f ? 1.f : 0.f);
+			}
+			else if (SenseRevealGradingMID && Blendable.Object == SenseRevealGradingMID)
+			{
+				Blendable.Weight = bPhotoCaptureSuppressed ? 0.f : 1.f;
+			}
+		}
+	}
 }
 
 TStatId ULCOSenseUISubsystem::GetStatId() const

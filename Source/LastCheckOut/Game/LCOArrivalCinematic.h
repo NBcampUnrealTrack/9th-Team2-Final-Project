@@ -131,6 +131,10 @@ private:
 	bool bTaxiDialogueFinished = false;
 	bool bBlendStarted = false;
 	bool bEndDialogueStarted = false;
+	// 택시 대화 안에서 마지막 대사(TaxiEndLineNode)까지 이어서 나왔으면 따로 끝 대사를 띄우지 않음
+	// (대화창이 닫혔다 다시 열리는 사이 틈이 없게)
+	bool bTaxiShowedEndLine = false;
+	FName TaxiEndLineNode = TEXT("ARRIVAL_01_06");
 	bool bPlayerLocked = false;
 
 	FTimerHandle StepTimer;

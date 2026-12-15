@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Interaction/LCOInteractComponent.h"
 #include "Interaction/LCOInspectSpot.h"
+#include "Interaction/LCOSwitch.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/LCOPlayerCharacter.h"
 #include "Sound/SoundBase.h"
@@ -483,6 +484,13 @@ void ALCOPassingFigureScare::HandleAfterDialogueFinished(FName FinishedDialogueI
 
 void ALCOPassingFigureScare::EndSequence()
 {
+	for (ALCOSwitch* Switch : BlackoutLightSwitches)
+	{
+		if (IsValid(Switch))
+		{
+			Switch->SyncState(false);
+		}
+	}
 	ViewFocus->StopFocus();
 }
 

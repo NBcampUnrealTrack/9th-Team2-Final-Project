@@ -4,6 +4,7 @@
 #include "LCOEndingRouteWidget.generated.h"
 
 class SButton;
+class SScrollBox;
 class UFont;
 
 UCLASS()
@@ -28,9 +29,11 @@ protected:
 private:
 	FText Text(FName Key, const FText& Fallback) const;
 	FText EntryTitle(FName Entry) const;
+	FText EndingTitle(FName ID) const;
 	TSharedRef<SWidget> BuildRoute(const FSlateFontInfo& BodyFont, const FSlateFontInfo& HeadingFont);
 	TSharedPtr<SButton> NavigationTarget(int32 Step, int32 UserIndex) const;
 	void FocusCurrentPage();
+	void PanRoute(float Delta);
 	UFUNCTION()
 	void HandleLoadingFinished(bool bSuccess);
 	FReply TogglePage();
@@ -41,6 +44,7 @@ private:
 
 	FName EndingID;
 	TSharedPtr<SButton> BackButton;
+	TSharedPtr<SScrollBox> RouteScrollBox;
 	TArray<TSharedPtr<SButton>> OptionButtons;
 	bool bShowingOptions = false;
 	bool bLeaving = false;

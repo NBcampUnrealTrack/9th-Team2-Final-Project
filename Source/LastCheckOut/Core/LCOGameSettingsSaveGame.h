@@ -51,4 +51,8 @@ public:
 
 	UPROPERTY()
 	TMap<FName, FKey> GamepadBindings;
+
+	// 패드 버튼 표시 방식 (0 Xbox, 1 PlayStation, 2 Nintendo)
+	UPROPERTY()
+	uint8 GamepadStyle = 0;
 };

@@ -21,6 +21,7 @@
 #include "Player/LCOPlayerInteractionComponent.h"
 #include "Player/LCOStaminaComponent.h"
 #include "UI/LCOStaminaBarWidget.h"
+#include "UI/LCOQuickKeyHintWidget.h"
 #include "TimerManager.h"
 #include "UI/LCOInteractionWidget.h"
 #include "UI/LCOUIWidgetLookup.h"
@@ -168,7 +169,8 @@ void ULCOInteractionPromptSubsystem::HandleSprintStateChanged(bool bIsSprinting)
 void ULCOInteractionPromptSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
 	if ((InteractionWidget && InteractionWidget->GetWorld() == World)
-		|| (StaminaBarWidget && StaminaBarWidget->GetWorld() == World))
+		|| (StaminaBarWidget && StaminaBarWidget->GetWorld() == World)
+		|| (QuickKeyHintWidget && QuickKeyHintWidget->GetWorld() == World))
 	{
 		CleanupInteractionPrompt();
 	}
@@ -234,6 +236,8 @@ void ULCOInteractionPromptSubsystem::CleanupInteractionPrompt()
 	LegacyStaminaSearchCooldown = 0.f;
 	if (IsValid(StaminaBarWidget)) StaminaBarWidget->RemoveFromParent();
 	StaminaBarWidget = nullptr;
+	if (IsValid(QuickKeyHintWidget)) QuickKeyHintWidget->RemoveFromParent();
+	QuickKeyHintWidget = nullptr;
 	StaminaWidgetStatus = TEXT("CleanedUp");
 
 	if (!IsValid(InteractionWidget))
@@ -446,6 +450,33 @@ void ULCOInteractionPromptSubsystem::EnsureStaminaBarWidget()
 	}
 }
 
+void ULCOInteractionPromptSubsystem::EnsureQuickKeyHintWidget()
+{
+	APlayerController* PlayerController = BoundPlayerController.Get();
+	if (!PlayerController || !PlayerController->IsLocalPlayerController() || !ShouldCreateInteractionPromptForWorld(PlayerController->GetWorld()))
+	{
+		return;
+	}
+	// 플레이어 캐릭터가 있는 맵에서만 (메인 메뉴 등 제외)
+	if (!Cast<ALCOPlayerCharacter>(PlayerController->GetPawn()))
+	{
+		return;
+	}
+	if (IsValid(QuickKeyHintWidget) && (QuickKeyHintWidget->GetOwningPlayer() != PlayerController || QuickKeyHintWidget->GetWorld() != PlayerController->GetWorld()))
+	{
+		QuickKeyHintWidget->RemoveFromParent();
+		QuickKeyHintWidget = nullptr;
+	}
+	if (!IsValid(QuickKeyHintWidget))
+	{
+		QuickKeyHintWidget = CreateWidget<ULCOQuickKeyHintWidget>(PlayerController, ULCOQuickKeyHintWidget::StaticClass());
+	}
+	if (QuickKeyHintWidget && !QuickKeyHintWidget->IsInViewport())
+	{
+		QuickKeyHintWidget->AddToPlayerScreen(5);
+	}
+}
+
 void ULCOInteractionPromptSubsystem::RefreshStaminaBar()
 {
 	EnsureStaminaBarWidget();
@@ -593,7 +624,7 @@ bool ULCOInteractionPromptSubsystem::IsInteractionPromptSuppressed() const
 	return false;
 }
 
-bool ULCOInteractionPromptSubsystem::IsPlayerInDirectControl() const
+bool ULCOInteractionPromptSubsystem::IsPlayerInDirectControl(bool bAllowCameraMode) const
 {
 	const UWorld* World = GetWorld();
 	if (!World || !World->IsGameWorld() || IsInteractionPromptSuppressed())
@@ -636,7 +667,7 @@ bool ULCOInteractionPromptSubsystem::IsPlayerInDirectControl() const
 	if (const ULCOCameraUISubsystem* CameraUI = LocalPlayer->GetSubsystem<ULCOCameraUISubsystem>())
 	{
 		const ULCOCameraUIWidget* CameraWidget = CameraUI->GetCameraUIWidget();
-		if (CameraWidget && CameraWidget->IsCameraMode())
+		if (CameraWidget && CameraWidget->IsCameraMode() && !bAllowCameraMode)
 		{
 			return false;
 		}
@@ -681,6 +712,7 @@ bool ULCOInteractionPromptSubsystem::TickCrosshair(float DeltaTime)
 		if (!IsValid(StaminaProgressBar)) StaminaProgressBar = FindExistingStaminaBar(BoundPlayerController.Get());
 		if (IsValid(StaminaProgressBar)) StaminaProgressBar->SetVisibility(ESlateVisibility::Collapsed);
 		if (!IsValid(StaminaBarWidget) || !StaminaBarWidget->IsInViewport()) EnsureStaminaBarWidget();
+		if (!IsValid(QuickKeyHintWidget) || !QuickKeyHintWidget->IsInViewport()) EnsureQuickKeyHintWidget();
 	}
 
 	// Log from the subsystem ticker, so a missing, zero-sized or culled widget is still diagnosable.
@@ -724,6 +756,14 @@ bool ULCOInteractionPromptSubsystem::TickCrosshair(float DeltaTime)
 	}
 
 	const bool bDirectControl = IsPlayerInDirectControl();
+	if (IsValid(QuickKeyHintWidget))
+	{
+		// 달리는 중에도 숨김
+		const APlayerController* HintPC = LocalPlayer->GetPlayerController(GetWorld());
+		const ALCOPlayerCharacter* HintCharacter = HintPC ? Cast<ALCOPlayerCharacter>(HintPC->GetPawn()) : nullptr;
+		// 창(인벤토리 / 지도 / 옵션 등)이 열리거나 일시정지면 페이드 없이 바로 숨김
+		QuickKeyHintWidget->SetShown(bDirectControl && !(HintCharacter && HintCharacter->IsSprinting()), IsInteractionPromptSuppressed());
+	}
 
 	if (Crosshair)
 	{
@@ -739,7 +779,9 @@ bool ULCOInteractionPromptSubsystem::TickCrosshair(float DeltaTime)
 	{
 		if (ULCOSenseWidget* SenseWidget = SenseUI->GetSenseWidget())
 		{
-			const ESlateVisibility SenseWanted = bDirectControl ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden;
+			// 카메라 뷰파인더에서도 보이게 (직감으로 드러난 사진 대상 표시를 카메라로 보며 찍을 수 있게)
+			const bool bSenseVisible = bDirectControl || IsPlayerInDirectControl(true);
+			const ESlateVisibility SenseWanted = bSenseVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden;
 			if (SenseWidget->GetVisibility() != SenseWanted)
 			{
 				SenseWidget->SetVisibility(SenseWanted);

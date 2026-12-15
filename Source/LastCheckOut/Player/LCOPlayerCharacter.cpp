@@ -1,4 +1,5 @@
 #include "Player/LCOPlayerCharacter.h"
+#include "HAL/IConsoleManager.h"
 #include "Player/LCOPlayerController.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Player/LCOPlayerInteractionComponent.h"
@@ -23,7 +24,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Player/LCOFootstepComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -182,6 +185,9 @@ void ALCOPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 그래픽 설정이 바뀔 수 있으므로 1초마다 확인 (바뀔 때만 적용)
+	GetWorldTimerManager().SetTimer(HairCardsFallbackTimer, this, &ThisClass::RefreshHairCardsFallback, 1.f, true, 0.f);
+
 	// 웅크리기 설정 (BP에서 바꾼 값 반영)
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	GetCharacterMovement()->SetCrouchedHalfHeight(CrouchedHalfHeight);
@@ -215,7 +221,6 @@ void ALCOPlayerCharacter::BeginPlay()
 
 	// 버프 포스트 프로세스 등록 (강도 0으로 시작)
 	MoveSpeedBuffPostProcessMID = CreateBuffPostProcess(MoveSpeedBuffPostProcessMaterial);
-	MaxStaminaBuffPostProcessMID = CreateBuffPostProcess(MaxStaminaBuffPostProcessMaterial);
 	// 숨을 때 진행 중이던 행동 정리
 	HidingComponent->OnHidingChanged.AddUniqueDynamic(this, &ALCOPlayerCharacter::HandleHidingChanged);
 	// BP에서 바꾼 위치 반영, 시작은 꺼짐
@@ -232,7 +237,7 @@ void ALCOPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	
-	UpdateSprint();
+	UpdateSprint(DeltaSeconds);
 	UpdateBuffEffects(DeltaSeconds);
 	UpdateConversationTarget();
 	UpdateConversationFocus(DeltaSeconds);
@@ -350,7 +355,9 @@ void ALCOPlayerCharacter::SetupGamepadInput(UEnhancedInputComponent& Input)
 
 	UInputAction* GamepadSprint = NewObject<UInputAction>(GamepadMappingContext);
 	GamepadButtonActions.Add(TEXT("Sprint"), GamepadSprint);
-	Input.BindAction(GamepadSprint, ETriggerEvent::Started, this, &ThisClass::ToggleGamepadSprint);
+	Input.BindAction(GamepadSprint, ETriggerEvent::Started, this, &ThisClass::StartGamepadSprint);
+	Input.BindAction(GamepadSprint, ETriggerEvent::Completed, this, &ThisClass::StopGamepadSprint);
+	Input.BindAction(GamepadSprint, ETriggerEvent::Canceled, this, &ThisClass::StopGamepadSprint);
 
 	if (InteractAction)
 	{
@@ -429,7 +436,6 @@ void ALCOPlayerCharacter::MoveWithGamepad(const FInputActionValue& Value)
 void ALCOPlayerCharacter::StopGamepadMove()
 {
 	bGamepadMoveActive = false;
-	bGamepadSprint = false;
 }
 
 void ALCOPlayerCharacter::LookWithGamepad(const FInputActionValue& Value)
@@ -442,12 +448,14 @@ void ALCOPlayerCharacter::LookWithGamepad(const FInputActionValue& Value)
 	}
 }
 
-void ALCOPlayerCharacter::ToggleGamepadSprint()
+void ALCOPlayerCharacter::StartGamepadSprint()
 {
-	if (bGamepadMoveActive && !IsMoveInputIgnored())
-	{
-		bGamepadSprint = !bGamepadSprint;
-	}
+	bGamepadSprint = true;
+}
+
+void ALCOPlayerCharacter::StopGamepadSprint()
+{
+	bGamepadSprint = false;
 }
 
 // ---------- 이동 / 시점 입력 ----------
@@ -690,17 +698,28 @@ void ALCOPlayerCharacter::StopSprint()
 	bWantsToSprint = false;
 }
 
-void ALCOPlayerCharacter::UpdateSprint()
+void ALCOPlayerCharacter::UpdateSprint(float DeltaSeconds)
 {
-	const bool bMoving = GetVelocity().SizeSquared2D() > FMath::Square(MinSprintVelocity);
+	const float HorizontalSpeed = GetVelocity().Size2D();
 	const bool bOnGround = GetCharacterMovement()->IsMovingOnGround();
-
-	const bool bCanSprint = !bIsCrouched && StaminaComponent->CanSprint();
-	if (!bCanSprint || IsMoveInputIgnored())
+	const bool bCanSprint = !bIsCrouched && !IsMoveInputIgnored() && StaminaComponent->CanSprint();
+	SetSprinting((bWantsToSprint || bGamepadSprint) && HorizontalSpeed > MinSprintVelocity && bOnGround && bCanSprint);
+	if (!bIsSprinting)
 	{
-		bGamepadSprint = false;
+		return;
 	}
-	SetSprinting((bWantsToSprint || bGamepadSprint) && bMoving && bOnGround && bCanSprint);
+
+	const float EffectiveWalkSpeed = GetModifiedMoveSpeed(WalkSpeed);
+	const float SprintSpeedGain = GetModifiedMoveSpeed(SprintSpeed) - EffectiveWalkSpeed;
+	// Allow for small velocity fluctuations at walking speed and ramp up the cost as the player accelerates.
+	constexpr float DrainStartFraction = 0.04f;
+	constexpr float FullDrainFraction = 0.85f;
+	const float SpeedGainFraction = SprintSpeedGain > UE_SMALL_NUMBER
+		? (HorizontalSpeed - EffectiveWalkSpeed) / SprintSpeedGain
+		: 0.f;
+	const float DrainScale = FMath::GetMappedRangeValueClamped(
+		FVector2f(DrainStartFraction, FullDrainFraction), FVector2f(0.f, 1.f), SpeedGainFraction);
+	StaminaComponent->UpdateSprintDrain(DrainScale, DeltaSeconds);
 }
 
 void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
@@ -713,7 +732,10 @@ void ALCOPlayerCharacter::SetSprinting(bool bNewSprinting)
 	bIsSprinting = bNewSprinting;
 
 	UpdateMoveSpeed();
-	StaminaComponent->SetConsuming(bIsSprinting);
+	if (!bIsSprinting)
+	{
+		StaminaComponent->UpdateSprintDrain(0.f, 0.f);
+	}
 
 	OnSprintStateChanged.Broadcast(bIsSprinting);
 
@@ -859,6 +881,10 @@ void ALCOPlayerCharacter::UpdateCameraFOV(float DeltaSeconds)
 		ViewfinderAlpha = FMath::FInterpTo(ViewfinderAlpha, (bInViewfinder || bEnteringViewfinder) ? 1.f : 0.f, DeltaSeconds, ViewfinderZoomSpeed);
 	}
 	TargetFOV -= ViewfinderZoomFOV * ViewfinderAlpha;
+	// 뷰파인더 안에서 휠 / 십자키로 조절한 줌아웃 (뷰파인더를 나가면 0으로)
+	ViewfinderZoomOutAlpha = FMath::FInterpTo(ViewfinderZoomOutAlpha, bInViewfinder ? ViewfinderZoomOutTarget : 0.f,
+		DeltaSeconds, ViewfinderZoomOutSpeed);
+	TargetFOV += (ViewfinderZoomOutAlpha >= 0.f ? ViewfinderZoomOutMaxFOV : ViewfinderZoomInMaxFOV) * ViewfinderZoomOutAlpha * ViewfinderAlpha;
 	
 	// 대화 중 살짝 줌인, 끝나면 원래대로
 	ConversationAlpha = FMath::FInterpTo(ConversationAlpha, ConversationTarget.IsValid() ? 1.f : 0.f, DeltaSeconds, ConversationTurnSpeed);
@@ -923,13 +949,13 @@ int32 ALCOPlayerCharacter::GetStaminaPercentInt() const
 
 void ALCOPlayerCharacter::UpdateMoveSpeed()
 {
-	const float BaseSpeed = bIsSprinting ? SprintSpeed : WalkSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = GetModifiedMoveSpeed(bIsSprinting ? SprintSpeed : WalkSpeed);
+	GetCharacterMovement()->MaxWalkSpeedCrouched = GetModifiedMoveSpeed(CrouchSpeed);
+}
 
-	GetCharacterMovement()->MaxWalkSpeed =
-		BaseSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
-
-	GetCharacterMovement()->MaxWalkSpeedCrouched =
-		CrouchSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
+float ALCOPlayerCharacter::GetModifiedMoveSpeed(float BaseSpeed) const
+{
+	return BaseSpeed * PermanentMoveSpeedMultiplier + MoveSpeedBonus;
 }
 
 void ALCOPlayerCharacter::SetPermanentMoveSpeedMultiplier(float Multiplier)
@@ -1046,6 +1072,46 @@ void ALCOPlayerCharacter::EndMaxStaminaBuff()
 	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] MaxStaminaBuff End"));
 }
 
+void ALCOPlayerCharacter::RefreshHairCardsFallback()
+{
+	static IConsoleVariable* StrandsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HairStrands.Strands"));
+	const bool bStrandsEnabled = !StrandsCVar || StrandsCVar->GetInt() != 0;
+	// strands 켜짐: 원래 외형 고정 단계(AppearanceGroomForcedLOD), 꺼짐: 카드 단계
+	const int32 WantedLOD = bStrandsEnabled ? AppearanceGroomForcedLOD : HairCardsFallbackLOD;
+	if (WantedLOD == AppliedHairForcedLOD) return;
+	AppliedHairForcedLOD = WantedLOD;
+
+	// 그리는 단계만 바꾸면 그 단계 데이터가 안 올라와 있어 안 보임 → 불러오는 단계(Streamed)도 같이 고정
+	// (SetupAppearanceMeshes와 같은 LOD 동기화 인터페이스 사용)
+	TArray<UActorComponent*> Components;
+	GetComponents(Components);
+	for (UActorComponent* Component : Components)
+	{
+		if (!Component || Component->IsA<USkinnedMeshComponent>()) continue;
+		if (Component->GetClass()->GetFName() != FName(TEXT("GroomComponent"))) continue;
+		if (ILODSyncInterface* LODSync = Cast<ILODSyncInterface>(Component))
+		{
+			LODSync->SetForceStreamedLOD(WantedLOD);
+			LODSync->SetForceRenderedLOD(WantedLOD);
+		}
+		if (UFunction* SetForcedLOD = Component->FindFunction(FName(TEXT("SetForcedLOD"))))
+		{
+			struct FSetForcedLODParams { int32 CurrLOD; } Params{ WantedLOD };
+			Component->ProcessEvent(SetForcedLOD, &Params);
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[LCOPlayerCharacter] Hair forced LOD = %d (strands %s)"), WantedLOD, bStrandsEnabled ? TEXT("on") : TEXT("off"));
+}
+
+bool ALCOPlayerCharacter::HasTimedBuffFromSource(FName SourceID) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || SourceID.IsNone()) return false;
+	const double Now = World->GetTimeSeconds();
+	auto IsActiveFromSource = [SourceID, Now](const FTimedBuffEntry& Buff) { return Buff.SourceID == SourceID && Buff.EndTime > Now; };
+	return MoveSpeedBuffs.ContainsByPredicate(IsActiveFromSource) || StaminaRegenBuffs.ContainsByPredicate(IsActiveFromSource);
+}
+
 bool ALCOPlayerCharacter::IsMoveSpeedBuffActive() const
 {
 	return GetMoveSpeedBuffRemainingTime() > 0.f;
@@ -1072,12 +1138,22 @@ int32 ALCOPlayerCharacter::GetBaseMaxStamina() const
 	return IsMaxStaminaBuffActive() ? BaseMaxStamina : StaminaComponent->GetMaxStamina();
 }
 
+bool ALCOPlayerCharacter::IsMovingAtSprintSpeed() const
+{
+	constexpr float SpeedTolerance = 5.f;
+	return bIsSprinting && GetVelocity().Size2D() > GetModifiedMoveSpeed(WalkSpeed) + SpeedTolerance;
+}
+
 void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 {
 	RefreshTimedBuffs();
 	const float BlendSpeed = 1.f / BuffEffectBlendTime;
 
-	const float NewMoveSpeedAlpha = FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed);
+	// 달리다 멈추면 바로 끄지 않고 짧게 사라지게
+	constexpr float SprintStopFadeOutTime = 0.4f;
+	const float NewMoveSpeedAlpha = IsMovingAtSprintSpeed()
+		? FMath::FInterpConstantTo(MoveSpeedBuffAlpha, IsMoveSpeedBuffActive() ? 1.f : 0.f, DeltaSeconds, BlendSpeed)
+		: FMath::FInterpConstantTo(MoveSpeedBuffAlpha, 0.f, DeltaSeconds, 1.f / SprintStopFadeOutTime);
 	if (NewMoveSpeedAlpha != MoveSpeedBuffAlpha)
 	{
 		MoveSpeedBuffAlpha = NewMoveSpeedAlpha;
@@ -1088,7 +1164,6 @@ void ALCOPlayerCharacter::UpdateBuffEffects(float DeltaSeconds)
 	if (NewMaxStaminaAlpha != MaxStaminaBuffAlpha)
 	{
 		MaxStaminaBuffAlpha = NewMaxStaminaAlpha;
-		ApplyBuffPostProcess(MaxStaminaBuffPostProcessMID, MaxStaminaBuffAlpha * MaxStaminaBuffPostProcessIntensity);
 	}
 }
 
@@ -1448,6 +1523,12 @@ void ALCOPlayerCharacter::CrouchPressed()
 
 	// 줍는 동작 중이면 바로 바꾸지 않고 기억해 뒀다가 줍기가 끝나면 적용
 	// (앉아서 줍는 도중 일어서면 몽타주 자세와 섞여 팔이 만세하듯 올라가는 문제 방지. 한 번 더 누르면 취소)
+	// [2026-12-15] 줍는 동작을 끊고 바로 적용 (bCancelPickupOnCrouchInput = false면 아래 예전 방식)
+	if (bCancelPickupOnCrouchInput && IsPlayingPickupMontage())
+	{
+		StopPickupMontage();
+		bHasPendingCrouch = false;
+	}
 	if (IsPlayingPickupMontage())
 	{
 		const bool bCurrentTarget = bHasPendingCrouch ? bPendingCrouchState : GetCharacterMovement()->bWantsToCrouch;
@@ -1482,6 +1563,11 @@ void ALCOPlayerCharacter::CrouchReleased()
 	// 누르고 있는 동안만 웅크리는 방식일 때만 뗄 때 일어섬
 	if (!bToggleCrouch)
 	{
+		// [2026-12-15] 줍는 동작을 끊고 바로 일어섬 (끄면 아래 예전 방식)
+		if (bCancelPickupOnCrouchInput && IsPlayingPickupMontage())
+		{
+			StopPickupMontage();
+		}
 		// 줍는 중이면 줍기가 끝난 뒤 일어섬
 		if (IsPlayingPickupMontage())
 		{
@@ -1491,6 +1577,22 @@ void ALCOPlayerCharacter::CrouchReleased()
 		}
 		bHasPendingCrouch = false;
 		UnCrouch();
+	}
+}
+
+void ALCOPlayerCharacter::StopPickupMontage()
+{
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (!AnimInstance)
+	{
+		return;
+	}
+	for (UAnimMontage* Montage : { PickupMontage.Get(), CrouchPickupMontage.Get() })
+	{
+		if (Montage && AnimInstance->Montage_IsPlaying(Montage))
+		{
+			AnimInstance->Montage_Stop(PickupCancelBlendOutTime, Montage);
+		}
 	}
 }
 
@@ -1615,6 +1717,7 @@ void ALCOPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalf
 	// 캡슐이 줄면서 중심이 아래로 내려가므로, 카메라가 뚝 떨어지지 않게 보정 → 이후 Tick에서 부드럽게 내려감
 	CurrentCameraHeight += ScaledHalfHeightAdjust;
 	ApplyCameraHeight();
+	LastCrouchChangeTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 
 	// 웅크린 동안은 가속 / 감속을 느리게 (방향 전환 시 옆걸음 애니메이션이 촐싹거리지 않게)
 	if (CrouchMaxAcceleration > 0.f)
@@ -1637,6 +1740,7 @@ void ALCOPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHe
 	// 캡슐이 커지면서 중심이 위로 올라가므로, 카메라가 뚝 튀지 않게 보정 → 이후 Tick에서 부드럽게 올라감
 	CurrentCameraHeight -= ScaledHalfHeightAdjust;
 	ApplyCameraHeight();
+	LastCrouchChangeTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 
 	// 서 있을 때 가속 / 감속으로 복구 (BeginPlay 전에 불리는 경우 대비해 0이면 건드리지 않음)
 	if (StandingMaxAcceleration > 0.f)
@@ -1675,8 +1779,10 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 		// 좌우는 기본으로 따라가지 않음 (웅크려 A / D를 번갈아 누르면 좌우로 크게 흔들려서)
 		const FVector HeadLocal = GetActorTransform().InverseTransformPosition(HeadLocation);
 		const FVector TargetHeadOffset(HeadLocal.X, bBodyFollowSideways ? HeadLocal.Y : 0.f, 0.f);
+		// [2026-12-15] 웅크림(루팅 제외)은 더 천천히 따라감 (수정 전: 항상 BodyFollowHeadInterpSpeed)
+		const float HeadFollowSpeed = (bIsCrouched && !bLootingContainer) ? CrouchBodyFollowHeadInterpSpeed : BodyFollowHeadInterpSpeed;
 		SmoothedHeadOffset = bHeadOffsetInitialized
-			? FMath::VInterpTo(SmoothedHeadOffset, TargetHeadOffset, DeltaSeconds, BodyFollowHeadInterpSpeed)
+			? FMath::VInterpTo(SmoothedHeadOffset, TargetHeadOffset, DeltaSeconds, HeadFollowSpeed)
 			: TargetHeadOffset;
 		bHeadOffsetInitialized = true;
 	}
@@ -1684,6 +1790,11 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 	// 화면 흔들림 끔 + 웅크림(루팅 아님): 머리 높이를 아주 느리게 따라감 → 웅크려 걸을 때의 짧은 위아래 흔들림은 걸러지고,
 	// 크게 차이 나면(웅크리기 시작 등) 평소 속도로 따라가서 눈이 몸 안으로 들어가지 않음. 루팅 중·흔들림 켬은 지금처럼
 	float HeightInterpSpeed = CameraHeightInterpSpeed;
+	// [2026-12-15] 앉기 / 일어서기 직후에는 더 천천히 (가볍고 빠르게 툭 내려가는 느낌 완화)
+	if (GetWorld() && GetWorld()->GetTimeSeconds() - LastCrouchChangeTime < CrouchTransitionTime && !bLootingContainer)
+	{
+		HeightInterpSpeed = FMath::Min(HeightInterpSpeed, CrouchCameraHeightInterpSpeed);
+	}
 	if (!bHeadBobEnabled && bFollowBody && bIsCrouched && !bLootingContainer
 		&& FMath::Abs(TargetHeight - CurrentCameraHeight) < StableCrouchEyeFastFollowDistance)
 	{
@@ -1691,6 +1802,17 @@ void ALCOPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
 	}
 
 	CurrentCameraHeight = FMath::FInterpTo(CurrentCameraHeight, TargetHeight, DeltaSeconds, HeightInterpSpeed);
+
+	// [2026-12-15] 앉기 / 일어서기 직후 살짝 더 내려갔다 돌아옴 (무게감). 연타하면 마지막 전환 기준으로 다시 시작
+	CrouchDipOffset = 0.f;
+	if (GetWorld() && CrouchCameraDip > 0.f && !bLootingContainer)
+	{
+		const float T = (GetWorld()->GetTimeSeconds() - LastCrouchChangeTime) / CrouchCameraDipTime;
+		if (T >= 0.f && T < 1.f)
+		{
+			CrouchDipOffset = -CrouchCameraDip * FMath::Sin(PI * T) * (1.f - T);
+		}
+	}
 	ApplyCameraHeight();
 }
 
@@ -1698,14 +1820,24 @@ void ALCOPlayerCharacter::ApplyCameraHeight()
 {
 	// 1인칭은 눈 위치를 살짝 앞으로 (몸 방향 기준이라 아래를 봐도 그대로)
 	const bool bIsFirstPerson = (ViewMode == ELCOViewMode::FirstPerson);
-	FVector CameraLocation(bIsFirstPerson ? FirstPersonCameraForwardOffset : 0.f, 0.f, CurrentCameraHeight);
+	const float DipOffset = bIsFirstPerson ? CrouchDipOffset : 0.f;
+	// [2026-12-15] 아래를 볼수록 눈을 살짝 앞으로 (시선 pitch 0 → -80도에서 0 → LookDownForwardOffset)
+	float LookDownPush = 0.f;
+	if (bIsFirstPerson && LookDownForwardOffset > 0.f && Controller)
+	{
+		const float Pitch = FRotator::NormalizeAxis(Controller->GetControlRotation().Pitch);
+		LookDownPush = LookDownForwardOffset * FMath::Clamp(-Pitch / 80.f, 0.f, 1.f);
+	}
+	FVector CameraLocation(bIsFirstPerson ? FirstPersonCameraForwardOffset + LookDownPush : 0.f, 0.f, CurrentCameraHeight + DipOffset);
 
 	// 1인칭 몸 따라가기 (웅크림 / 수납장 루팅 중): 몸을 숙이는 동작을 따라 눈을 실제 머리의 앞뒤 / 좌우 위치로 옮김
 	// (안 옮기면 카메라가 숙인 머리 뒤에 남아서 내 어깨 / 몸 안쪽이 보임)
 	// (머리 위치는 UpdateCameraHeight에서 부드럽게 계산해 둔 값 사용)
 	if (bIsFirstPerson && BodyFollowAlpha > KINDA_SMALL_NUMBER && bHeadOffsetInitialized)
 	{
-		const FVector HeadCameraLocation(SmoothedHeadOffset.X + FirstPersonCameraForwardOffset, SmoothedHeadOffset.Y, CurrentCameraHeight);
+		// [2026-12-15] 웅크림(루팅 제외)은 앞뒤 이동을 CrouchBodyFollowForwardScale만큼만 (수정 전: 항상 그대로 = 1)
+		const float ForwardScale = bLootingContainer ? 1.f : CrouchBodyFollowForwardScale;
+		const FVector HeadCameraLocation(SmoothedHeadOffset.X * ForwardScale + FirstPersonCameraForwardOffset + LookDownPush, SmoothedHeadOffset.Y, CurrentCameraHeight + DipOffset);
 		CameraLocation = FMath::Lerp(CameraLocation, HeadCameraLocation, BodyFollowAlpha);
 	}
 
@@ -2166,6 +2298,11 @@ void ALCOPlayerCharacter::ToggleFlashlight()
 
 void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 {
+	ApplyFlashlightState(bOn, true);
+}
+
+void ALCOPlayerCharacter::ApplyFlashlightState(bool bOn, bool bPlayToggleSound)
+{
 	const bool bChanged = (bFlashlightOn != bOn);
 	bFlashlightOn = bOn;
 
@@ -2178,7 +2315,7 @@ void ALCOPlayerCharacter::SetFlashlightOn(bool bOn)
 		return;
 	}
 
-	if (FlashlightToggleSound)
+	if (bPlayToggleSound && FlashlightToggleSound)
 	{
 		// 끌 때는 피치를 살짝 낮춰서 켜는 소리와 구분
 		UGameplayStatics::PlaySoundAtLocation(this, FlashlightToggleSound, FlashlightComponent->GetComponentLocation(), 1.f, bOn ? 1.f : 0.85f);
@@ -2325,7 +2462,12 @@ void ALCOPlayerCharacter::UpdateFirstPersonArms()
 	const bool bZoomedIntoCamera = bFirstPerson && ViewfinderZoomInAlpha >= ViewfinderHideArmsAlpha;
 
 	// 숨기는 경우: 뷰파인더 화면 / 카메라 쪽으로 다가간 중 / 1인칭으로 웅크리고 가만히 있을 때 (줍기·여는 동작 중에는 보임)
-	const bool bHide = bInViewfinder || bZoomedIntoCamera || (bHideArmsWhileCrouched && bFirstPerson && bIsCrouched && !bPlayingMontage);
+	// [2026-12-15] 앉기 / 일어서기 직후에는 자세 전환이 끝날 즈음에 숨김 / 보임을 바꿈 (수정 전: bIsCrouched 바로 사용)
+	const float SinceCrouchChange = GetWorld() ? GetWorld()->GetTimeSeconds() - LastCrouchChangeTime : 100.f;
+	// 일어선 직후에는 숨겨져 있던 경우에만 잠깐 더 숨김 (짧게 앉았다 일어나 한 번도 안 숨겼으면 그대로 보임)
+	bArmsCrouchHidden = bIsCrouched ? (SinceCrouchChange >= CrouchArmsHideDelay) : (bArmsCrouchHidden && SinceCrouchChange < StandArmsShowDelay);
+	const bool bArmsCrouched = bArmsCrouchHidden;
+	const bool bHide = bInViewfinder || bZoomedIntoCamera || (bHideArmsWhileCrouched && bFirstPerson && bArmsCrouched && !bPlayingMontage);
 
 	// 상태가 바뀔 때만 처리
 	if (bHide == bFirstPersonArmsHidden)
@@ -2508,8 +2650,19 @@ void ALCOPlayerCharacter::SetInViewfinder(bool bNewInViewfinder)
 	}
 
 	bInViewfinder = bNewInViewfinder;
+	// 카메라를 들 때마다 기본 줌에서 시작
+	ViewfinderZoomOutTarget = 0.f;
 	UpdateViewfinderVisuals();
 	OnViewfinderChanged.Broadcast(bInViewfinder);
+}
+
+void ALCOPlayerCharacter::AdjustViewfinderZoom(float Direction)
+{
+	if (!bInViewfinder || FMath::IsNearlyZero(Direction))
+	{
+		return;
+	}
+	ViewfinderZoomOutTarget = FMath::Clamp(ViewfinderZoomOutTarget + FMath::Sign(Direction) * ViewfinderZoomOutStep, -1.f, 1.f);
 }
 
 void ALCOPlayerCharacter::UpdateViewfinderZoomIn(float DeltaSeconds)

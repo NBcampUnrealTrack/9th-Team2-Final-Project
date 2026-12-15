@@ -20,6 +20,7 @@
 #include "Story/LCOStoryIDs.h"
 #include "Interaction/LCODoor.h"
 #include "TimerManager.h"
+#include "UI/LCOTutorialSubsystem.h"
 
 void ALCONPCBase::SetPosture(ENPCPosture NewPosture)
 {
@@ -877,7 +878,7 @@ bool ALCONPCBase::UpdateHeadLook(float DeltaSeconds)
 
 void ALCONPCBase::BeginConversation(AActor* Partner)
 {
-	if (!Partner || bInConversation || IsConversationOnCooldown())
+	if (!Partner || bInConversation || IsConversationOnCooldown() || IsConversationBlockedByTutorial())
 	{
 		return;
 	}
@@ -957,7 +958,14 @@ void ALCONPCBase::HandleInteraction_Implementation(ULCOInteractComponent* Source
 bool ALCONPCBase::IsInteractionLocked_Implementation(ULCOInteractComponent* SourceComponent, AActor* Interactor) const
 {
 	// 대화할 수 없는 NPC이거나 이미 대화 중이면 상호작용 불가. 체이싱 중에는 F로 말을 걸 수 없다. (대화로 관리인에게 잡히는 것을 피하는 것을 막는다)
-	return !bCanTalk || bInConversation || IsConversationOnCooldown() || IsPlayerBeingChased();
+	return !bCanTalk || bInConversation || IsConversationOnCooldown() || IsConversationBlockedByTutorial() || IsPlayerBeingChased();
+}
+
+bool ALCONPCBase::IsConversationBlockedByTutorial() const
+{
+	const UGameInstance* Instance = GetGameInstance();
+	const ULCOTutorialSubsystem* Tutorials = Instance ? Instance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	return Tutorials && Tutorials->IsSensePracticeActive(GetWorld());
 }
 
 bool ALCONPCBase::IsConversationOnCooldown() const
@@ -1033,6 +1041,13 @@ FLCOActorSaveState ALCONPCBase::SaveActorState_Implementation() const
 
 void ALCONPCBase::LoadActorState_Implementation(const FLCOActorSaveState& State)
 {
+	// Arrival visibility follows current evidence, even when an older outdoor snapshot saved the NPC as active.
+	if (ActorHasTag(LCOStoryIDs::BellboyArrivalTag))
+	{
+		RefreshArrivalBellboyVisibility();
+		return;
+	}
+
 	// 배치 상태(bStartInactive)와 기록이 다를 때만 맞춘다. 루틴은 처음 지점부터 다시 시작한다.
 	if (State.bIsEnabled && !bNPCActive)
 	{

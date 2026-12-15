@@ -29,6 +29,7 @@
 #include "ShaderPipelineCache.h"
 #include "PipelineStateCache.h"
 #include "Engine/GameInstance.h"
+#include "GameMapsSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -356,6 +357,14 @@ void ULCOLoadingSubsystem::HandlePreLoadMap(const FWorldContext& WorldContext, c
 	{
 		return;
 	}
+	// The team's logo covers the first menu presentation after the engine loads the startup map.
+	if (!bHasLoadedInitialWorld && !bLoading
+		&& UWorld::RemovePIEPrefix(FPackageName::ObjectPathToPackageName(MapName))
+			== FPackageName::ObjectPathToPackageName(UGameMapsSettings::GetGameDefaultMap()))
+	{
+		return;
+	}
+
 	const double TravelStartTime = FPlatformTime::Seconds();
 	if (OpenLevelIssuedTime <= 0.0) OpenLevelIssuedTime = TravelStartTime;
 	if (bLoading && TravelGuard.IsValid())
@@ -430,6 +439,10 @@ bool ULCOLoadingSubsystem::InstallTravelGuard()
 void ULCOLoadingSubsystem::HandlePostLoadMapWithWorld(UWorld* LoadedWorld)
 {
 	check(IsInGameThread());
+	if (LoadedWorld && LoadedWorld->GetGameInstance() == GetGameInstance())
+	{
+		bHasLoadedInitialWorld = true;
+	}
 	if (!bLoading)
 	{
 		return;

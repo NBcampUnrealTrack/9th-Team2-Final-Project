@@ -16,6 +16,7 @@ class UTexture2D;
 class ULCODialogueChoiceWidget;
 class ULCOPhoneOverlayWidget;
 class ULCODialogueLogButtonWidget;
+enum class ELCOPassiveDialogueInputLock : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnLCODialogueWidgetClosed, ALCONPCBase*, NPC, FName, DialogueID, bool, bCompletedNormally, bool, bCompletedFirstConversation);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLCODialogueWidgetNodeEvent, FName, DialogueID, FName, NodeID);
@@ -104,7 +105,7 @@ public:
 	// 잠금 없는 대화 (추격 중 대사 등): 이동 / 시점 / 입력 모드를 건드리지 않고 LineSeconds마다 자동으로 다음 줄
 	// - 대사 줄만 지원 (선택지 X). 이미 대화 중이면 false
 	// - 일반 대화를 열려고 하면 먼저 닫힘
-	bool OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds);
+	bool OpenPassiveDialogueByID(FName DialogueID, FName StartNodeID, float LineSeconds, ELCOPassiveDialogueInputLock InputLock);
 
 	bool IsPassiveDialogue() const { return bPassiveMode && IsDialogueActive(); }
 
@@ -134,7 +135,7 @@ public:
 	void UnbindFromOptionsInput();
 
 	bool WaitForExternalInput(UObject* Owner, FName DialogueID, FName NodeID);
-	void ResumeExternalInput(UObject* Owner);
+	void ResumeExternalInput(UObject* Owner, bool bCancelDialogue = false);
 	bool IsWaitingForExternalInput() const { return bWaitingForExternalInput; }
 
 	UPROPERTY(BlueprintAssignable, Category = "LCO|Dialogue")
@@ -160,8 +161,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Phone", meta = (ClampMin = "0.01"))
 	float PhoneReportFadeSeconds = 1.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "LCO|Phone", meta = (ClampMin = "0.01"))
-	float TutorialHoldSeconds = 0.7f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LCO|Dialogue", meta = (ClampMin = "0.01"))
 	float FastForwardInterval = 0.05f;
@@ -304,23 +303,13 @@ private:
 	UFUNCTION()
 	void HandlePhoneNodeEntered(FName DialogueID, FName NodeID);
 	UFUNCTION()
-	void HandlePhoneNodeConfirmed(FName DialogueID, FName NodeID);
 	bool IsPhoneProgressBlocked() const;
 	void ResetPhonePresentation();
-	void ReleaseTutorialInput();
 	UPROPERTY(Transient)
 	TObjectPtr<ULCOPhoneOverlayWidget> PhoneOverlay;
-	bool bTutorialOpen = false;
-	bool bTutorialClosing = false;
-	bool bPhoneFDown = false;
-	bool bTutorialAwaitRelease = false;
-	bool bTutorialHolding = false;
-	bool bTutorialNeedsFreshPress = false;
-	bool bTutorialAdvancePending = false;
-	float TutorialHeldSeconds = 0.f;
-	bool bPhoneReport = false;
 	bool bPhoneFadeActive = false;
-	bool bPhoneFadeIn = false;
+	bool bFirstSeniorBlackout = false;
+	bool bPhoneReturnToScene = false;
 	float PhoneFadeElapsed = 0.f;
 
 	UFUNCTION()
@@ -465,6 +454,8 @@ private:
 
 	UPROPERTY(Transient)
 	bool bLookInputBlockedByThisWidget = false;
+
+	bool bActionInputBlockedByThisWidget = false;
 
 	UPROPERTY(Transient)
 	bool bClosingFromOptionsRequest = false;

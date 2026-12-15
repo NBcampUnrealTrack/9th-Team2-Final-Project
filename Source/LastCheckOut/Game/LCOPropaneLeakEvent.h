@@ -47,6 +47,8 @@ public:
 	void EnableLegacyTrigger();
 	bool HasOutageStarted() const;
 	bool IsSolved() const { return Phase == EPhase::Solved; }
+	void ForEachAvailableTool(TFunctionRef<void(AActor&, ULCOInteractComponent&)> Visit) const;
+	bool CanAssistToolPickup(const ULCOInteractComponent& Component) const;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void HandleInteraction_Implementation(ULCOInteractComponent* Source, AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation(ULCOInteractComponent* Source, AActor* Interactor) const override;
@@ -64,7 +66,9 @@ private:
 		FName ID;
 		TWeakObjectPtr<AActor> Prop;
 		TWeakObjectPtr<ULCOInteractComponent> Hitbox;
+		FTransform ShelfTransform = FTransform::Identity;
 		bool bPickedUp = false;
+		bool bOnFloor = false;
 		bool bInitiallyHidden = false;
 		bool bInitiallyColliding = true;
 	};
@@ -80,6 +84,7 @@ private:
 	void UpdateFloorMist();
 	void StopFloorMist();
 	void SetValveClosed(bool bPlaySound);
+	bool PlaceUsedToolOnFloor(const FTool& Tool, AActor& Prop) const;
 	void RefreshTools();
 	void SetShelfAvailable(bool bAvailable);
 	void ShowTimer();
@@ -87,7 +92,6 @@ private:
 	void UpdateCameraSway(float Strength);
 	void ClearCameraSway();
 	void Fail();
-	void ReturnAfterBlackout();
 	void ReleaseDeathInput();
 	void ConfigureEntranceCheckpoint();
 	void RefreshOutageGate();
@@ -135,7 +139,7 @@ private:
 		bool bUpperLayer = false;
 	};
 	TArray<FFloorMistPatch> FloorMistPatches;
-	FTimerHandle DoorTimer, CountdownStartTimer, MenuReturnTimer;
+	FTimerHandle DoorTimer, CountdownStartTimer;
 	FVector EntranceDirection = FVector::ZeroVector;
 	bool bCheckpointCaptured = false;
 	FName HeldToolID = NAME_None;

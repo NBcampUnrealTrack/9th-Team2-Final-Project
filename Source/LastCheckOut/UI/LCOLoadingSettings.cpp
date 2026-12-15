@@ -8,7 +8,7 @@ ULCOLoadingSettings::ULCOLoadingSettings()
 	MinimalPreparationMaps = { FName(TEXT("MainMenu_Test")) };
 
 	PreloadExcludedWorlds = {
-		FName(TEXT("/Game/Map/Test/Test_Hotel")),
+		FName(TEXT("/Game/Map/Test/Test_Hotel1")),
 		FName(TEXT("/Game/Map/Test/Test_OutdoorSetting")),
 		FName(TEXT("/Game/Map/Test/Test_HotelAnnex")),
 		FName(TEXT("/Game/Map/Test/Test_Taxi")),

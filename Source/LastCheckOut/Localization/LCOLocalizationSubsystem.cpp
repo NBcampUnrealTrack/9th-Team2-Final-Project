@@ -4,10 +4,12 @@
 
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Engine/Font.h"
+#include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
 
@@ -22,11 +24,43 @@ const FName ULCOLocalizationSubsystem::GermanLanguage = TEXT("de");
 const FName ULCOLocalizationSubsystem::BrazilianPortugueseLanguage = TEXT("pt-BR");
 const FName ULCOLocalizationSubsystem::FinnishLanguage = TEXT("fi");
 
+namespace
+{
+	const TCHAR* const LanguageSettingsSection = TEXT("LCO.Accessibility");
+	const TCHAR* const LanguageSettingsKey = TEXT("Language");
+
+	const FLCOLanguageOption LanguageOptions[] =
+	{
+		{ TEXT("한국어"), TEXT("ko") },
+		{ TEXT("English"), TEXT("en") },
+		{ TEXT("日本語"), TEXT("ja") },
+		{ TEXT("简体中文"), TEXT("zh-CN") },
+		{ TEXT("繁體中文"), TEXT("zh-TW") },
+		{ TEXT("Español"), TEXT("es") },
+		{ TEXT("Français"), TEXT("fr") },
+		{ TEXT("Deutsch"), TEXT("de") },
+		{ TEXT("Português (Brasil)"), TEXT("pt-BR") },
+		{ TEXT("Suomi"), TEXT("fi") }
+	};
+}
+
+TConstArrayView<FLCOLanguageOption> ULCOLocalizationSubsystem::GetLanguageOptions()
+{
+	return MakeArrayView(LanguageOptions);
+}
+
 void ULCOLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
 	CurrentLanguage = KoreanLanguage;
+	FString SavedLanguage;
+	if (GConfig && GConfig->GetString(LanguageSettingsSection, LanguageSettingsKey, SavedLanguage, GGameUserSettingsIni)
+		&& IsSupportedLanguage(FName(*SavedLanguage)))
+	{
+		CurrentLanguage = FName(*SavedLanguage);
+		bHasSavedLanguage = true;
+	}
 	LoadLocalizationFiles();
 
 	// 한국어로 시작해도 설정 화면의 언어 이름(日本語, Español 등)이 깨지지 않게 대체 글꼴을 붙여 둠
@@ -101,6 +135,36 @@ namespace
 		SubFont.CharacterRanges.Add(FInt32Range::Inclusive(0x1E00, 0x1EFF));
 	}
 
+	FSlateRenderer* WaitForSlateRendering()
+	{
+		FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+		if (Renderer) Renderer->FlushCommands();
+		return Renderer;
+	}
+
+	void ReplaceCompositeFont(UFont& Font, const FCompositeFont& Replacement, const FSlateRenderer* Renderer)
+	{
+		FCompositeFont& Current = Font.GetMutableInternalCompositeFont();
+		if (Renderer)
+		{
+			const TSharedRef<FSlateFontServices> FontServices = Renderer->GetFontServices();
+			const TSharedRef<FSlateFontCache> GameCache = FontServices->GetGameThreadFontCache();
+			const TSharedRef<FSlateFontCache> RenderCache = FontServices->GetRenderThreadFontCache();
+			// Composite caches store pointers into the typeface arrays. Evict them before replacing those arrays.
+			GameCache->FlushCompositeFont(Current);
+			if (RenderCache != GameCache) RenderCache->FlushCompositeFont(Current);
+		}
+
+#if WITH_EDITORONLY_DATA
+		const int32 PreviousRevision = Current.HistoryRevision;
+#endif
+		Current = Replacement;
+#if WITH_EDITORONLY_DATA
+		Current.HistoryRevision = PreviousRevision;
+		Current.MakeDirty();
+#endif
+	}
+
 	void FlushFontsAndRedraw()
 	{
 		if (FSlateApplication::IsInitialized())
@@ -148,6 +212,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 		|| CurrentLanguage == BrazilianPortugueseLanguage
 		|| CurrentLanguage == FinnishLanguage;
 
+	const FSlateRenderer* Renderer = WaitForSlateRendering();
 	for (const FLCOProjectFontInfo& Info : LCOProjectFonts)
 	{
 		UFont* Font = LoadObject<UFont>(nullptr, Info.Path);
@@ -219,7 +284,7 @@ void ULCOLocalizationSubsystem::ApplyFontForLanguage()
 			Composite.SubTypefaces.Add(AllSubFont);
 			Composite.FallbackTypeface.ScalingFactor = Info.Scale;
 		}
-		Font->GetMutableInternalCompositeFont() = Composite;
+		ReplaceCompositeFont(*Font, Composite, Renderer);
 	}
 	FlushFontsAndRedraw();
 }
@@ -231,11 +296,12 @@ void ULCOLocalizationSubsystem::RestoreProjectFonts()
 		return;
 	}
 
+	const FSlateRenderer* Renderer = WaitForSlateRendering();
 	for (const TPair<TObjectPtr<UFont>, FCompositeFont>& Pair : OriginalProjectFonts)
 	{
 		if (UFont* Font = Pair.Key.Get())
 		{
-			Font->GetMutableInternalCompositeFont() = Pair.Value;
+			ReplaceCompositeFont(*Font, Pair.Value, Renderer);
 		}
 	}
 	OriginalProjectFonts.Empty();
@@ -360,6 +426,16 @@ void ULCOLocalizationSubsystem::SetLanguage(FName LanguageCode)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOLocalization] Unsupported language: %s"), *LanguageCode.ToString());
 		return;
+	}
+
+	if (!bHasSavedLanguage || CurrentLanguage != LanguageCode)
+	{
+		if (GConfig)
+		{
+			GConfig->SetString(LanguageSettingsSection, LanguageSettingsKey, *LanguageCode.ToString(), GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		bHasSavedLanguage = true;
 	}
 
 	if (CurrentLanguage == LanguageCode)

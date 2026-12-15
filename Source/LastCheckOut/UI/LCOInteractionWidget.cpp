@@ -3,14 +3,39 @@
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "UI/LCOControlHints.h"
+#include "UI/LCOGamepadGlyph.h"
+#include "Blueprint/WidgetTree.h"
 
 void ULCOInteractionWidget::ShowInteraction(const FText& Prompt)
 {
-	if (const UBorder* Keycap = Cast<UBorder>(GetWidgetFromName(TEXT("Border_KeyCap"))))
+	if (UBorder* Keycap = Cast<UBorder>(GetWidgetFromName(TEXT("Border_KeyCap"))))
 	{
-		if (UTextBlock* KeyLabel = Cast<UTextBlock>(Keycap->GetContent()))
+		if (!KeyCapText) KeyCapText = Cast<UTextBlock>(Keycap->GetContent());
+		if (!bKeyCapBrushSaved)
 		{
-			KeyLabel->SetText(LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F));
+			KeyCapBrushColor = Keycap->GetBrushColor();
+			bKeyCapBrushSaved = true;
+		}
+
+		// 패드 모드: 키 상자 대신 패드 버튼 그림 (패드 종류 설정에 맞춤)
+		const FKey PadKey = ULCOGameSettingsSubsystem::GetGamepadKeyForWorld(this, TEXT("Interact"));
+		if (LCOControlHints::UsesGamepad(this) && ULCOGamepadGlyph::HasGlyph(PadKey) && WidgetTree)
+		{
+			if (!KeyCapGlyphBox)
+			{
+				ULCOGamepadGlyph* Glyph = nullptr;
+				KeyCapGlyphBox = ULCOGamepadGlyph::Create(WidgetTree, PadKey, 36.f, FLinearColor::White, &Glyph);
+				KeyCapGlyph = Glyph;
+			}
+			if (KeyCapGlyph) KeyCapGlyph->SetKey(PadKey);
+			if (Keycap->GetContent() != KeyCapGlyphBox) Keycap->SetContent(KeyCapGlyphBox);
+			Keycap->SetBrushColor(FLinearColor::Transparent);
+		}
+		else
+		{
+			if (KeyCapText && Keycap->GetContent() != KeyCapText) Keycap->SetContent(KeyCapText);
+			Keycap->SetBrushColor(KeyCapBrushColor);
+			if (KeyCapText) KeyCapText->SetText(LCOControlHints::GetActionKeyDisplayText(this, TEXT("Interact"), EKeys::F));
 		}
 	}
 	if (PromptTextBlock)

@@ -1,4 +1,5 @@
 #include "Save/LCOSaveManager.h"
+#include "Engine/EngineBaseTypes.h"
 #include "UI/LCOLoadingSubsystem.h"
 #include "LastCheckOut.h"
 #include "Save/LCOSaveGame.h"
@@ -6,6 +7,8 @@
 #include "Core/LCOPlayerNameSubsystem.h"
 #include "Game/LCOGameMode.h"
 #include "Player/LCOPlayerCharacter.h"
+#include "QuickSlot/LCOQuickSlotComponent.h"
+#include "Story/LCOStoryIDs.h"
 #include "Story/LCOStorySubsystem.h"
 #include "Notebook/LCONotebookSubsystem.h"
 #include "Notebook/LCOPhotoSubsystem.h"
@@ -15,6 +18,7 @@
 #include "UI/LCOObjectiveGuideSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "UObject/Package.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Controller.h"
 
@@ -475,6 +479,12 @@ void ULCOSaveManager::CaptureEndingCheckpoint()
 	ULCOSaveGame* Snapshot = CaptureSaveData(false);
 	if (Snapshot && Snapshot->bHasPlayerTransform && !Snapshot->MapName.IsEmpty())
 	{
+		if (const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetGameInstance(), 0)))
+		{
+			const ULCOQuickSlotComponent* QuickSlot = Player->GetQuickSlot();
+			Snapshot->PlayerData.EndingCheckpointHeldLight = QuickSlot ? QuickSlot->CaptureHeldLightState()
+				: (Player->IsFlashlightOn() ? ELCOHeldLightState::FlashlightOn : ELCOHeldLightState::Off);
+		}
 		EndingCheckpoint = Snapshot;
 	}
 }
@@ -482,6 +492,29 @@ void ULCOSaveManager::CaptureEndingCheckpoint()
 void ULCOSaveManager::QueueEndingPresentation(FName EndingID)
 {
 	PendingEndingPresentation = EndingID;
+	FName DeathSeenFlag = NAME_None;
+	if (EndingID == LCOStoryIDs::OfficeBellboy)
+	{
+		DeathSeenFlag = LCOStoryIDs::OfficeBellboyDeathSeen;
+	}
+	else if (EndingID == LCOStoryIDs::BasementGas)
+	{
+		DeathSeenFlag = LCOStoryIDs::BasementGasDeathSeen;
+	}
+
+	if (!DeathSeenFlag.IsNone())
+	{
+		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		{
+			Story->SetStateFlag(DeathSeenFlag);
+		}
+		if (EndingCheckpoint)
+		{
+			// The checkpoint predates the death, but the branch should stay discovered after retrying.
+			EndingCheckpoint->StateFlags.AddUnique(DeathSeenFlag);
+		}
+	}
+
 	if (EndingCheckpoint)
 	{
 		if (const ULCODialogueSubsystem* Dialogue = GetDialogueSubsystem(GetGameInstance()))
@@ -555,6 +588,29 @@ void ULCOSaveManager::DiscardEndingCheckpoint()
 	EndingCheckpoint = nullptr;
 	PendingEndingPresentation = NAME_None;
 	bPresentingEnding = false;
+}
+
+void ULCOSaveManager::CaptureEndingCheckpointAt(const FVector& Location, const FRotator& Rotation)
+{
+	DiscardEndingCheckpoint();
+	ULCOSaveGame* Snapshot = CaptureSaveData(false);
+	if (Snapshot && !Snapshot->MapName.IsEmpty())
+	{
+		Snapshot->bHasPlayerTransform = true;
+		Snapshot->PlayerLocation = Location;
+		Snapshot->PlayerRotation = Rotation;
+		if (const ALCOPlayerCharacter* Player = Cast<ALCOPlayerCharacter>(UGameplayStatics::GetPlayerPawn(GetGameInstance(), 0)))
+		{
+			const ULCOQuickSlotComponent* QuickSlot = Player->GetQuickSlot();
+			Snapshot->PlayerData.EndingCheckpointHeldLight = QuickSlot ? QuickSlot->CaptureHeldLightState()
+				: (Player->IsFlashlightOn() ? ELCOHeldLightState::FlashlightOn : ELCOHeldLightState::Off);
+		}
+		EndingCheckpoint = Snapshot;
+	}
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOSaveManager] CaptureEndingCheckpointAt: %s (%s)"),
+		*Location.ToString(), EndingCheckpoint ? TEXT("captured") : TEXT("failed"));
 }
 
 bool ULCOSaveManager::TravelToLoadedMap()

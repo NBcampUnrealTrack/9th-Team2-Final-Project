@@ -88,7 +88,7 @@ public:
 	// [저장하기] 메뉴를 닫고 게임 저장. 저장 요청에 실패하면 false (결과는 OnGameSaved)
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	bool SaveAtPhone();
-	bool SaveAtPhoneInSlot(int32 Slot);
+	bool SaveAtPhoneInSlot(int32 Slot, FName StateFlagOnSuccess = NAME_None);
 	bool SaveBeforeCallInSlot(int32 Slot);
 
 	// [취소] 메뉴만 닫기
@@ -212,7 +212,7 @@ private:
 	void HandleDialogueFinished(FName DialogueID, bool bCompletedNormally);
 
 	// SaveManager에 저장 요청. 요청에 실패하면 OnGameSaved(false) 호출 후 false
-	bool RequestSave(int32 Slot = INDEX_NONE);
+	bool RequestSave(int32 Slot = INDEX_NONE, FName StateFlagOnSuccess = NAME_None);
 
 	UFUNCTION()
 	void HandleSaveFinished(bool bSuccess);

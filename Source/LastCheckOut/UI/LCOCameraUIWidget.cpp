@@ -20,6 +20,10 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/SizeBox.h"
+#include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "UI/LCOGamepadGlyph.h"
 #include "UI/LCOUIWidgetLookup.h"
 #include "Misc/App.h"
 #include "Sound/SoundBase.h"
@@ -266,8 +270,64 @@ void ULCOCameraUIWidget::SetMessagePanelVisible(bool bVisible)
 	}
 }
 
+void ULCOCameraUIWidget::BuildZoomHint()
+{
+	if (Txt_Keycap_Zoom || !WidgetTree || !Txt_HintClose) return;
+	UHorizontalBox* Row = Cast<UHorizontalBox>(Txt_HintClose->GetParent());
+	if (!Row)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[LCOCameraUI] Zoom hint not built (Txt_HintClose parent is not a HorizontalBox)"));
+		return;
+	}
+
+	// 키캡 (공통 규격)
+	UBorder* Cap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Keycap_Zoom"));
+	UWidget* CapBox = LCOKeycapStyle::Wrap(WidgetTree, Cap);
+	Txt_Keycap_Zoom = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_Keycap_Zoom"));
+	FSlateFontInfo KeyFont = Txt_HintClose->GetFont();
+	KeyFont.Size = LCOKeycapStyle::FontSize;
+	Txt_Keycap_Zoom->SetFont(KeyFont);
+	Txt_Keycap_Zoom->SetColorAndOpacity(FSlateColor(LCOKeycapStyle::KeyColor()));
+	Txt_Keycap_Zoom->SetJustification(ETextJustify::Center);
+	Cap->SetContent(Txt_Keycap_Zoom);
+	if (UHorizontalBoxSlot* CapSlot = Row->AddChildToHorizontalBox(CapBox))
+	{
+		CapSlot->SetPadding(FMargin(28.f, 0.f, 0.f, 0.f));
+		CapSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	// 글자 (닫기 글자와 같은 모양)
+	Txt_HintZoom = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_HintZoom"));
+	Txt_HintZoom->SetFont(Txt_HintClose->GetFont());
+	Txt_HintZoom->SetColorAndOpacity(Txt_HintClose->GetColorAndOpacity());
+	Txt_HintZoom->SetShadowOffset(Txt_HintClose->GetShadowOffset());
+	Txt_HintZoom->SetShadowColorAndOpacity(Txt_HintClose->GetShadowColorAndOpacity());
+	if (UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Txt_HintZoom))
+	{
+		const UHorizontalBoxSlot* CloseSlot = Cast<UHorizontalBoxSlot>(Txt_HintClose->Slot);
+		LabelSlot->SetPadding(CloseSlot ? CloseSlot->GetPadding() : FMargin(8.f, 0.f, 0.f, 0.f));
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+}
+
 void ULCOCameraUIWidget::RefreshKeyHints()
 {
+	BuildZoomHint();
+	if (Txt_HintZoom) Txt_HintZoom->SetText(GetUIText(TEXT("KEYHINT_ZOOM")));
+	if (Txt_Keycap_Zoom)
+	{
+		// 패드: 십자키 ↑/↓ 그림 (SyncTextBlocks가 이름에 Keycap이 든 글자를 그림으로 바꿈)
+		Txt_Keycap_Zoom->SetText(LCOControlHints::UsesGamepad(this)
+			? FText::FromString(FString::Printf(TEXT("%s/%s"),
+				*ULCOGameSettingsSubsystem::GetGamepadButtonLabel(EKeys::Gamepad_DPad_Up).ToString(),
+				*ULCOGameSettingsSubsystem::GetGamepadButtonLabel(EKeys::Gamepad_DPad_Down).ToString()))
+			: GetUIText(TEXT("KEYHINT_WHEEL")));
+		// 패드 그림일 때는 키캡 테두리 숨김 (닫기 버튼 그림과 같은 모양)
+		if (UBorder* Cap = Cast<UBorder>(Txt_Keycap_Zoom->GetParent()))
+		{
+			Cap->SetBrush(LCOKeycapStyle::MakeBrush(LCOControlHints::UsesGamepad(this) ? 0.f : 0.6f));
+		}
+	}
 	if (Txt_HintClose) Txt_HintClose->SetText(GetUIText(TEXT("KEYHINT_CLOSE")));
 	// Esc는 WBP의 별도 키캡(Keycap_Esc). 여기는 취소 키만 (수첩 / 인벤토리와 같은 모양)
 	LCOControlHints::RefreshBackKeycaps(this, Txt_Keycap_Cancel);

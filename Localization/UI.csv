@@ -251,6 +251,8 @@ SETTINGS_VSYNC,수직 동기화,V-Sync,垂直同期,垂直同步,垂直同步,Si
 SETTINGS_FRAME_LIMIT,프레임 제한,Frame Rate Limit,フレームレート制限,帧率限制,幀率限制,Límite de FPS,Limite d'images,Bildratenbegrenzung,Limite de quadros,Ruudunpäivitysraja
 SETTINGS_FRAME_UNLIMITED,무제한,Unlimited,無制限,无限制,無限制,Sin límite,Illimité,Unbegrenzt,Ilimitado,Rajoittamaton
 SETTINGS_MOTION_BLUR,모션 블러,Motion Blur,モーションブラー,动态模糊,動態模糊,Desenfoque de movimiento,Flou de mouvement,Bewegungsunschärfe,Desfoque de movimento,Liike-epäterävyys
+SETTINGS_DYNAMIC_RESOLUTION,동적 해상도,Dynamic Resolution,動的解像度,动态分辨率,動態解析度,Resolución dinámica,Résolution dynamique,Dynamische Auflösung,Resolução dinâmica,Dynaaminen resoluutio
+SETTINGS_DYNAMIC_RESOLUTION_TIP,GPU 부하에 맞춰 렌더링 해상도를 자동으로 조절합니다.,Automatically adjusts the rendering resolution to the GPU load.,GPU負荷に合わせてレンダリング解像度を自動調整します。,根据GPU负载自动调整渲染分辨率。,依GPU負載自動調整渲染解析度。,Ajusta automáticamente la resolución de renderizado según la carga de la GPU.,Ajuste automatiquement la résolution de rendu selon la charge du GPU.,Passt die Renderauflösung automatisch an die GPU-Last an.,Ajusta automaticamente a resolução de renderização conforme a carga da GPU.,Säätää renderöintiresoluutiota automaattisesti GPU:n kuormituksen mukaan.
 SETTINGS_LOOK_SENSITIVITY,마우스 감도,Mouse Sensitivity,マウス感度,鼠标灵敏度,滑鼠靈敏度,Sensibilidad del ratón,Sensibilité de la souris,Mausempfindlichkeit,Sensibilidade do mouse,Hiiren herkkyys
 SETTINGS_INVERT_LOOK_Y,Y축 반전,Invert Y-Axis,Y軸反転,反转Y轴,反轉Y軸,Invertir eje Y,Inverser l'axe Y,Y-Achse invertieren,Inverter eixo Y,Käännä Y-akseli
 SETTINGS_CAMERA_SHAKE,화면 흔들림,Camera Shake,画面の揺れ,画面晃动,畫面晃動,Vibración de cámara,Tremblement de l'écran,Kamerawackeln,Tremor da câmera,Kameran tärinä
@@ -303,6 +305,7 @@ OBJECTIVE_C1_TALK_TO_BELLBOY,벨보이에게 말을 걸자,Talk to the bellboy,�
 OBJECTIVE_C1_ENTER_HOTEL,호텔로 들어가자,Enter the hotel,ホテルに入ろう,进入酒店,進入飯店,Entra en el hotel,Entrer dans l'hôtel,Das Hotel betreten,Entre no hotel,Mene hotelliin
 OBJECTIVE_C1_MEET_MANAGER,지배인을 만나자,Meet the manager,支配人に会おう,去见经理,去見經理,Reúnete con el gerente,Rencontrer le directeur,Den Direktor treffen,Encontre o gerente,Tapaa johtaja
 OBJECTIVE_C1_REPORT_COMPANY,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
+OBJECTIVE_C1_REPORT_AFTER_TRAIL,회사에 보고하자,Report to the office,会社に報告しよう,向公司汇报,向公司報告,Informa a la oficina,Faire un rapport au bureau,Der Firma Bericht erstatten,Relate à empresa,Raportoi toimistolle
 OBJECTIVE_C1_INVESTIGATE_TRAIL,산책로를 조사하자,Investigate the trail,遊歩道を調べよう,调查步道,調查步道,Investiga el sendero,Examiner le sentier,Den Wanderweg untersuchen,Investigue a trilha,Tutki polku
 OBJECTIVE_C1_FIND_TRAIL_SPOT,사고 지점을 찾자,Find the accident site,事故現場を探そう,寻找事故地点,尋找事故地點,Encuentra el lugar del accidente,Trouver le lieu de l'accident,Den Unfallort finden,Encontre o local do acidente,Etsi onnettomuuspaikka
 OBJECTIVE_C1_ASK_WITNESSES,사고 당일 행적을 알아보자,Find out what happened that day,事故当日の足取りを調べよう,调查事故当天的行踪,調查事故當天的行蹤,Averigua qué pasó el día del accidente,Retracer la journée de l'accident,Den Ablauf des Unfalltags herausfinden,Descubra o que aconteceu no dia do acidente,Selvitä onnettomuuspäivän tapahtumat
@@ -342,6 +345,7 @@ OBJECTIVE_SUB_PHOTO_MAIN,호텔 안을 촬영하자,Photograph the hotel interio
 OBJECTIVE_SUB_PHOTO_REPORT,회사에 사진을 보고하자,Report the photos to the office,写真を会社に報告しよう,向公司汇报照片,向公司回報照片,Informa a la oficina sobre las fotos,Faire un rapport sur les photos au bureau,Der Firma von den Fotos berichten,Relate as fotos à empresa,Raportoi kuvista toimistolle
 OBJECTIVE_SUB_BARTENDER_LIQUEUR,리큐르를 찾아오자,Fetch the liqueur,リキュールを取ってこよう,去拿利口酒,去拿利口酒,Trae el licor,Rapporter la liqueur,Den Likör holen,Traga o licor,Hae liköri
 OBJECTIVE_SUB_BARTENDER_COFFEE,커피를 찾아오자,Fetch the coffee,コーヒーを取ってこよう,去拿咖啡,去拿咖啡,Trae el café,Rapporter le café,Den Kaffee holen,Traga o café,Hae kahvi
+PHOTO_SPOT_CHECKLIST_TITLE,촬영 장소,Photo locations,撮影場所,拍摄地点,拍攝地點,Lugares para fotografiar,Lieux à photographier,Fotoorte,Locais para fotografar,Kuvauskohteet
 PHOTO_SPOT_PHOTO_OUT_ANNEX,별관 입구,Annex entrance,別館の入口,别馆入口,別館入口,Entrada del anexo,Entrée de l'annexe,Eingang des Nebengebäudes,Entrada do anexo,Sivurakennuksen sisäänkäynti
 PHOTO_SPOT_PHOTO_OUT_TRAIL,산책로 전경,Trail overview,遊歩道の全景,步道全景,步道全景,Vista del sendero,Vue du sentier,Blick auf den Wanderweg,Vista da trilha,Näkymä polulle
 PHOTO_SPOT_PHOTO_MAIN_LOBBY,메인 로비,Main lobby,メインロビー,主大堂,主大廳,Vestíbulo principal,Hall principal,Hauptlobby,Saguão principal,Pääaula
@@ -369,14 +373,16 @@ PHOTO_FAIL_TOO_FAR,좀 더 가까이서 찍어야겠다.,I should get a little c
 PHOTO_FAIL_OUTDOOR_FIRST,밖부터 다 찍고 오자.,Let's finish outside first.,先に外を全部撮ってこよう。,先把外面拍完吧。,先把外面拍完吧。,Primero terminaré fuera.,Finissons d'abord dehors.,Erst draußen fertig machen.,Primeiro termino lá fora.,Hoidetaan ensin ulkona.
 PHOTO_PROGRESS_OUTDOOR,야외 사진: {0}/{1},Outdoor photos: {0}/{1},屋外の写真：{0}/{1},室外照片：{0}/{1},室外照片：{0}/{1},Fotos exteriores: {0}/{1},Photos extérieures : {0}/{1},Außenfotos: {0}/{1},Fotos externas: {0}/{1},Ulkokuvat: {0}/{1}
 PHOTO_PROGRESS_MAIN,본관 사진: {0}/{1},Main building photos: {0}/{1},本館の写真：{0}/{1},主楼照片：{0}/{1},主樓照片：{0}/{1},Fotos del edificio principal: {0}/{1},Photos du bâtiment principal : {0}/{1},Fotos vom Hauptgebäude: {0}/{1},Fotos do prédio principal: {0}/{1},Päärakennuksen kuvat: {0}/{1}
-PHOTO_OUTDOOR_DONE,밖은 다 찍었다. 이제 본관이다.,Done outside. Now the main building.,外は撮り終えた。次は本館だ。,外面拍完了。接下来是主楼。,外面拍完了。接下來是主樓。,"Terminé fuera. Ahora, el edificio principal.","Fini dehors. Maintenant, le bâtiment principal.",Draußen bin ich fertig. Jetzt das Hauptgebäude.,Terminei lá fora. Agora o prédio principal.,Ulkona valmista. Nyt päärakennus.
 PHOTO_ALL_DONE,다 찍었다. 1층 전화기로 보고하자.,That's all of them. I'll report from the phone on the first floor.,全部撮った。1階の電話で報告しよう。,都拍完了。用一楼的电话汇报吧。,都拍完了。用一樓的電話回報吧。,Ya está todo. Informaré desde el teléfono de la planta baja.,C'est bon. Je vais faire mon rapport au téléphone du rez-de-chaussée.,Alles fotografiert. Ich melde mich vom Telefon im Erdgeschoss.,"Pronto, tudo fotografado. Vou reportar pelo telefone do térreo.",Kaikki kuvattu. Raportoin ensimmäisen kerroksen puhelimesta.
 TRAVEL_BLOCKED_NOTHING_TO_DO,여기는 지금 볼 일이 없다.,I've got no business here right now.,ここには今用はない。,这里现在没什么事要办。,這裡現在沒什麼事要辦。,Ahora mismo no tengo nada que hacer aquí.,Je n'ai rien à faire ici pour l'instant.,Hier habe ich gerade nichts zu tun.,Não tenho nada para fazer aqui agora.,Minulla ei ole täällä nyt asiaa.
 KEYHINT_SELECT,선택,Select,選択,选择,選擇,Seleccionar,Sélectionner,Auswählen,Selecionar,Valitse
 KEYHINT_CLOSE,닫기,Close,閉じる,关闭,關閉,Cerrar,Fermer,Schließen,Fechar,Sulje
 KEYHINT_BACK,뒤로,Back,戻る,返回,返回,Atrás,Retour,Zurück,Voltar,Takaisin
+KEYHINT_ZOOM,줌,Zoom,ズーム,缩放,縮放,Zoom,Zoom,Zoom,Zoom,Zoomaus
+KEYHINT_WHEEL,휠,Wheel,ホイール,滚轮,滾輪,Rueda,Molette,Mausrad,Roda,Rulla
 NOTEBOOK_COMBINE,조합,Combine,連結,组合,組合,Combinar,Combiner,Kombinieren,Combinar,Yhdistä
 NOTEBOOK_COMBINE_HINT,단서를 골라 연결해 보자 (최대 2개),Pick clues to connect (up to 2),証拠を選んでつなげてみよう（最大2つ）,选择线索把它们连起来（最多2个）,選擇線索把它們連起來（最多2個）,Elige pistas para conectarlas (máx. 2),Choisis des indices à relier (2 max.),Wähle Hinweise zum Verbinden (max. 2),Escolha pistas para conectar (máx. 2),Valitse yhdistettävät vihjeet (enintään 2)
+NOTEBOOK_COMBINE_PRACTICE_HINT,붉은 핀이 꽂힌 단서 두 개를 연결하자.,Connect the two clues marked with red pins.,赤いピンが付いた二つの証拠をつなげよう。,连接标有红色图钉的两条线索。,連接標有紅色圖釘的兩條線索。,Conecta las dos pistas marcadas en rojo.,Relie les deux indices épinglés en rouge.,Verbinde die beiden rot markierten Hinweise.,Conecte as duas pistas marcadas em vermelho.,Yhdistä kaksi punaisella nastalla merkittyä vihjettä.
 NOTEBOOK_PAGE_PREV,이전,Prev,前へ,上一页,上一頁,Anterior,Précédent,Zurück,Anterior,Edellinen
 NOTEBOOK_PAGE_NEXT,다음,Next,次へ,下一页,下一頁,Siguiente,Suivant,Weiter,Próximo,Seuraava
 NOTEBOOK_MAP_CURRENT_LOCATION,현재 위치: {0} {1},Current location: {0} {1},現在地：{0} {1},当前位置：{0} {1},目前位置：{0} {1},Ubicación actual: {0} {1},Position actuelle : {0} {1},Aktueller Standort: {0} {1},Localização atual: {0} {1},Nykyinen sijainti: {0} {1}

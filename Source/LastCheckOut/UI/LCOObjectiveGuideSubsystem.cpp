@@ -117,6 +117,11 @@ bool ULCOObjectiveGuideSubsystem::EvaluateTierCondition(const FString& Expressio
 	auto TokenValue = [&](const FString& Token)
 	{
 		if (Token.StartsWith(TEXT("GUIDE:"))) return IsGuideObjectiveCompleted(FName(*Token.Mid(6)));
+		if (Token.StartsWith(TEXT("MAP:")))
+		{
+			const UWorld* World = ActiveWorld.Get();
+			return World && UWorld::RemovePIEPrefix(World->GetMapName()) == Token.Mid(4);
+		}
 		if (Token.StartsWith(TEXT("ITEM:")))
 		{
 			const APlayerController* PC = GetLocalPlayer() ? GetLocalPlayer()->GetPlayerController(GetWorld()) : nullptr;
@@ -150,6 +155,7 @@ bool ULCOObjectiveGuideSubsystem::EvaluateTierCondition(const FString& Expressio
 		FString Identifier = Token;
 		if (Token.StartsWith(TEXT("GUIDE:"))) Identifier = Token.Mid(6);
 		else if (Token.StartsWith(TEXT("ITEM:"))) Identifier = Token.Mid(5);
+		else if (Token.StartsWith(TEXT("MAP:"))) Identifier = Token.Mid(4);
 		if (Identifier.IsEmpty() || Identifier.Contains(TEXT(":")) || FChar::IsDigit(Identifier[0])) { bValid = false; return false; }
 		return TokenValue(Token);
 	};
@@ -768,7 +774,9 @@ void ULCOObjectiveGuideSubsystem::RefreshGuide()
 			if (Key.IsNone()) continue;
 			if (bTierOwned)
 			{
-				if (Key == SelectedKey && !SelectedMarkers.Contains(Track)) SelectedMarkers.Add(Track, Marker);
+				// Reuse the main hall phone marker for the second company report.
+				const bool bReportPhone = SelectedKey == LCOStoryIDs::ReportAfterTrailObjective && Key == FName(TEXT("OBJECTIVE_C1_REPORT_COMPANY"));
+				if ((Key == SelectedKey || bReportPhone) && !SelectedMarkers.Contains(Track)) SelectedMarkers.Add(Track, Marker);
 				continue;
 			}
 			if (IsGuideObjectiveCompleted(Key) || !IsShowConditionMet(Marker)) continue;

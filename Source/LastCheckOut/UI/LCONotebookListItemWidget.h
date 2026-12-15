@@ -72,8 +72,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetItemData(int32 InItemIndex, const FText& InTitle, bool bInIsNew);
 	void SetObjectiveStatus(bool bSubquest, bool bTracking);
+	void AddCombinePracticePin(const FSlateBrush& PinBrush);
 	// Only objective-tab instances opt into this fixed-pitch layout.
 	void ConfigureObjectiveLine(float Pitch, const FSlateFontInfo& Font, const FSlateColor& Color);
+
+	// 목표 탭 왼쪽 목록 모양: 형광펜 / 포커스 상자 대신 ▶ + 붉은 밑줄 (ConfigureObjectiveLine 다음에 호출)
+	// StrokeBrush가 있으면 밑줄 대신 그 붓선 그림을 글자 아래에 깔음 ('목표' 제목 붓선과 같은 그림)
+	void ConfigureArrowUnderlineStyle(const FLinearColor& AccentColor, const FSlateBrush* StrokeBrush = nullptr, const FLinearColor& StrokeColor = FLinearColor::White);
+
+	// 줄 오른쪽 끝에 붉은 도장 (예: 추적 중). 빈 글자면 숨김 (ConfigureObjectiveLine 다음에 호출)
+	void SetStamp(const FText& StampText, const FLinearColor& StampColor);
+
+	// 목표 탭 왼쪽 목록: 인덱스 카드 모양 (제목 + 지금 할 일 한 줄). 선택되면 밝게 튀어나오고 왼쪽에 붉은 띠
+	void ConfigureObjectiveCard(const FText& Subtitle, const FSlateFontInfo& TitleFont, const FSlateFontInfo& SubFont, const FSlateColor& Ink);
 
 	UFUNCTION(BlueprintCallable, Category = "LCO|Notebook")
 	void SetSelected(bool bInSelected);
@@ -253,6 +264,31 @@ private:
 	bool bHovered = false;
 	void ApplyFocusVisual();
 	bool bShowCheckbox = false;
+
+	// ▶ + 밑줄 모양 (목표 탭 왼쪽 목록)
+	bool bArrowUnderlineStyle = false;
+
+	// 인덱스 카드 모양
+	bool bObjectiveCardStyle = false;
+	FLinearColor CardInk = FLinearColor::Black;
+	UPROPERTY(Transient)
+	TObjectPtr<class UBorder> CardBorder;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> CardAccent;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> CardRoot;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Txt_CardSub;
+	void ApplyObjectiveCardSelected(bool bSelected);
+	FSlateColor ArrowStyleInkColor;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Txt_Arrow;
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> Img_Underline;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> StampWidget;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Txt_Stamp;
 	bool bHasThumbnail = false;
 
 	void UpdateCheckbox();

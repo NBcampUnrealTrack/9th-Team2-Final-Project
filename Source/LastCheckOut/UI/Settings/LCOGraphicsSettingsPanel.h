@@ -17,6 +17,7 @@ class LASTCHECKOUT_API ULCOGraphicsSettingsPanel : public ULCOSettingsPanelBase
 	GENERATED_BODY()
 
 protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void RefreshLocalizedTexts() override;
@@ -90,6 +91,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LCO|Settings")
 	TSubclassOf<ULCOGraphicsConfirmWidget> GraphicsConfirmWidgetClass;
 
+	// 동적 해상도 줄 (모션 블러 줄을 복제해 C++에서 생성)
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DynamicResolutionText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCheckBox> DynamicResolutionCheckBox;
+
 private:
 	UFUNCTION()
 	void HandleWindowModeSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
@@ -117,6 +125,11 @@ private:
 
 	UFUNCTION()
 	void HandleMotionBlurChanged(bool bIsChecked);
+
+	UFUNCTION()
+	void HandleDynamicResolutionChanged(bool bIsChecked);
+
+	void BuildDynamicResolutionRow();
 
 	UFUNCTION()
 	void HandleResetGraphicsClicked();

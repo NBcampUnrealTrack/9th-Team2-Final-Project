@@ -8,11 +8,13 @@
 #include "LCONotebookWidget.generated.h"
 
 class UButton;
+class UDataTable;
 class UEditableTextBox;
 class UImage;
 class UPanelWidget;
 class UScrollBox;
 class UTextBlock;
+class URichTextBlock;
 class UWidgetSwitcher;
 class UHorizontalBox;
 class UCanvasPanel;
@@ -24,6 +26,7 @@ class UTexture2D;
 class UWidget;
 class UWrapBox;
 class UVerticalBox;
+class UOverlay;
 enum class ELCOObjectiveTrack : uint8;
 
 UENUM(BlueprintType)
@@ -119,10 +122,6 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
-	// 단서 조합 연습 중 대상 단서 테두리 빛 (글씨는 그대로)
-	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
-		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-
 	// ---------- 키보드 ----------
 	// Tab / Shift+Tab 큰 탭 전환, 지도 탭 ←→(A/D) 층 전환, 검색창 Enter/Esc 나가기, 여닫는 연출 중 입력 무시
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
@@ -630,6 +629,7 @@ protected:
 
 private:
 	void RefreshDetailChecklist(FName ObjectiveKey);
+	void PopulatePhotoChecklist(UVerticalBox& Checklist, FName ObjectiveKey);
 	void RefreshObjectiveTrackingLabels();
 	UFUNCTION()
 	void HandleTrackedTrackChanged(ELCOObjectiveTrack Track);
@@ -761,6 +761,7 @@ private:
 	bool UsesEntryReader() const;
 	void OpenEntryReader(int32 ItemIndex);
 	void UpdateReaderPages(bool bForce = false);
+	TArray<FString> WrapReaderComparison(float Width) const;
 
 	UFUNCTION()
 	void ReturnToEntryList();
@@ -810,16 +811,27 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ReaderPageNumber;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> ReaderComparisonStyles;
+
 	FString ReaderDescription;
+	FString ReaderHintText;
+	FString ReaderComparisonMarkup;
+	int32 ReaderComparisonLength = 0;
 	FVector2D ReaderLeftSize = FVector2D::ZeroVector;
 	FVector2D ReaderRightSize = FVector2D::ZeroVector;
 	int32 ReaderPage = 0;
 	bool bEntryReaderOpen = false;
 
+	void BuildCombinePage();
 	void RebuildDeductionCandidates();
 	void RefreshDeductionSlots();
 	void RemoveDeductionSlot(int32 SlotIndex);
-	void SetDeductionResultText(const FText& InText, const FText& InTitle = FText::GetEmpty());
+	UDataTable* CreateDeductionComparisonStyles(const UTextBlock& Body, const UTextBlock& Title);
+	FText GetDeductionComparison(const FLCONotebookEntry& Entry, const FString& Description, int32& OutLength) const;
+	FText GetDeductionSummary(const FLCONotebookEntry& Entry, FText& OutComparison) const;
+	void SetDeductionResultText(const FText& InText, const FText& InTitle = FText::GetEmpty(),
+		const FText& Comparison = FText::GetEmpty());
 	FText GetUIText(FName Key) const;
 	FText GetUITextOrDefault(FName Key, const FText& DefaultText) const;
 	FText GetDeductionHeaderText(ELCONotebookCategory Category) const;
@@ -899,11 +911,6 @@ private:
 	void StartReadDwell(int32 ItemIndex, bool bDeduction);
 	void CancelReadDwell();
 
-	// 단서 조합 연습 중 대상 단서(조합 후보) 맥동
-	void UpdateCombinePracticePulse();
-	bool bCombinePulseApplied = false;
-	// 맥동 중인 조합 후보 (NativePaint에서 테두리 빛)
-	TArray<TWeakObjectPtr<UWidget>> CombinePulseItems;
 	FTSTicker::FDelegateHandle ReadDwellTickerHandle;
 	int32 ReadDwellIndex = INDEX_NONE;
 	bool bReadDwellDeduction = false;
@@ -951,7 +958,7 @@ private:
 	TArray<FText> PaginateText(const FText& InText, UTextBlock* TextWidget, UScrollBox* Area, float LineHeight, bool& bOutUsedFallback) const;
 	void ApplyTextPage(UTextBlock* TextWidget, UWidget* Pager, UButton* PrevButton, UButton* NextButton, UTextBlock* PageLabel, const TArray<FText>& Pages, int32 PageIndex) const;
 
-	// 조합 탭 오른쪽 설명 / 결과도 페이지 넘김
+	// 조합 탭 요약 / 결과 페이지 넘김
 	void SetResultBodyText(const FText& InText);
 	void ShowResultPage(int32 PageIndex);
 	float GetResultLineHeight() const;
@@ -964,6 +971,10 @@ private:
 	TArray<FText> ResultPages;
 	int32 CurrentResultPage = 0;
 	FText ResultSource;
+	bool bCombineSummaryOnLeft = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URichTextBlock> DeductionComparisonText;
 	bool bResultNeedsRepaginate = false;
 
 	// 실제로 그려진 글 높이로 잰 줄 높이 (설정값보다 크면 이 값으로 다시 나눔)
@@ -997,6 +1008,11 @@ private:
 	TObjectPtr<UVerticalBox> ObjectiveRightRows;
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> ObjectiveDescriptionRows;
+	// 오른쪽 페이지 제목 자리 (글자는 숨김) + 그 자리에 찍는 '추적 중' 도장
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> ObjectiveRightTitleArea;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> ObjectiveTrackingStamp;
 	// 목표 페이지 제목 (다른 탭의 Txt_PageTitle과 같은 모양)
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ObjectivePageTitle;
@@ -1062,5 +1078,12 @@ private:
 	// ---------- 본문 줄 맞춤 ----------
 	float AppliedPaperLineOffset = -1.f;
 	float AppliedPaperLineSpacing = -1.f;
+	float AppliedPaperLineStart = -1.f;
 	void UpdatePaperLineAlignment();
+
+	// 종이의 빨간 세로 여백선(머티리얼 MarginX)에 글자가 닿지 않게 페이지 열 여백을 넓힘
+	void UpdateRedMarginPadding();
+
+	// 목표 탭 오른쪽 위 '추적 중' 도장
+	void ShowObjectiveTrackingStamp(bool bShow);
 };

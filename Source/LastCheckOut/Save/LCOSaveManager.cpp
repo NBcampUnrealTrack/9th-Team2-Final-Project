@@ -196,9 +196,9 @@ bool ULCOSaveManager::SaveGame()
 	return false;
 }
 
-bool ULCOSaveManager::SaveGameToSlot(int32 Slot)
+bool ULCOSaveManager::SaveGameToSlot(int32 Slot, FName StateFlagOnSuccess)
 {
-	return Slot >= 0 && Slot < ManualSlotCount && WriteSlot(Slot);
+	return Slot >= 0 && Slot < ManualSlotCount && WriteSlot(Slot, StateFlagOnSuccess);
 }
 
 void ULCOSaveManager::RequestDeductionAutosave()
@@ -238,7 +238,7 @@ bool ULCOSaveManager::SaveCheckpoint()
 	return true;
 }
 
-bool ULCOSaveManager::WriteSlot(int32 Slot)
+bool ULCOSaveManager::WriteSlot(int32 Slot, FName StateFlagOnSuccess)
 {
 	if (Slot < 0 || Slot > AutoSlot || !GetGameInstance()->GetWorld()) return false;
 	// 저장 중에 또 저장 요청이 오면 무시 (전화기 연타 등)
@@ -252,6 +252,13 @@ bool ULCOSaveManager::WriteSlot(int32 Slot)
 	if (!SaveData)
 	{
 		return false;
+	}
+	// Include the milestone in the slot, but leave live progression pending until the write succeeds.
+	if (!StateFlagOnSuccess.IsNone())
+	{
+		SaveData->StateFlags.AddUnique(StateFlagOnSuccess);
+		PendingSavedStateFlag = StateFlagOnSuccess;
+		PendingStateFlagWorld = GetGameInstance()->GetWorld();
 	}
 	StartSlotWrite(Slot, SaveData);
 	return true;
@@ -441,6 +448,17 @@ void ULCOSaveManager::HandleAsyncSaveFinished(const FString& SlotName, const int
 	PendingSavedDialogueLines.Reset();
 	const TWeakObjectPtr<UWorld> QueuedWorld = DeductionAutosaveWorld;
 	DeductionAutosaveWorld.Reset();
+	const FName SavedStateFlag = PendingSavedStateFlag;
+	const bool bSameFlagWorld = PendingStateFlagWorld.IsValid() && PendingStateFlagWorld.Get() == GetGameInstance()->GetWorld();
+	PendingSavedStateFlag = NAME_None;
+	PendingStateFlagWorld.Reset();
+	if (bSuccess && bSameFlagWorld && !SavedStateFlag.IsNone())
+	{
+		if (ULCOStorySubsystem* Story = GetGameInstance()->GetSubsystem<ULCOStorySubsystem>())
+		{
+			Story->SetStateFlag(SavedStateFlag);
+		}
+	}
 	OnSaveFinished.Broadcast(bSuccess);
 	if (QueuedCheckpoint && !bIsSaving)
 	{

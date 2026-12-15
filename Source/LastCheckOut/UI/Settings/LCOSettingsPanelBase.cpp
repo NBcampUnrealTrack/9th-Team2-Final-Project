@@ -5,9 +5,27 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
 #include "Core/LCOGameSettingsSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Localization/LCOLocalizationSubsystem.h"
+
+TSharedRef<SWidget> ULCOSettingsPanelBase::RebuildWidget()
+{
+	if (WidgetTree)
+	{
+		WidgetTree->ForEachWidget([](UWidget* Widget)
+		{
+			UImage* Divider = Cast<UImage>(Widget);
+			if (!Divider || !Divider->GetName().StartsWith(TEXT("Img_Div_"))) return;
+			FSlateBrush Brush = Divider->GetBrush();
+			if (Brush.GetImageSize().Y >= 2.f) return;
+			Brush.SetImageSize(FVector2D(Brush.GetImageSize().X, 2.f));
+			Divider->SetBrush(Brush);
+		});
+	}
+	return Super::RebuildWidget();
+}
 
 void ULCOSettingsPanelBase::NativeConstruct()
 {

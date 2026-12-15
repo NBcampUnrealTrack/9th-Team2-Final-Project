@@ -27,6 +27,8 @@
 #include "TextureResource.h"
 #include "RenderingThread.h"
 #include "RHIGlobals.h"
+#include "Misc/ScopeExit.h"
+#include "RHI.h"
 
 namespace
 {
@@ -474,6 +476,33 @@ void ULCOGameSettingsSubsystem::InitializeGraphicsPresets()
 		return GroupName == WindowViewTextureGroup || GroupName == IconTextureGroup;
 	});
 
+	// 동적 해상도 범위가 ini에 없으면 프리셋 번호별 기본값 (0 저사양 모드 = 끔 / 1~2 매우 낮음·낮음 = 65~90 / 3~5 = 70~100)
+	ON_SCOPE_EXIT
+	{
+		for (int32 Index = 0; Index < GraphicsPresets.Num(); ++Index)
+		{
+			FLCOGraphicsPreset& Preset = GraphicsPresets[Index];
+			if (Preset.DynamicResMinPercentage > 0.f || Index == 0)
+			{
+				continue;
+			}
+			Preset.DynamicResMinPercentage = Index <= 2 ? 65.f : 70.f;
+			Preset.DynamicResMaxPercentage = Index <= 2 ? 90.f : 100.f;
+		}
+		// 루멘 씬 갱신 분산: 매우 낮음(1) / 낮음(2)만 (보통 이상, 저사양 모드는 그대로)
+		for (int32 Index = 1; Index <= 2 && Index < GraphicsPresets.Num(); ++Index)
+		{
+			FLCOGraphicsPreset& Preset = GraphicsPresets[Index];
+			if (Preset.LumenDirectLightingUpdateFactor > 0 || Preset.LumenRadiosityUpdateFactor > 0 || Preset.LumenCardCaptureRefreshFraction > 0.f)
+			{
+				continue;
+			}
+			Preset.LumenDirectLightingUpdateFactor = Index == 1 ? 64 : 32;
+			Preset.LumenRadiosityUpdateFactor = Index == 1 ? 128 : 64;
+			Preset.LumenCardCaptureRefreshFraction = Index == 1 ? 0.03f : 0.05f;
+		}
+	};
+
 	if (GraphicsPresets.Num() == NumGraphicsPresets)
 	{
 		return;
@@ -551,6 +580,8 @@ void ULCOGameSettingsSubsystem::RestoreGraphicsPresetOnStartup()
 		{
 			// 첫 실행에만 하드웨어 지원 여부로 기본 프리셋을 선택한다.
 			Preset = GRHISupportsRayTracing ? DefaultGraphicsPreset : 0;
+			// 첫 실행 기본 프레임 제한 60 (동적 해상도 목표)
+			EngineSettings->SetFrameRateLimit(DefaultFrameRateLimit);
 
 			// Log Test
 			UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] Graphics preset default: %d (%s)"), Preset, GetGraphicsPresetName(Preset));
@@ -620,6 +651,8 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	SetPresetCVar(TEXT("r.VT.PoolSizeScale"), Data->VirtualTexturePoolSizeScale);
 	SetPresetCVar(TEXT("r.HairStrands.Strands"), Data->bHairStrands ? 1 : 0);
 	SetPresetCVar(TEXT("r.AllowPointLightCubemapShadows"), Data->bPointLightShadows ? 1 : 0);
+	AppliedGraphicsPreset = Preset;
+	ApplyDynamicResolution(Preset);
 	// DefaultEngine.ini의 프로젝트 설정 우선순위가 있어도 선택한 프리셋을 반영한다.
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
 	{
@@ -653,6 +686,23 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 			CVar->SetWithCurrentPriority(Data->CSMMaxCascades);
 		}
 	}
+	// 루멘 씬 갱신 분산 (CSM과 같은 방식: 0이면 스케일러빌리티 값 유지, 다른 프리셋으로 바꾸면 복구)
+	if (Data->LumenDirectLightingUpdateFactor > 0)
+	{
+		ApplyLumenOverride(TEXT("r.LumenScene.DirectLighting.UpdateFactor"), FString::FromInt(Data->LumenDirectLightingUpdateFactor));
+	}
+	if (Data->LumenRadiosityUpdateFactor > 0)
+	{
+		ApplyLumenOverride(TEXT("r.LumenScene.Radiosity.UpdateFactor"), FString::FromInt(Data->LumenRadiosityUpdateFactor));
+	}
+	if (Data->LumenCardCaptureRefreshFraction > 0.f)
+	{
+		ApplyLumenOverride(TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction"), FString::SanitizeFloat(Data->LumenCardCaptureRefreshFraction));
+	}
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings]   lumen: DirectLighting.UpdateFactor = %s, Radiosity.UpdateFactor = %s, CardCaptureRefreshFraction = %s"),
+		*GetCVarString(TEXT("r.LumenScene.DirectLighting.UpdateFactor")), *GetCVarString(TEXT("r.LumenScene.Radiosity.UpdateFactor")),
+		*GetCVarString(TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction")));
 	SetPresetCVar(TEXT("r.MaxAnisotropy"), Data->MaxAnisotropy);
 	SetPresetCVar(TEXT("foliage.DensityScale"), Data->FoliageDensityScale);
 	SetPresetCVar(TEXT("grass.DensityScale"), Data->GrassDensityScale);
@@ -684,8 +734,33 @@ void ULCOGameSettingsSubsystem::ApplyPresetCVars(int32 Preset) const
 	}
 }
 
+void ULCOGameSettingsSubsystem::ApplyLumenOverride(const TCHAR* Name, const FString& Value) const
+{
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+	if (!CVar)
+	{
+		UE_LOG(LogLCOCore, Warning, TEXT("[LCOGameSettings] CVar not found: %s"), Name);
+		return;
+	}
+	if (!LumenBeforeOverride.Contains(Name))
+	{
+		LumenBeforeOverride.Add(Name, CVar->GetString());
+	}
+	CVar->SetWithCurrentPriority(*Value);
+}
+
 void ULCOGameSettingsSubsystem::RestoreCSMMaxCascadesOverride() const
 {
+	// 루멘 덮어쓰기도 같은 시점에 복구 (스케일러빌리티 재적용 전)
+	for (const TPair<FString, FString>& Entry : LumenBeforeOverride)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Entry.Key))
+		{
+			CVar->SetWithCurrentPriority(*Entry.Value);
+		}
+	}
+	LumenBeforeOverride.Reset();
+
 	if (!CSMMaxCascadesBeforeOverride.IsSet()) return;
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.CSM.MaxCascades")))
 	{
@@ -928,6 +1003,86 @@ void ULCOGameSettingsSubsystem::ApplyBrightness() const
 	{
 		GEngine->DisplayGamma = Settings->Brightness;
 	}
+}
+
+// ---------- 동적 해상도 ----------
+
+bool ULCOGameSettingsSubsystem::IsDynamicResolutionEnabled() const
+{
+	return Settings ? Settings->bDynamicResolution : true;
+}
+
+void ULCOGameSettingsSubsystem::SetDynamicResolutionEnabled(bool bEnable)
+{
+	if (!Settings)
+	{
+		return;
+	}
+
+	Settings->bDynamicResolution = bEnable;
+	ApplyDynamicResolution(AppliedGraphicsPreset);
+	SaveSettings();
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] SetDynamicResolution: %s"), bEnable ? TEXT("true") : TEXT("false"));
+
+	OnSettingsChanged.Broadcast();
+}
+
+void ULCOGameSettingsSubsystem::ApplyDynamicResolution(int32 Preset) const
+{
+	// - 프레임 제한이 있으면: 그 제한을 목표 프레임 시간으로 DRS (최소 ~ 최대 %)
+	// - 프레임 제한이 없으면: 모니터 주사율을 목표로 DRS (주사율은 적용할 때 한 번만 조회)
+	// - 토글 끔 / 저사양 모드: DRS 끄고 프리셋 해상도(ScreenPercentage)로 고정 (예전 방식)
+	const FLCOGraphicsPreset* Data = GetPresetData(Preset);
+	if (!Data)
+	{
+		return;
+	}
+	const bool bAllowed = IsDynamicResolutionEnabled() && Data->DynamicResMinPercentage > 0.f;
+	const float FrameLimit = GetFrameRateLimit();
+	const float TargetFrameRate = FrameLimit > 0.f ? FrameLimit : GetMonitorRefreshRate();
+	const bool bDynamic = bAllowed;
+	const float MaxPercentage = FMath::Max(Data->DynamicResMaxPercentage, Data->DynamicResMinPercentage);
+	if (bDynamic)
+	{
+		SetPresetCVar(TEXT("r.DynamicRes.MinScreenPercentage"), Data->DynamicResMinPercentage);
+		SetPresetCVar(TEXT("r.DynamicRes.MaxScreenPercentage"), MaxPercentage);
+		SetPresetCVar(TEXT("r.DynamicRes.FrameTimeBudget"), 1000.f / TargetFrameRate);
+	}
+	SetPresetCVar(TEXT("r.DynamicRes.OperationMode"), bDynamic ? 2 : 0);
+	SetPresetCVar(TEXT("r.ScreenPercentage"), Data->ScreenPercentage);
+
+	// Log Test
+	UE_LOG(LogLCOCore, Log, TEXT("[LCOGameSettings] DynamicResolution: %s (Preset=%d, FrameLimit=%.0f, Target=%.0f fps, Range=%.0f~%.0f%%)"),
+		bDynamic ? TEXT("on") : TEXT("off"), Preset, FrameLimit, TargetFrameRate, Data->DynamicResMinPercentage, MaxPercentage);
+}
+
+float ULCOGameSettingsSubsystem::GetMonitorRefreshRate()
+{
+	// 현재 창 해상도와 같은 해상도 중 가장 높은 주사율 (못 찾으면 60)
+	FScreenResolutionArray Resolutions;
+	if (!RHIGetAvailableResolutions(Resolutions, false))
+	{
+		return 60.f;
+	}
+	FIntPoint Current(0, 0);
+	if (GEngine && GEngine->GameUserSettings)
+	{
+		Current = GEngine->GameUserSettings->GetScreenResolution();
+	}
+	uint32 Best = 0;
+	uint32 BestAny = 0;
+	for (const FScreenResolutionRHI& Resolution : Resolutions)
+	{
+		BestAny = FMath::Max(BestAny, Resolution.RefreshRate);
+		if (static_cast<int32>(Resolution.Width) == Current.X && static_cast<int32>(Resolution.Height) == Current.Y)
+		{
+			Best = FMath::Max(Best, Resolution.RefreshRate);
+		}
+	}
+	const uint32 Rate = Best > 0 ? Best : BestAny;
+	return Rate >= 30 ? static_cast<float>(Rate) : 60.f;
 }
 
 // ---------- 모션 블러 ----------
@@ -1209,6 +1364,7 @@ void ULCOGameSettingsSubsystem::ResetGraphicsToDefaults()
 	const ULCOGameSettingsSaveGame* Defaults = GetDefault<ULCOGameSettingsSaveGame>();
 	Settings->Brightness = Defaults->Brightness;
 	Settings->bMotionBlur = Defaults->bMotionBlur;
+	Settings->bDynamicResolution = Defaults->bDynamicResolution;
 	ApplyBrightness();
 	ApplyMotionBlur();
 	SaveSettings();
@@ -1220,7 +1376,7 @@ void ULCOGameSettingsSubsystem::ResetGraphicsToDefaults()
 		EngineSettings->SetScreenResolution(EngineSettings->GetDesktopResolution());
 		SetGraphicsPreset(DefaultGraphicsPreset);
 		EngineSettings->SetVSyncEnabled(false);
-		EngineSettings->SetFrameRateLimit(0.f);
+		EngineSettings->SetFrameRateLimit(DefaultFrameRateLimit);
 	}
 
 	// Log Test

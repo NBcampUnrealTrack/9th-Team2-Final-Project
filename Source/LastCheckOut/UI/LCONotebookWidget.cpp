@@ -30,10 +30,13 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/Overlay.h"
+#include "Components/Border.h"
 #include "Components/OverlaySlot.h"
 #include "Game/LCOPhotoQuestSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
 #include "UObject/UnrealType.h"
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
@@ -53,6 +56,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Sound/SoundBase.h"
 #include "InputCoreTypes.h"
+#include "Internationalization/BreakIterator.h"
 #include "Misc/ScopeExit.h"
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/SlateApplication.h"
@@ -197,6 +201,7 @@ void ULCONotebookWidget::NativeOnInitialized()
 		ApplyFocusFrames();
 	}
 
+	BuildCombinePage();
 	BuildSearchControl(Input_EntrySearch, EntrySearchButton, EntrySearchLabel, EntrySearchFocus);
 	BuildSearchControl(Input_DeductionSearch, DeductionSearchButton, DeductionSearchLabel, DeductionSearchFocus);
 	if (EntrySearchButton) EntrySearchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ActivateEntrySearch);
@@ -701,22 +706,18 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 		bObjectivePaperLinesApplied = false;
 	}
 
-	// 지금 탭에서 오른쪽 페이지 본문 (조합 탭 = 결과 글, 나머지 = 상세 설명)
-	UTextBlock* BodyText = nullptr;
-	if (CurrentTab == ELCONotebookTab::Combine)
-	{
-		BodyText = Txt_DeductionResult;
-	}
-	else
-	{
-		BodyText = Txt_DetailDescription;
-	}
-	if (!BodyText || !Img_PageRight || (!bEntryReaderOpen && !BodyText->IsVisible()))
+	const bool bCombineTab = CurrentTab == ELCONotebookTab::Combine;
+	const bool bShowFullPageLines = bCombineTab && bCombineSummaryOnLeft;
+	const UTextBlock* BodyText = bCombineTab ? Txt_DeductionResult.Get() : Txt_DetailDescription.Get();
+	// The combine hint stays in place when a clue preview or a deduction result appears.
+	const UTextBlock* LineAnchor = bShowFullPageLines
+		? Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_CombineHint"))) : BodyText;
+	if (!BodyText || !LineAnchor || !Img_PageRight || (!bEntryReaderOpen && !LineAnchor->IsVisible()))
 	{
 		return;
 	}
 
-	const FGeometry& TextGeo = bEntryReaderOpen ? ReaderRightBody->GetCachedGeometry() : BodyText->GetCachedGeometry();
+	const FGeometry& TextGeo = bEntryReaderOpen ? ReaderRightBody->GetCachedGeometry() : LineAnchor->GetCachedGeometry();
 	const FGeometry& PageGeo = Img_PageRight->GetCachedGeometry();
 	if (TextGeo.GetLocalSize().Y <= 1.f || PageGeo.GetLocalSize().Y <= 1.f)
 	{
@@ -724,7 +725,7 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	}
 
 	// 글꼴 실제 줄 높이와 기준선 (Slate 단위)
-	const FSlateFontInfo Font = BodyText->GetFont();
+	const FSlateFontInfo Font = LineAnchor->GetFont();
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	// 화면 배율에서 픽셀 단위로 반올림된 값이 실제로 쓰이므로 배율을 넣어 재고 다시 나눔
 	const float FontScale = FMath::Max(TextGeo.Scale, 0.01f);
@@ -733,20 +734,23 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	float Spacing = bEntryReaderOpen ? DetailLineHeight : LCONotebookWidgetPrivate::GetTextLineSpacing(BodyText);
 
 	// 실제 그려진 높이 / 줄 수로 다시 잼 (페이지 나누기에서 줄마다 \n 으로 끊어 두므로 줄 수가 정확함)
-	int32 LineCount = 1;
-	for (const TCHAR Ch : BodyText->GetText().ToString())
+	if (!bShowFullPageLines && !bEntryReaderOpen && Spacing > 1.f)
 	{
-		if (Ch == TEXT('\n'))
+		int32 LineCount = 1;
+		for (const TCHAR Ch : BodyText->GetText().ToString())
 		{
-			++LineCount;
+			if (Ch == TEXT('\n'))
+			{
+				++LineCount;
+			}
 		}
-	}
-	if (!bEntryReaderOpen && LineCount >= 2 && Spacing > 1.f)
-	{
-		const float Measured = TextGeo.GetLocalSize().Y / LineCount;
-		if (FMath::Abs(Measured - Spacing) < Spacing * 0.08f)
+		if (LineCount >= 2)
 		{
-			Spacing = Measured;
+			const float Measured = TextGeo.GetLocalSize().Y / LineCount;
+			if (FMath::Abs(Measured - Spacing) < Spacing * 0.08f)
+			{
+				Spacing = Measured;
+			}
 		}
 	}
 	if (Spacing <= 1.f)
@@ -759,14 +763,16 @@ void ULCONotebookWidget::UpdatePaperLineAlignment()
 	const float TextTop = PageGeo.AbsoluteToLocal(TextGeo.GetAbsolutePosition()).Y;
 	const float Offset = TextTop + MaxHeight + Baseline + PaperLineBaselineNudge;
 	// 줄은 본문 첫 줄부터 그음 (그 위 제목 / 사진 영역은 빈 종이)
-	const float LineStart = Offset - Spacing * (bEntryReaderOpen ? 1.5f : 0.5f);
+	const float LineStart = bShowFullPageLines ? 0.f : Offset - Spacing * (bEntryReaderOpen ? 1.5f : 0.5f);
 
-	if (FMath::Abs(Offset - AppliedPaperLineOffset) < 0.25f && FMath::Abs(Spacing - AppliedPaperLineSpacing) < 0.01f)
+	if (FMath::Abs(Offset - AppliedPaperLineOffset) < 0.25f && FMath::Abs(Spacing - AppliedPaperLineSpacing) < 0.01f
+		&& FMath::Abs(LineStart - AppliedPaperLineStart) < 0.25f)
 	{
 		return;
 	}
 	AppliedPaperLineOffset = Offset;
 	AppliedPaperLineSpacing = Spacing;
+	AppliedPaperLineStart = LineStart;
 
 	// 왼쪽/오른쪽 페이지는 위치·높이가 같아서 같은 값 사용
 	for (UImage* Page : { Img_BookPaper.Get(), Img_PageRight.Get(), Img_InnerFlapPage.Get() })
@@ -1788,12 +1794,12 @@ void ULCONotebookWidget::HandleNotebookChanged()
 void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	UpdateCombinePracticePulse();
 	if (CurrentTab == ELCONotebookTab::Objective)
 	{
 		UpdateObjectiveDescriptionLayout();
 		TickBookAnim(InDeltaTime);
 		UpdatePaperLineAlignment();
+		UpdateRedMarginPadding();
 		return;
 	}
 	if (bEntryReaderOpen) UpdateReaderPages();
@@ -1855,6 +1861,61 @@ void ULCONotebookWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 	TickBookAnim(InDeltaTime);
 	UpdatePaperLineAlignment();
+	UpdateRedMarginPadding();
+}
+
+void ULCONotebookWidget::UpdateRedMarginPadding()
+{
+	if (BookAnimState != EBookAnimState::None || !Img_BookPaper || !Img_PageRight) return;
+	constexpr float Gap = 12.f;
+
+	// bRightPage: 오른쪽 페이지는 빨간 선이 오른쪽 끝에서 MarginX (Flip), 왼쪽 페이지는 왼쪽 끝에서 MarginX
+	auto Fix = [Gap](UWidget* Column, UImage* Paper, bool bRightPage)
+	{
+		if (!Column || !Paper) return;
+		UHorizontalBoxSlot* ColumnSlot = Cast<UHorizontalBoxSlot>(Column->Slot);
+		if (!ColumnSlot) return;
+		const FGeometry& PaperGeo = Paper->GetCachedGeometry();
+		const FGeometry& ColumnGeo = Column->GetCachedGeometry();
+		const float PaperWidth = PaperGeo.GetAbsoluteSize().X;
+		const float ColumnWidth = ColumnGeo.GetAbsoluteSize().X;
+		if (PaperWidth <= 1.f || ColumnWidth <= 1.f) return;
+		float MarginX = 0.1f;
+		if (UMaterialInstanceDynamic* MID = Paper->GetDynamicMaterial())
+		{
+			MarginX = MID->K2_GetScalarParameterValue(TEXT("MarginX"));
+		}
+		const float Scale = FMath::Max(0.01f, ColumnGeo.GetAccumulatedLayoutTransform().GetScale());
+		const float PaperLeft = PaperGeo.GetAbsolutePosition().X;
+		const float ColumnLeft = ColumnGeo.GetAbsolutePosition().X;
+		FMargin Padding = ColumnSlot->GetPadding();
+		if (bRightPage)
+		{
+			const float LineX = PaperLeft + PaperWidth * (1.f - MarginX);
+			const float Deficit = ((ColumnLeft + ColumnWidth) - (LineX - Gap * Scale)) / Scale;
+			if (Deficit <= 0.5f) return;
+			Padding.Right += Deficit;
+		}
+		else
+		{
+			const float LineX = PaperLeft + PaperWidth * MarginX;
+			const float Deficit = ((LineX + Gap * Scale) - ColumnLeft) / Scale;
+			if (Deficit <= 0.5f) return;
+			Padding.Left += Deficit;
+		}
+		ColumnSlot->SetPadding(Padding);
+	};
+
+	if (CurrentTab == ELCONotebookTab::Objective)
+	{
+		Fix(ObjectiveLeftScroll ? ObjectiveLeftScroll->GetParent() : nullptr, Img_BookPaper, false);
+		Fix(ObjectiveRightScroll ? ObjectiveRightScroll->GetParent() : nullptr, Img_PageRight, true);
+	}
+	else
+	{
+		Fix(GetWidgetFromName(TEXT("VBox_Left")), Img_BookPaper, false);
+		Fix(GetWidgetFromName(TEXT("VBox_Right")), Img_PageRight, true);
+	}
 }
 
 // ======================================================================
@@ -2412,23 +2473,227 @@ FText ULCONotebookWidget::GetEntryGroupHeaderText(FName GroupID) const
 	return GetUITextOrDefault(Key, FText::FromName(GroupID));
 }
 
-void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText& InTitle)
+void ULCONotebookWidget::BuildCombinePage()
 {
-	const FVector2D RightPageTextOffset(-20.f, 0.f);
+	UWidget* SearchRow = Input_DeductionSearch ? Input_DeductionSearch->GetParent() : nullptr;
+	UVerticalBox* LeftPage = Panel_DeductionCandidates ? Cast<UVerticalBox>(Panel_DeductionCandidates->GetParent()) : nullptr;
+	UVerticalBox* RightPage = Scroll_DeductionResult ? Cast<UVerticalBox>(Scroll_DeductionResult->GetParent()) : nullptr;
+	if (!LeftPage || !RightPage || LeftPage == RightPage || LeftPage->GetParent() != RightPage->GetParent()
+		|| (SearchRow && SearchRow->GetParent() != LeftPage)
+		|| (Txt_DeductionResultTitle && Txt_DeductionResultTitle->GetParent() != RightPage)
+		|| (HBox_ResultPager && HBox_ResultPager->GetParent() != RightPage))
+	{
+		return;
+	}
+
+	constexpr float LeftTextInset = 28.f;
+	for (const FName Name : { FName(TEXT("Ov_CombineTitle")), FName(TEXT("Txt_CombineHint")) })
+	{
+		if (UWidget* TextWidget = GetWidgetFromName(Name); TextWidget && TextWidget->GetParent() == LeftPage)
+		{
+			UVerticalBoxSlot* TextSlot = CastChecked<UVerticalBoxSlot>(TextWidget->Slot);
+			FMargin TextPadding = TextSlot->GetPadding();
+			TextPadding.Left += LeftTextInset;
+			TextSlot->SetPadding(TextPadding);
+		}
+	}
+
+	if (SearchRow)
+	{
+		RightPage->AddChildToVerticalBox(SearchRow)->SetPadding(FMargin(0.f, 14.f, 0.f, 8.f));
+	}
+	RightPage->AddChildToVerticalBox(Panel_DeductionCandidates)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	if (UScrollBox* CandidateScroll = Cast<UScrollBox>(Panel_DeductionCandidates))
+	{
+		CandidateScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+	}
+
+	if (Txt_DeductionResultTitle)
+	{
+		const float MeasuredLineSpacing = LCONotebookWidgetPrivate::GetTextLineSpacing(Txt_DeductionResult);
+		const float LineSpacing = MeasuredLineSpacing > 1.f ? MeasuredLineSpacing : DetailLineHeight;
+		LeftPage->AddChildToVerticalBox(Txt_DeductionResultTitle)->SetPadding(FMargin(LeftTextInset, 12.f, 0.f, 8.f + LineSpacing));
+	}
+	if (WidgetTree && Txt_DeductionResult && Txt_DeductionResultTitle)
+	{
+		DeductionComparisonText = WidgetTree->ConstructWidget<URichTextBlock>();
+		DeductionComparisonText->SetTextStyleSet(CreateDeductionComparisonStyles(*Txt_DeductionResult, *Txt_DeductionResultTitle));
+		DeductionComparisonText->SetAutoWrapText(true);
+		DeductionComparisonText->SetLineHeightPercentage(1.3f);
+		DeductionComparisonText->SetVisibility(ESlateVisibility::Collapsed);
+		LeftPage->AddChildToVerticalBox(DeductionComparisonText)->SetPadding(FMargin(LeftTextInset, 0.f, 12.f, 8.f));
+	}
+	UVerticalBoxSlot* BodySlot = LeftPage->AddChildToVerticalBox(Scroll_DeductionResult);
+	BodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	BodySlot->SetPadding(FMargin(LeftTextInset, 0.f, 12.f, 0.f));
+	if (HBox_ResultPager)
+	{
+		HBox_ResultPager->SetRenderTranslation(FVector2D::ZeroVector);
+		UVerticalBoxSlot* PagerSlot = LeftPage->AddChildToVerticalBox(HBox_ResultPager);
+		PagerSlot->SetHorizontalAlignment(HAlign_Center);
+		PagerSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+	}
+	bCombineSummaryOnLeft = true;
+}
+
+UDataTable* ULCONotebookWidget::CreateDeductionComparisonStyles(const UTextBlock& Body, const UTextBlock& Title)
+{
+	FRichTextStyleRow DefaultRow;
+	DefaultRow.TextStyle.SetFont(Body.GetFont());
+	DefaultRow.TextStyle.SetColorAndOpacity(Body.GetColorAndOpacity());
+
+	FRichTextStyleRow EvidenceRow = DefaultRow;
+	FSlateFontInfo BoldFont = Title.GetFont();
+	BoldFont.Size = Body.GetFont().Size;
+	EvidenceRow.TextStyle.SetFont(BoldFont);
+
+	UDataTable* Styles = NewObject<UDataTable>(this, NAME_None, RF_Transient);
+	Styles->RowStruct = FRichTextStyleRow::StaticStruct();
+	Styles->AddRow(TEXT("Default"), DefaultRow);
+	Styles->AddRow(TEXT("Evidence"), EvidenceRow);
+	return Styles;
+}
+
+FText ULCONotebookWidget::GetDeductionComparison(const FLCONotebookEntry& Entry, const FString& Description, int32& OutLength) const
+{
+	OutLength = 0;
+	if (Entry.Category != ELCONotebookCategory::Deduction)
+	{
+		return FText::GetEmpty();
+	}
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		const FText Comparison = Localization->GetNotebookText(FName(*(Entry.EntryID.ToString() + TEXT("_COMPARISON"))));
+		const FString Opening = Comparison.ToString().Replace(TEXT("<Evidence>"), TEXT("")).Replace(TEXT("</>"), TEXT(""));
+		if (!Opening.IsEmpty() && Description.StartsWith(Opening, ESearchCase::CaseSensitive))
+		{
+			OutLength = Opening.Len();
+			return Comparison;
+		}
+	}
+	return FText::GetEmpty();
+}
+
+FText ULCONotebookWidget::GetDeductionSummary(const FLCONotebookEntry& Entry, FText& OutComparison) const
+{
+	OutComparison = FText::GetEmpty();
+	const FText FullDescription = GetEntryDescription(Entry);
+	if (!bCombineSummaryOnLeft)
+	{
+		return FullDescription;
+	}
+
+	FString DescriptionBody = FullDescription.ToString().TrimStartAndEnd();
+	const UGameInstance* GameInstance = GetGameInstance();
+	if (const ULCOLocalizationSubsystem* Localization = GameInstance ? GameInstance->GetSubsystem<ULCOLocalizationSubsystem>() : nullptr)
+	{
+		const FString EntryKey = Entry.EntryID.ToString();
+		FText Summary = Localization->GetNotebookText(FName(*(EntryKey + TEXT("_SUMMARY"))));
+		if (DeductionComparisonText)
+		{
+			int32 OpeningLength = 0;
+			OutComparison = GetDeductionComparison(Entry, DescriptionBody, OpeningLength);
+			if (OpeningLength > 0)
+			{
+				const FString Opening = DescriptionBody.Left(OpeningLength);
+				DescriptionBody.RightChopInline(OpeningLength);
+				FString SummaryBody = Summary.ToString().TrimStartAndEnd();
+				if (SummaryBody.RemoveFromStart(Opening, ESearchCase::CaseSensitive))
+				{
+					Summary = FText::FromString(SummaryBody.TrimStartAndEnd());
+				}
+			}
+		}
+		if (!Summary.IsEmpty())
+		{
+			return Summary;
+		}
+	}
+
+	// Keep the conclusion to one sentence when the opening is shown separately.
+	const int32 SentenceLimit = OutComparison.IsEmpty() ? 2 : 1;
+	TArray<FString> Words;
+	DescriptionBody.ParseIntoArrayWS(Words);
+	const FString Description = FString::Join(Words, TEXT(" "));
+	constexpr int32 MaxExcerptLength = 180;
+	int32 End = FMath::Min(Description.Len(), MaxExcerptLength);
+	int32 LastSentenceEnd = 0;
+	int32 SentenceCount = 0;
+	for (int32 Index = 0; Index < End; ++Index)
+	{
+		const TCHAR Ch = Description[Index];
+		const bool bEastAsianEnd = Ch == TEXT('。') || Ch == TEXT('！') || Ch == TEXT('？');
+		if (!bEastAsianEnd && Ch != TEXT('.') && Ch != TEXT('?') && Ch != TEXT('!'))
+		{
+			continue;
+		}
+		int32 Next = Index + 1;
+		while (Next < End && FCString::Strchr(TEXT(".'\"’”」』)"), Description[Next]) != nullptr)
+		{
+			++Next;
+		}
+		if (bEastAsianEnd || Next == Description.Len() || FChar::IsWhitespace(Description[Next]))
+		{
+			LastSentenceEnd = Next;
+			Index = Next - 1;
+			if (++SentenceCount == SentenceLimit)
+			{
+				break;
+			}
+		}
+	}
+
+	if (SentenceCount == SentenceLimit || (Description.Len() > End && LastSentenceEnd > 0))
+	{
+		End = LastSentenceEnd;
+	}
+	else if (Description.Len() > End)
+	{
+		const TSharedRef<IBreakIterator> Break = FBreakIterator::CreateLineBreakIterator();
+		Break->SetStringRef(Description);
+		const int32 Wrap = Break->MoveToCandidateBefore(End + 1);
+		if (Wrap > 0)
+		{
+			End = Wrap;
+		}
+		else
+		{
+			const TSharedRef<IBreakIterator> CharacterBreak = FBreakIterator::CreateCharacterBoundaryIterator();
+			CharacterBreak->SetStringRef(Description);
+			End = FMath::Max(0, CharacterBreak->MoveToCandidateBefore(End + 1));
+		}
+	}
+	FString Excerpt = Description.Left(End).TrimEnd();
+	if (LastSentenceEnd == 0 && End < Description.Len())
+	{
+		Excerpt += TEXT("…");
+	}
+	return FText::FromString(Excerpt);
+}
+
+void ULCONotebookWidget::SetDeductionResultText(const FText& InText, const FText& InTitle, const FText& Comparison)
+{
+	if (DeductionComparisonText)
+	{
+		DeductionComparisonText->SetText(Comparison);
+		DeductionComparisonText->SetVisibility(Comparison.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	const FVector2D TextOffset = bCombineSummaryOnLeft ? FVector2D::ZeroVector : FVector2D(-20.f, 0.f);
 	if (Scroll_DeductionResult)
 	{
-		Scroll_DeductionResult->SetRenderTranslation(RightPageTextOffset);
+		Scroll_DeductionResult->SetRenderTranslation(TextOffset);
 	}
 	else if (Txt_DeductionResult)
 	{
-		Txt_DeductionResult->SetRenderTranslation(RightPageTextOffset);
+		Txt_DeductionResult->SetRenderTranslation(TextOffset);
 	}
 
 	const bool bHasTitle = !InTitle.IsEmpty();
 
 	if (Txt_DeductionResultTitle)
 	{
-		Txt_DeductionResultTitle->SetRenderTranslation(RightPageTextOffset);
+		Txt_DeductionResultTitle->SetRenderTranslation(TextOffset);
 		Txt_DeductionResultTitle->SetText(InTitle);
 		Txt_DeductionResultTitle->SetVisibility(bHasTitle ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
@@ -2494,6 +2759,8 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 			}
 			// The hidden wall number (6974) is a door code, not deduction evidence.
 			Entries.RemoveAll([](const FLCONotebookEntry& Entry) { return Entry.EntryID == FName(TEXT("E18")); });
+			// 분수대 벨보이 사진(???)은 기록용이라 조합 후보에서 제외
+			Entries.RemoveAll([](const FLCONotebookEntry& Entry) { return Entry.EntryID == FName(TEXT("PHOTO_BELLBOY_FOUNTAIN")); });
 			if (const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this))
 			{
 				Entries.RemoveAll([PhotoQuest](const FLCONotebookEntry& Entry)
@@ -2555,6 +2822,15 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 		return;
 	}
 
+	const ULCOTutorialSubsystem* Tutorials = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
+	const UImage* PracticePin = Cast<UImage>(GetWidgetFromName(TEXT("Img_Pin1")));
+	const bool bShowPracticePins = PracticePin && Tutorials && AllDeductionCandidates.ContainsByPredicate(
+		[Tutorials](const FLCONotebookEntry& Entry) { return Tutorials->IsCombinePracticeEntry(Entry.EntryID); });
+	if (UTextBlock* Hint = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_CombineHint"))))
+	{
+		Hint->SetText(GetUIText(bShowPracticePins ? TEXT("NOTEBOOK_COMBINE_PRACTICE_HINT") : TEXT("NOTEBOOK_COMBINE_HINT")));
+	}
+
 	for (const FCandidateGroup& Group : Groups)
 	{
 		// 분류 머리말
@@ -2576,74 +2852,16 @@ void ULCONotebookWidget::RebuildDeductionCandidates()
 			Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleDeductionCandidateFocused);
 			Item->OnItemUnfocused.AddUniqueDynamic(this, &ThisClass::HandleReadDwellItemUnfocused);
 			ApplyEntryTags(Item, DeductionCandidates[i]);
-			Item->SetDone(IsEntryDone(DeductionCandidates[i]));
+			const bool bPracticeTarget = bShowPracticePins && Tutorials->IsCombinePracticeEntry(DeductionCandidates[i].EntryID);
+			Item->SetDone(!bPracticeTarget && IsEntryDone(DeductionCandidates[i]));
+			if (bPracticeTarget)
+			{
+				Item->AddCombinePracticePin(PracticePin->GetBrush());
+			}
 			Panel_DeductionCandidates->AddChild(Item);
 			DeductionItemWidgets.Add(Item);
 		}
 	}
-}
-
-void ULCONotebookWidget::UpdateCombinePracticePulse()
-{
-	CombinePulseItems.Reset();
-	const UGameInstance* GameInstance = GetGameInstance();
-	const ULCOTutorialSubsystem* Tutorials = GameInstance ? GameInstance->GetSubsystem<ULCOTutorialSubsystem>() : nullptr;
-	if (!Tutorials || !Tutorials->IsCombinePracticeActive() || CurrentTab != ELCONotebookTab::Combine) return;
-	for (int32 Index = 0; Index < DeductionItemWidgets.Num(); ++Index)
-	{
-		ULCONotebookListItemWidget* Item = DeductionItemWidgets[Index];
-		if (Item && DeductionCandidates.IsValidIndex(Index) && Tutorials->IsCombinePracticeEntry(DeductionCandidates[Index].EntryID))
-		{
-			CombinePulseItems.Add(Item);
-		}
-	}
-}
-
-int32 ULCONotebookWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
-	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
-{
-	int32 MaxLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	if (CombinePulseItems.IsEmpty()) return MaxLayer;
-
-	// 1.2초 주기 (일시정지 중이므로 실제 시간 기준). 테두리만 금빛으로 빛남, 글씨는 그대로
-	const float Wave = 0.5f - 0.5f * FMath::Cos(static_cast<float>(FPlatformTime::Seconds() * 2.0 * PI / 1.2));
-	static const FSlateRoundedBoxBrush GlowBrush(FLinearColor::Transparent, 6.f, FLinearColor::White, 2.f);
-	const FLinearColor Gold(1.f, 0.78f, 0.35f, 1.f);
-
-	// 후보 목록 영역 밖(스크롤로 가려진 부분)은 그리지 않음
-	FSlateRect ListRect = MyCullingRect;
-	if (Panel_DeductionCandidates)
-	{
-		const FGeometry& ListGeo = Panel_DeductionCandidates->GetCachedGeometry();
-		ListRect = ListGeo.GetLayoutBoundingRect();
-	}
-
-	const float Scale = FMath::Max(AllottedGeometry.Scale, 0.01f);
-	++MaxLayer;
-	for (const TWeakObjectPtr<UWidget>& WeakItem : CombinePulseItems)
-	{
-		const UWidget* Item = WeakItem.Get();
-		if (!Item || !Item->IsVisible()) continue;
-		const FGeometry& ItemGeo = Item->GetCachedGeometry();
-		const FSlateRect ItemRect = ItemGeo.GetLayoutBoundingRect();
-		if (ItemRect.GetSize().X < 1.f || !FSlateRect::DoRectanglesIntersect(ItemRect, ListRect)) continue;
-
-		const FVector2D LocalPos = AllottedGeometry.AbsoluteToLocal(ItemRect.GetTopLeft());
-		const FVector2D LocalSize = ItemRect.GetSize() / Scale;
-		// 안쪽 선 + 바깥으로 퍼지는 빛 2겹
-		for (int32 Ring = 0; Ring < 3; ++Ring)
-		{
-			const float Inflate = 2.f + Ring * 3.f;
-			const float Alpha = (Ring == 0 ? 0.35f + 0.65f * Wave : (0.28f - Ring * 0.08f) * Wave);
-			if (Alpha <= 0.01f) continue;
-			FLinearColor Tint = Gold;
-			Tint.A = Alpha * InWidgetStyle.GetColorAndOpacityTint().A;
-			FSlateDrawElement::MakeBox(OutDrawElements, MaxLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2f(LocalSize + FVector2D(Inflate * 2.f)), FSlateLayoutTransform(FVector2f(LocalPos - FVector2D(Inflate)))),
-				&GlowBrush, ESlateDrawEffect::None, Tint);
-		}
-	}
-	return MaxLayer;
 }
 
 void ULCONotebookWidget::RefreshDeductionSlots()
@@ -2767,7 +2985,9 @@ void ULCONotebookWidget::ShowDeductionCandidateDetail(int32 ItemIndex, bool bMar
 	const FLCONotebookEntry& Entry = DeductionCandidates[ItemIndex];
 
 	// 항목 내용 보여주기 (추리 항목이면 예전 독백 다시 읽기)
-	SetDeductionResultText(GetEntryDescription(Entry), GetEntryTitle(Entry));
+	FText Comparison;
+	const FText Summary = GetDeductionSummary(Entry, Comparison);
+	SetDeductionResultText(Summary, GetEntryTitle(Entry), Comparison);
 
 	if (bMarkRead)
 	{
@@ -2887,18 +3107,19 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 
 	FText ResultText;
 	FText ResultTitle;
+	FText ResultComparison;
 	FName NewDeductionID = NAME_None;
 	switch (Result)
 	{
 	case ELCODeductionResult::Success:
 	{
-		// 독백 = 수첩에 방금 기록된 추리 항목의 설명
+		// 방금 기록한 추리의 요약은 조합 탭에 표시
 		NewDeductionID = ULCOStorySubsystem::GetFlagName(MatchedFlag);
 		FLCONotebookEntry DeductionEntry;
 		if (const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem();
 			Notebook && Notebook->FindEntry(NewDeductionID, DeductionEntry))
 		{
-			ResultText = GetEntryDescription(DeductionEntry);
+			ResultText = GetDeductionSummary(DeductionEntry, ResultComparison);
 
 			// 결과 제목: "새로운 추리 — 제목"
 			const FText TitleFormat = GetUITextOrDefault(DeductionSuccessTitleTextKey, FText::FromString(TEXT("새로운 추리 — {0}")));
@@ -2912,6 +3133,8 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 	}
 	case ELCODeductionResult::AlreadyKnown:
 		ResultText = GetUIText(DeductionAlreadyKnownTextKey);
+		// 이미 아는 추리도 조합은 맞은 것이므로 조합대를 비움
+		SelectedDeductionIDs.Reset();
 		break;
 	case ELCODeductionResult::NotEnough:
 		ResultText = GetUIText(DeductionNotEnoughTextKey);
@@ -2935,7 +3158,7 @@ void ULCONotebookWidget::HandleDeductionCombineClicked()
 
 	RebuildDeductionCandidates();
 	RefreshDeductionSlots();
-	SetDeductionResultText(ResultText, ResultTitle);
+	SetDeductionResultText(ResultText, ResultTitle, ResultComparison);
 
 	// 효과음 + 성공 독백 (성공 시 결과 칸 표시는 위에서 그대로 유지)
 	if (Result == ELCODeductionResult::Success)
@@ -3500,8 +3723,15 @@ void ULCONotebookWidget::RefreshObjectiveTrackingLabels()
 
 void ULCONotebookWidget::RefreshDetailChecklist(FName ObjectiveKey)
 {
-	if (!VBox_DetailChecklist || !WidgetTree) return;
-	VBox_DetailChecklist->ClearChildren();
+	if (!VBox_DetailChecklist) return;
+	PopulatePhotoChecklist(*VBox_DetailChecklist, ObjectiveKey);
+	VBox_DetailChecklist->SetVisibility(VBox_DetailChecklist->GetChildrenCount() > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void ULCONotebookWidget::PopulatePhotoChecklist(UVerticalBox& Checklist, FName ObjectiveKey)
+{
+	Checklist.ClearChildren();
+	if (!WidgetTree) return;
 	const ULCOPhotoQuestSubsystem* PhotoQuest = ULCOPhotoQuestSubsystem::Get(this);
 	if (!PhotoQuest) return;
 	for (const FLCOPhotoSpotChecklistEntry& Entry : PhotoQuest->GetSpotChecklist(ObjectiveKey))
@@ -3528,11 +3758,10 @@ void ULCONotebookWidget::RefreshDetailChecklist(FName ObjectiveKey)
 			LineSlot->SetHorizontalAlignment(HAlign_Fill);
 			LineSlot->SetVerticalAlignment(VAlign_Center);
 		}
-		UVerticalBoxSlot* ChecklistRowSlot = VBox_DetailChecklist->AddChildToVerticalBox(Row);
+		UVerticalBoxSlot* ChecklistRowSlot = Checklist.AddChildToVerticalBox(Row);
 		ChecklistRowSlot->SetHorizontalAlignment(HAlign_Left);
 		ChecklistRowSlot->SetPadding(FMargin(0.f, 3.f));
 	}
-	VBox_DetailChecklist->SetVisibility(VBox_DetailChecklist->GetChildrenCount() > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void ULCONotebookWidget::BuildObjectivePage()
@@ -3588,7 +3817,20 @@ void ULCONotebookWidget::BuildObjectivePage()
 			Title->AddChildToOverlay(Text);
 		}
 		// 오른쪽 페이지는 자리만 차지 (Hidden: 높이 유지) → 양쪽 첫 줄 높이 같음
-		Title->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		if (bVisible)
+		{
+			Title->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			// 오른쪽 페이지: 제목 글자 / 붓선은 숨기고 자리만 차지. 이 자리에 '추적 중' 도장을 찍음
+			for (int32 ChildIndex = 0; ChildIndex < Title->GetChildrenCount(); ++ChildIndex)
+			{
+				if (UWidget* Child = Title->GetChildAt(ChildIndex)) Child->SetVisibility(ESlateVisibility::Hidden);
+			}
+			Title->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			ObjectiveRightTitleArea = Title;
+		}
 		UVerticalBoxSlot* TitleSlot = Column->AddChildToVerticalBox(Title);
 		if (const UVerticalBoxSlot* Src = EntryTitle ? Cast<UVerticalBoxSlot>(EntryTitle->Slot) : nullptr)
 		{
@@ -3632,7 +3874,8 @@ void ULCONotebookWidget::BuildObjectivePage()
 void ULCONotebookWidget::UpdateObjectiveDescriptionLayout()
 {
 	if (!ObjectiveDescriptionRows || !ObjectiveRightRows || !Txt_DetailDescription || !WidgetTree || !FSlateApplication::IsInitialized()) return;
-	const float Width = ObjectiveRightRows->GetCachedGeometry().GetLocalSize().X;
+	// 설명은 체크박스 폭 + 간격만큼 들여씀 (제목 글자 시작과 맞춤)
+	const float Width = ObjectiveRightRows->GetCachedGeometry().GetLocalSize().X - (FMath::Max(1.f, ObjectiveRightLinePitch) * 0.65f + 8.f);
 	if (Width <= 1.f || FMath::IsNearlyEqual(Width, ObjectiveDescriptionWidth, 0.5f)) return;
 	ObjectiveDescriptionWidth = Width;
 	ObjectiveDescriptionRows->ClearChildren();
@@ -3662,30 +3905,153 @@ void ULCONotebookWidget::RefreshObjectiveTrackDetail()
 {
 	if (CurrentTab != ELCONotebookTab::Objective || !ObjectiveRightRows) return;
 	ObjectiveRightRows->ClearChildren();
+	ShowObjectiveTrackingStamp(false);
 	ObjectiveDescriptionRows = nullptr;
 	ObjectiveDescriptionSource.Reset();
 	ObjectiveDescriptionWidth = -1.f;
 	const ULocalPlayer* LP = GetOwningLocalPlayer();
 	const ULCOObjectiveGuideSubsystem* Guide = LP ? LP->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
-	if (!Guide || !ListItemWidgetClass || !WidgetTree || !Txt_DetailDescription) return;
+	if (!Guide || !WidgetTree || !Txt_DetailDescription) return;
 	USizeBox* Offset = WidgetTree->ConstructWidget<USizeBox>();
 	Offset->SetHeightOverride(FMath::Max(0.f, ObjectiveRightFirstLineOffset));
 	ObjectiveRightRows->AddChildToVerticalBox(Offset);
-	auto AddTitle = [this](const FText& Title, bool bCheckbox, bool bTracking)
+
+	// 현재 목표를 테이프로 붙인 메모 카드로 표시 (제목 = 손글씨, 설명 = 본문 글꼴, 추적 중이면 카드 모서리에 도장)
+	auto AddCard = [this](const FText& Title, const FText& Description, bool bTracking, FName ObjectiveKey)
 	{
-		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), ListItemWidgetClass);
-		if (!Item) return;
-		Item->SetItemData(INDEX_NONE, Title, false);
-		Item->SetCheckboxVisible(bCheckbox);
-		Item->SetObjectiveStatus(false, bTracking);
-		Item->ConfigureObjectiveLine(FMath::Max(1.f, ObjectiveRightLinePitch), Txt_DetailDescription->GetFont(), Txt_DetailDescription->GetColorAndOpacity());
-		Item->SetVisibility(ESlateVisibility::HitTestInvisible);
-		ObjectiveRightRows->AddChildToVerticalBox(Item);
+		auto Solid = [](const FLinearColor& Color, float Radius)
+		{
+			FSlateBrush Brush;
+			Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			Brush.TintColor = FSlateColor(Color);
+			Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+			Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			return Brush;
+		};
+		UOverlay* CardRoot = WidgetTree->ConstructWidget<UOverlay>();
+
+		// 그림자 (카드보다 살짝 오른쪽 아래)
+		UBorder* Shadow = WidgetTree->ConstructWidget<UBorder>();
+		Shadow->SetBrush(Solid(FLinearColor(0.f, 0.f, 0.f, 0.16f), 3.f));
+		UOverlaySlot* ShadowSlot = CardRoot->AddChildToOverlay(Shadow);
+		ShadowSlot->SetHorizontalAlignment(HAlign_Fill);
+		ShadowSlot->SetVerticalAlignment(VAlign_Fill);
+		ShadowSlot->SetPadding(FMargin(4.f, 16.f, 0.f, 0.f));
+
+		// 카드
+		UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
+		Card->SetBrush(Solid(FLinearColor(0.985f, 0.962f, 0.902f, 1.f), 2.f));
+		Card->SetPadding(FMargin(26.f, 22.f, 26.f, 24.f));
+		UVerticalBox* CardText = WidgetTree->ConstructWidget<UVerticalBox>();
+		Card->SetContent(CardText);
+		UOverlaySlot* CardSlot = CardRoot->AddChildToOverlay(Card);
+		CardSlot->SetHorizontalAlignment(HAlign_Fill);
+		CardSlot->SetVerticalAlignment(VAlign_Fill);
+		CardSlot->SetPadding(FMargin(0.f, 12.f, 4.f, 4.f));
+
+		UTextBlock* TitleText = WidgetTree->ConstructWidget<UTextBlock>();
+		FSlateFontInfo TitleFont = Txt_PageTitle ? Txt_PageTitle->GetFont() : Txt_DetailDescription->GetFont();
+		if (Txt_PageTitle) TitleFont.Size = FMath::Max(14, FMath::RoundToInt(TitleFont.Size * 0.82f));
+		TitleText->SetFont(TitleFont);
+		TitleText->SetColorAndOpacity(Txt_PageTitle ? Txt_PageTitle->GetColorAndOpacity() : Txt_DetailDescription->GetColorAndOpacity());
+		TitleText->SetAutoWrapText(true);
+		TitleText->SetText(Title);
+		CardText->AddChildToVerticalBox(TitleText);
+
+		if (!Description.IsEmpty())
+		{
+			UTextBlock* DescText = WidgetTree->ConstructWidget<UTextBlock>();
+			DescText->SetFont(Txt_DetailDescription->GetFont());
+			const FLinearColor Ink = Txt_DetailDescription->GetColorAndOpacity().GetSpecifiedColor();
+			DescText->SetColorAndOpacity(FSlateColor(FLinearColor(Ink.R, Ink.G, Ink.B, Ink.A * 0.8f)));
+			DescText->SetAutoWrapText(true);
+			DescText->SetLineHeightPercentage(1.25f);
+			DescText->SetText(Description);
+			if (UVerticalBoxSlot* DescSlot = CardText->AddChildToVerticalBox(DescText))
+			{
+				DescSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+			}
+		}
+
+		if (ObjectiveKey == FName(TEXT("OBJECTIVE_SUB_PHOTO_MAIN")))
+		{
+			UVerticalBox* Checklist = WidgetTree->ConstructWidget<UVerticalBox>();
+			PopulatePhotoChecklist(*Checklist, ObjectiveKey);
+			if (Checklist->GetChildrenCount() > 0)
+			{
+				UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+				Label->SetFont(Txt_DetailDescription->GetFont());
+				Label->SetColorAndOpacity(Txt_DetailDescription->GetColorAndOpacity());
+				Label->SetAutoWrapText(true);
+				Label->SetText(GetUIText(TEXT("PHOTO_SPOT_CHECKLIST_TITLE")));
+				CardText->AddChildToVerticalBox(Label)->SetPadding(FMargin(0.f, 18.f, 0.f, 4.f));
+				CardText->AddChildToVerticalBox(Checklist);
+			}
+		}
+
+		// 테이프 (카드 위쪽 가운데, 살짝 기울임)
+		USizeBox* TapeBox = WidgetTree->ConstructWidget<USizeBox>();
+		TapeBox->SetWidthOverride(92.f);
+		TapeBox->SetHeightOverride(26.f);
+		UBorder* Tape = WidgetTree->ConstructWidget<UBorder>();
+		Tape->SetBrush(Solid(FLinearColor(0.90f, 0.85f, 0.68f, 0.78f), 1.f));
+		TapeBox->SetContent(Tape);
+		TapeBox->SetRenderTransformAngle(3.f);
+		UOverlaySlot* TapeSlot = CardRoot->AddChildToOverlay(TapeBox);
+		TapeSlot->SetHorizontalAlignment(HAlign_Center);
+		TapeSlot->SetVerticalAlignment(VAlign_Top);
+
+		// 도장 (카드 오른쪽 위 모서리에 걸치게)
+		if (bTracking)
+		{
+			const FLinearColor StampInk(0.60f, 0.12f, 0.09f, 0.82f);
+			auto Outline = [](const FLinearColor& Color, float Width, float Radius)
+			{
+				FSlateBrush Brush;
+				Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+				Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+				Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+				Brush.OutlineSettings.Width = Width;
+				Brush.OutlineSettings.Color = FSlateColor(Color);
+				Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+				Brush.OutlineSettings.bUseBrushTransparency = false;
+				return Brush;
+			};
+			UBorder* StampOuter = WidgetTree->ConstructWidget<UBorder>();
+			StampOuter->SetBrush(Outline(StampInk, 2.5f, 5.f));
+			StampOuter->SetPadding(FMargin(3.f));
+			UBorder* StampInner = WidgetTree->ConstructWidget<UBorder>();
+			StampInner->SetBrush(Outline(FLinearColor(StampInk.R, StampInk.G, StampInk.B, StampInk.A * 0.6f), 1.f, 3.f));
+			StampInner->SetPadding(FMargin(12.f, 1.f, 12.f, 1.f));
+			UTextBlock* StampText = WidgetTree->ConstructWidget<UTextBlock>();
+			FSlateFontInfo StampFont = TitleFont;
+			StampFont.Size = FMath::Max(10, FMath::RoundToInt(TitleFont.Size * 0.72f));
+			StampText->SetFont(StampFont);
+			StampText->SetColorAndOpacity(FSlateColor(StampInk));
+			StampText->SetText(GetUIText(TEXT("NOTEBOOK_OBJECTIVE_TRACKING")));
+			StampInner->SetContent(StampText);
+			StampOuter->SetContent(StampInner);
+			StampOuter->SetRenderTransformAngle(-10.f);
+			StampOuter->SetRenderTranslation(FVector2D(8.f, -4.f));
+			UOverlaySlot* StampSlot = CardRoot->AddChildToOverlay(StampOuter);
+			StampSlot->SetHorizontalAlignment(HAlign_Right);
+			StampSlot->SetVerticalAlignment(VAlign_Top);
+		}
+
+		// 카드 전체를 살짝 기울임
+		CardRoot->SetRenderTransformAngle(-1.2f);
+		CardRoot->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (UVerticalBoxSlot* RootSlot = ObjectiveRightRows->AddChildToVerticalBox(CardRoot))
+		{
+			// 위쪽 여유: 도장 / 테이프가 스크롤 영역 위로 삐져나가 잘리지 않게
+			RootSlot->SetPadding(FMargin(8.f, 22.f, 18.f, 6.f));
+		}
 	};
+
 	// Completion history is still recorded/saved by the guide; this page shows only the current objective.
 	if (Guide->IsTrackComplete(SelectedObjectiveTrack))
 	{
-		AddTitle(GetUIText(TEXT("NOTEBOOK_OBJECTIVE_DONE")), false, false);
+		AddCard(GetUIText(TEXT("NOTEBOOK_OBJECTIVE_DONE")), FText::GetEmpty(), false, NAME_None);
 		return;
 	}
 	for (const FLCOActiveObjective& Active : Guide->GetActiveObjectives())
@@ -3696,11 +4062,8 @@ void ULCONotebookWidget::RefreshObjectiveTrackDetail()
 		if (Notebook) Notebook->FindEntry(Active.ObjectiveKey, Entry);
 		Entry.EntryID = Active.ObjectiveKey;
 		Entry.Category = ELCONotebookCategory::Objective;
-		AddTitle(GetEntryTitle(Entry), true, Guide->GetTrackedTrack() == SelectedObjectiveTrack);
-		ObjectiveDescriptionSource = GetEntryDescription(Entry).ToString();
-		ObjectiveDescriptionRows = WidgetTree->ConstructWidget<UVerticalBox>();
-		ObjectiveRightRows->AddChildToVerticalBox(ObjectiveDescriptionRows);
-		UpdateObjectiveDescriptionLayout();
+		AddCard(GetEntryTitle(Entry), GetEntryDescription(Entry), Guide->GetTrackedTrack() == SelectedObjectiveTrack,
+			Active.ObjectiveKey);
 		if (Notebook)
 		{
 			TGuardValue<bool> ReadGuard(bIsRefreshing, true);
@@ -3708,6 +4071,56 @@ void ULCONotebookWidget::RefreshObjectiveTrackDetail()
 		}
 		break;
 	}
+}
+
+void ULCONotebookWidget::ShowObjectiveTrackingStamp(bool bShow)
+{
+	if (!ObjectiveRightTitleArea || !WidgetTree) return;
+	if (!ObjectiveTrackingStamp && bShow)
+	{
+		const FLinearColor Ink(0.58f, 0.10f, 0.08f, 0.8f);
+		// 겹 테두리 도장: 바깥 테두리 + 안쪽 테두리 + 글자
+		auto MakeOutline = [](const FLinearColor& Color, float Width, float Radius)
+		{
+			FSlateBrush Brush;
+			Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+			Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+			Brush.OutlineSettings.Width = Width;
+			Brush.OutlineSettings.Color = FSlateColor(Color);
+			Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			Brush.OutlineSettings.bUseBrushTransparency = false;
+			return Brush;
+		};
+		UBorder* Outer = WidgetTree->ConstructWidget<UBorder>();
+		Outer->SetBrush(MakeOutline(Ink, 2.5f, 5.f));
+		Outer->SetPadding(FMargin(3.f));
+		UBorder* Inner = WidgetTree->ConstructWidget<UBorder>();
+		Inner->SetBrush(MakeOutline(FLinearColor(Ink.R, Ink.G, Ink.B, Ink.A * 0.7f), 1.f, 3.f));
+		Inner->SetPadding(FMargin(12.f, 2.f, 12.f, 2.f));
+		Inner->SetHorizontalAlignment(HAlign_Center);
+		Inner->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_ObjectiveTrackingStamp"));
+		FSlateFontInfo Font = Txt_PageTitle ? Txt_PageTitle->GetFont() : (Txt_DetailDescription ? Txt_DetailDescription->GetFont() : FSlateFontInfo());
+		Font.Size = FMath::Max(10, FMath::RoundToInt(Font.Size * 0.62f));
+		Label->SetFont(Font);
+		Label->SetColorAndOpacity(FSlateColor(Ink));
+		Inner->SetContent(Label);
+		Outer->SetContent(Inner);
+		// 손으로 찍은 도장처럼 기울임
+		Outer->SetRenderTransformAngle(-9.f);
+		UOverlaySlot* StampSlot = ObjectiveRightTitleArea->AddChildToOverlay(Outer);
+		StampSlot->SetHorizontalAlignment(HAlign_Right);
+		StampSlot->SetVerticalAlignment(VAlign_Center);
+		StampSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+		ObjectiveTrackingStamp = Outer;
+	}
+	if (!ObjectiveTrackingStamp) return;
+	if (UTextBlock* Label = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_ObjectiveTrackingStamp"))))
+	{
+		Label->SetText(GetUIText(TEXT("NOTEBOOK_OBJECTIVE_TRACKING")));
+	}
+	ObjectiveTrackingStamp->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void ULCONotebookWidget::RebuildObjectiveCategoryList(const TArray<FLCONotebookEntry>& Objectives)
@@ -3735,22 +4148,55 @@ void ULCONotebookWidget::RebuildObjectiveCategoryList(const TArray<FLCONotebookE
 	for (int32 Index = 0; Index < ObjectiveCategoryTracks.Num(); ++Index)
 	{
 		const ELCOObjectiveTrack Track = ObjectiveCategoryTracks[Index];
+		// 카드 제목 = 목표 줄 이름 (메인 / 의뢰 구분 표시 없이), 카드 아랫줄 = 그 줄의 지금 할 일
 		FText Label;
 		if (Track == ELCOObjectiveTrack::Main) Label = GetUIText(TEXT("NOTEBOOK_OBJECTIVE_CAT_FALL"));
 		else if (Track == ELCOObjectiveTrack::Past) Label = GetUIText(TEXT("NOTEBOOK_OBJECTIVE_CAT_PAST"));
 		else
 		{
 			const FLCONotebookEntry* Entry = Objectives.FindByPredicate([Track](const FLCONotebookEntry& E) { return E.ObjectiveTrack == Track; });
-			Label = FText::Format(FText::FromString(TEXT("{0}: {1}")), GetUIText(TEXT("NOTEBOOK_OBJECTIVE_CAT_SUBQUEST")), Entry ? GetEntryTitle(*Entry) : FText::GetEmpty());
+			Label = Entry ? GetEntryTitle(*Entry) : FText::GetEmpty();
 		}
+		FText Current;
+		if (Guide && Guide->IsTrackComplete(Track))
+		{
+			Current = GetUIText(TEXT("NOTEBOOK_OBJECTIVE_DONE"));
+		}
+		else if (Guide)
+		{
+			for (const FLCOActiveObjective& Active : Guide->GetActiveObjectives())
+			{
+				if (Active.Track != Track) continue;
+				FLCONotebookEntry ActiveEntry;
+				if (const ULCONotebookSubsystem* Notebook = GetNotebookSubsystem()) Notebook->FindEntry(Active.ObjectiveKey, ActiveEntry);
+				ActiveEntry.EntryID = Active.ObjectiveKey;
+				ActiveEntry.Category = ELCONotebookCategory::Objective;
+				Current = GetEntryTitle(ActiveEntry);
+				break;
+			}
+		}
+		// 의뢰는 카드 제목과 지금 할 일이 같으면 아랫줄 생략
+		if (Current.EqualTo(Label)) Current = FText::GetEmpty();
 		ULCONotebookListItemWidget* Item = CreateWidget<ULCONotebookListItemWidget>(GetOwningPlayer(), CategoryClass);
 		if (!Item) continue;
 		Item->SetItemData(Index, Label, false);
-		if (Txt_DetailDescription) Item->ConfigureObjectiveLine(FMath::Max(1.f, ObjectiveLeftLinePitch), Txt_DetailDescription->GetFont(), Txt_DetailDescription->GetColorAndOpacity());
+		// 인덱스 카드 (제목 = 손글씨, 아랫줄 = 지금 할 일)
+		if (Txt_DetailDescription)
+		{
+			FSlateFontInfo TitleFont = Txt_PageTitle ? Txt_PageTitle->GetFont() : Txt_DetailDescription->GetFont();
+			if (Txt_PageTitle) TitleFont.Size = FMath::Max(14, FMath::RoundToInt(TitleFont.Size * 0.7f));
+			FSlateFontInfo SubFont = Txt_DetailDescription->GetFont();
+			SubFont.Size = FMath::Max(10, FMath::RoundToInt(SubFont.Size * 0.85f));
+			Item->ConfigureObjectiveCard(Current, TitleFont, SubFont, Txt_DetailDescription->GetColorAndOpacity());
+		}
 		Item->SetSelected(Track == SelectedObjectiveTrack);
 		Item->OnItemClicked.AddUniqueDynamic(this, &ThisClass::HandleObjectiveCategoryClicked);
 		Item->OnItemFocused.AddUniqueDynamic(this, &ThisClass::HandleObjectiveCategoryClicked);
-		Categories->AddChildToVerticalBox(Item);
+		if (UVerticalBoxSlot* CardSlot = Categories->AddChildToVerticalBox(Item))
+		{
+			// 카드 사이 간격, 선택 카드가 오른쪽으로 튀어나올 자리
+			CardSlot->SetPadding(FMargin(4.f, 0.f, 18.f, 12.f));
+		}
 		ObjectiveCategoryItemWidgets.Add(Item);
 	}
 	bObjectiveCategoryFilterActive = true;

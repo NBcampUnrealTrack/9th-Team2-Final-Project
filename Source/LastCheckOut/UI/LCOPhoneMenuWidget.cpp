@@ -21,6 +21,8 @@
 #include "Localization/LCOLocalizationSubsystem.h"
 #include "Player/LCOPlayerController.h"
 #include "Save/LCOSaveManager.h"
+#include "Story/LCOStoryIDs.h"
+#include "UI/LCOObjectiveGuideSubsystem.h"
 #include "UI/LCOInteractionPromptSubsystem.h"
 #include "UI/LCODialogueSubsystem.h"
 
@@ -524,7 +526,12 @@ void ULCOPhoneMenuWidget::CommitPhoneSave(int32 SlotIndex)
 	}
 	ObservedSaveManager = SaveManager;
 	SaveManager->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleExistingSaveFinished);
-	const bool bRequested = bSaveBeforeFirstCall ? Phone->SaveBeforeCallInSlot(SlotIndex) : Phone->SaveAtPhoneInSlot(SlotIndex);
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ULCOObjectiveGuideSubsystem* Guide = LocalPlayer ? LocalPlayer->GetSubsystem<ULCOObjectiveGuideSubsystem>() : nullptr;
+	const bool bCompletingTrailReport = !bSaveBeforeFirstCall && Guide
+		&& Guide->GetCurrentObjectiveKeys().FindRef(ELCOObjectiveTrack::Main) == LCOStoryIDs::ReportAfterTrailObjective;
+	const FName SavedFlag = bCompletingTrailReport ? LCOStoryIDs::ReportedAfterTrailFlag : NAME_None;
+	const bool bRequested = bSaveBeforeFirstCall ? Phone->SaveBeforeCallInSlot(SlotIndex) : Phone->SaveAtPhoneInSlot(SlotIndex, SavedFlag);
 	if (!bRequested && !bHasReceivedSaveResult) HandleExistingSaveFinished(false);
 }
 

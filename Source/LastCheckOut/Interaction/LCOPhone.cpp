@@ -83,7 +83,7 @@ bool ALCOPhone::SaveAtPhone()
 	return SaveAtPhoneInSlot(INDEX_NONE);
 }
 
-bool ALCOPhone::SaveAtPhoneInSlot(int32 Slot)
+bool ALCOPhone::SaveAtPhoneInSlot(int32 Slot, FName StateFlagOnSuccess)
 {
 	ConsumeMenuUser();
 
@@ -95,7 +95,7 @@ bool ALCOPhone::SaveAtPhoneInSlot(int32 Slot)
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[LCOPhone] %s SaveRequested"), *GetName());
-	return RequestSave(Slot);
+	return RequestSave(Slot, StateFlagOnSuccess);
 }
 
 bool ALCOPhone::SaveBeforeCallInSlot(int32 Slot)
@@ -356,7 +356,7 @@ void ALCOPhone::ApplyCallResult(const FLCOPhoneCallEntry& Entry) const
 	}
 }
 
-bool ALCOPhone::RequestSave(int32 Slot)
+bool ALCOPhone::RequestSave(int32 Slot, FName StateFlagOnSuccess)
 {
 	// Calls that save automatically after dialogue must obey the same restrictions.
 	if (!CanSave())
@@ -378,7 +378,7 @@ bool ALCOPhone::RequestSave(int32 Slot)
 	bWaitingForSave = true;
 
 	// 다른 곳에서 이미 저장 중이면 false. 이때는 저장 완료 이벤트를 기다리지 않음
-	if (!(Slot == INDEX_NONE ? SaveManager->SaveGame() : SaveManager->SaveGameToSlot(Slot)))
+	if (!(Slot == INDEX_NONE ? SaveManager->SaveGame() : SaveManager->SaveGameToSlot(Slot, StateFlagOnSuccess)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[LCOPhone] %s: SaveGame request failed (already saving)"), *GetName());
 		SaveManager->OnSaveFinished.RemoveDynamic(this, &ALCOPhone::HandleSaveFinished);

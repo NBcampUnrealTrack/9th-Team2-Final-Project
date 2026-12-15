@@ -16,6 +16,8 @@ namespace LCOStoryIDs
 	inline const FName FirstChapter(TEXT("Chapter1"));
 
 	// 목표
+	inline const FName ReportAfterTrailObjective(TEXT("OBJECTIVE_C1_REPORT_AFTER_TRAIL"));
+	inline const FName ReportedAfterTrailFlag(TEXT("C1_ReportedAfterTrail"));
 	inline const FName RestoreBasementPowerObjective(TEXT("OBJECTIVE_C1_RESTORE_BASEMENT_POWER"));
 	inline const FName BasementPowerObjectiveActive(TEXT("C1_BasementPowerObjectiveActive"));
 	inline const FName BasementPowerObjectiveDone(TEXT("C1_BasementPowerObjectiveDone"));
